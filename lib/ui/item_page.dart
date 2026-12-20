@@ -1,0 +1,361 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../core/api/jellyfin_api.dart';
+import '../core/api/media_api.dart';
+import '../core/providers/app_providers.dart';
+import '../core/providers/media_providers.dart';
+import 'widgets.dart';
+
+class ItemPage extends ConsumerWidget {
+  final String itemId;
+  const ItemPage({super.key, required this.itemId});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(sessionProvider);
+    if (session == null) return notLoggedIn(context);
+    final item = ref.watch(itemProvider(itemId));
+
+    return Scaffold(
+      appBar: AppBar(),
+      body: item.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('Error: $e')),
+        data: (it) => _Detail(item: it, session: session),
+      ),
+    );
+  }
+}
+
+class _Detail extends StatelessWidget {
+  final MediaItem item;
+  final Session session;
+  const _Detail({required this.item, required this.session});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isShow = item.type == 'Series' || item.type == 'Season';
+    final isEpisode = item.type == 'Episode';
+    final playable = !isShow && item.type != 'BoxSet' && item.type != 'Folder';
+    final seriesId = item.type == 'Series' ? item.id : item.seriesId;
+
+    final meta = <String>[
+      if (item.year != null) '${item.year}',
+      if (item.officialRating != null) item.officialRating!,
+      if (item.runTimeTicks > 0) formatRuntime(item.runTimeTicks),
+      if (item.rating != null) '★ ${item.rating!.toStringAsFixed(1)}',
+    ];
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: isEpisode ? 320 : 220,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: AspectRatio(
+                    aspectRatio: isEpisode ? 16 / 9 : 2 / 3,
+                    child: Image.network(
+                      imageUrl(session, item.id, maxHeight: 600),
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stack) => Container(
+                        color: Colors.black26,
+                        child: const Icon(Icons.movie, size: 48),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 24),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isEpisode && item.seriesName != null)
+                      Text(item.seriesName!, style: theme.textTheme.titleMedium),
+                    Text(item.name, style: theme.textTheme.headlineMedium),
+                    if (isEpisode)
+                      Text(
+                        'Season ${item.parentIndexNumber ?? 0}, Episode ${item.indexNumber ?? 0}',
+                        style: theme.textTheme.bodyMedium,
+                      ),
+                    const SizedBox(height: 8),
+                    if (meta.isNotEmpty)
+                      Text(meta.join('  ·  '), style: theme.textTheme.bodyMedium),
+                    if (item.genres.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          for (final g in item.genres) Chip(label: Text(g)),
+                        ],
+                      ),
+                    ],
+                    if (item.overview != null && item.overview!.isNotEmpty) ...[
+                      const SizedBox(height: 16),
+                      Text(item.overview!, style: theme.textTheme.bodyLarge),
+                    ],
+                    const SizedBox(height: 20),
+                    if (playable)
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: () => playItem(context, item),
+                            icon: const Icon(Icons.play_arrow),
+                            label: Text(item.positionTicks > 0
+                                ? 'Resume ${formatTicks(item.positionTicks)}'
+                                : 'Play'),
+                          ),
+                          if (item.positionTicks > 0)
+                            OutlinedButton(
+                              onPressed: () =>
+                                  playItem(context, item, fromStart: true),
+                              child: const Text('Start over'),
+                            ),
+                          if (isEpisode && item.seriesId != null)
+                            TextButton(
+                              onPressed: () =>
+                                  context.push('/item/${item.seriesId}'),
+                              child: const Text('Go to series'),
+                            ),
+                        ],
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (item.people.isNotEmpty) ...[
+            const SizedBox(height: 28),
+            Text('Cast', style: theme.textTheme.titleLarge),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 140,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: item.people.length,
+                separatorBuilder: (context, i) => const SizedBox(width: 14),
+                itemBuilder: (context, i) =>
+                    _CastCard(person: item.people[i], session: session),
+              ),
+            ),
+          ],
+          if (isShow && seriesId != null) ...[
+            const SizedBox(height: 28),
+            _ShowSection(seriesId: seriesId),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CastCard extends StatelessWidget {
+  final Person person;
+  final Session session;
+  const _CastCard({required this.person, required this.session});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 92,
+      child: Column(
+        children: [
+          ClipOval(
+            child: SizedBox(
+              width: 72,
+              height: 72,
+              child: person.hasImage
+                  ? Image.network(
+                      imageUrl(session, person.id, maxHeight: 200),
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stack) =>
+                          const Icon(Icons.person, size: 36),
+                    )
+                  : const Icon(Icons.person, size: 36),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(person.name,
+              maxLines: 2,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall),
+          if (person.role.isNotEmpty)
+            Text(person.role,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: Colors.white54)),
+        ],
+      ),
+    );
+  }
+}
+
+class _ShowSection extends ConsumerStatefulWidget {
+  final String seriesId;
+  const _ShowSection({required this.seriesId});
+
+  @override
+  ConsumerState<_ShowSection> createState() => _ShowSectionState();
+}
+
+class _ShowSectionState extends ConsumerState<_ShowSection> {
+  String? _seasonId;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = ref.watch(sessionProvider);
+    if (session == null) return const SizedBox.shrink();
+    final seasons = ref.watch(seasonsProvider(widget.seriesId));
+
+    return seasons.when(
+      loading: () => const Padding(
+        padding: EdgeInsets.all(24),
+        child: Center(child: CircularProgressIndicator()),
+      ),
+      error: (e, _) => Text('Error: $e'),
+      data: (list) {
+        if (list.isEmpty) return const Text('No seasons found');
+        final first = list.firstWhere(
+          (x) => (x.indexNumber ?? 1) > 0,
+          orElse: () => list.first,
+        );
+        final selected = _seasonId ?? first.id;
+        final eps = ref.watch(episodesProvider((widget.seriesId, selected)));
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Seasons', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final season in list)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        label: Text(season.name),
+                        selected: season.id == selected,
+                        onSelected: (_) =>
+                            setState(() => _seasonId = season.id),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            eps.when(
+              loading: () => const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+              error: (e, _) => Text('Error: $e'),
+              data: (episodes) => Column(
+                children: [
+                  for (final e in episodes)
+                    _EpisodeTile(item: e, session: session),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _EpisodeTile extends StatelessWidget {
+  final MediaItem item;
+  final Session session;
+  const _EpisodeTile({required this.item, required this.session});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return InkWell(
+      onTap: () => playItem(context, item),
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 160,
+              height: 90,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Image.network(
+                      imageUrl(session, item.id, maxHeight: 250),
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stack) => Container(
+                        color: Colors.black26,
+                        child: const Icon(Icons.movie),
+                      ),
+                    ),
+                    if (item.progress > 0)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: LinearProgressIndicator(
+                          value: item.progress,
+                          minHeight: 4,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${item.indexNumber ?? '-'}. ${item.name}',
+                      style: theme.textTheme.titleMedium),
+                  if (item.runTimeTicks > 0)
+                    Text(formatRuntime(item.runTimeTicks),
+                        style: theme.textTheme.bodySmall),
+                  if (item.overview != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: Text(item.overview!,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall),
+                    ),
+                ],
+              ),
+            ),
+            if (item.played)
+              const Padding(
+                padding: EdgeInsets.only(left: 8),
+                child: Icon(Icons.check_circle, color: Colors.greenAccent),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
