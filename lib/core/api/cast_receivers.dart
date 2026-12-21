@@ -48,6 +48,64 @@ Dio _plain() => Dio(BaseOptions(
       responseType: ResponseType.plain,
     ));
 
+// ================================================================== Roku
+/// Talks to our own receiver channel (roku/ folder), sideloaded as "dev".
+class RokuReceiver extends CastReceiver {
+  final String host;
+  @override
+  final String name;
+  @override
+  final String address;
+  RokuReceiver(this.host, this.name, this.address);
+
+  @override
+  String get kind => 'Roku';
+
+  final _dio = _plain();
+
+  Future<void> _key(String k) => _dio.post('$host/keypress/$k');
+  Future<void> _input(Map<String, String> q) =>
+      _dio.post('$host/input', queryParameters: q);
+
+  @override
+  Future<void> start(
+      Session s, String itemId, String title, int startTicks) async {
+    await _dio.post('$host/launch/dev', queryParameters: {
+      'url': castHlsUrl(s, itemId),
+      'title': title,
+      'start': '${startTicks ~/ 10000000}',
+    });
+    for (var i = 0; i < 20; i++) {
+      await Future.delayed(const Duration(seconds: 1));
+      final x = (await _dio.get('$host/query/media-player')).data as String;
+      if (x.contains('state="play"')) return;
+    }
+    throw 'the Roku opened the receiver but playback never started';
+  }
+
+  @override
+  Future<void> togglePause(bool currentlyPaused) =>
+      _input({'cmd': currentlyPaused ? 'resume' : 'pause'});
+
+  @override
+  Future<void> skip(int seconds, int currentTicks) {
+    final to = currentTicks ~/ 10000000 + seconds;
+    return _input({'cmd': 'seek', 'at': '${to < 0 ? 0 : to}'});
+  }
+
+  @override
+  Future<void> stop() => _key('Home');
+
+  @override
+  Future<RemoteStatus?> status() async {
+    final x = (await _dio.get('$host/query/media-player')).data as String;
+    final ms =
+        int.tryParse(RegExp(r'<position>(\d+)').firstMatch(x)?.group(1) ?? '');
+    if (ms == null) return null;
+    return RemoteStatus(x.contains('state="pause"'), ms * 10000);
+  }
+}
+
 // ================================================================== DLNA
 class DlnaReceiver extends CastReceiver {
   final String controlUrl;
@@ -290,6 +348,27 @@ Future<List<CastReceiver>> _chromecasts() async {
   }
 }
 
+Future<List<CastReceiver>> _rokus() async {
+  try {
+    final out = <CastReceiver>[];
+    for (final hit in await ssdpSearch('roku:ecp')) {
+      final base = Uri.parse(hit.location);
+      final host = 'http://${base.host}:${base.hasPort ? base.port : 8060}';
+      var name = 'Roku';
+      try {
+        final x = (await _plain().get('$host/query/device-info')).data as String;
+        name = _tag(x, 'user-device-name') ??
+            _tag(x, 'friendly-device-name') ??
+            name;
+      } catch (_) {}
+      out.add(RokuReceiver(host, name, base.host));
+    }
+    return out;
+  } catch (_) {
+    return [];
+  }
+}
+
 Future<List<CastReceiver>> _dlnas() async {
   try {
     final out = <CastReceiver>[];
@@ -325,7 +404,7 @@ Future<List<CastReceiver>> _dlnas() async {
 /// Google Cast wins over DLNA, when one device
 /// answers more than one way.
 Future<List<CastReceiver>> discoverReceivers() async {
-  final lists = await Future.wait([_chromecasts(), _dlnas()]);
+  final lists = await Future.wait([_chromecasts(), _rokus(), _dlnas()]);
   final seen = <String>{};
   final out = <CastReceiver>[];
   for (final l in lists) {
