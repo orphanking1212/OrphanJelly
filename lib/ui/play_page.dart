@@ -13,6 +13,7 @@ import '../core/api/media_api.dart';
 import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
 import '../core/providers/settings_provider.dart';
+import 'cast_sheet.dart';
 
 class PlayPage extends ConsumerStatefulWidget {
   final PlayArgs args;
@@ -789,6 +790,26 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     );
   }
 
+  Widget _castButton() => IconButton(
+        icon: const Icon(Icons.cast),
+        tooltip: 'Cast to another device',
+        onPressed: () async {
+          final s = _session;
+          if (s == null) return;
+          final ticks = _player.state.position.inMicroseconds * 10;
+          try {
+            await _player.pause();
+          } catch (_) {}
+          if (!mounted) return;
+          final started = await showCastSheet(context,
+              session: s,
+              itemId: widget.args.itemId,
+              title: widget.args.title,
+              startTicks: ticks);
+          if (started && mounted) _close();
+        },
+      );
+
   Widget _qualityButton() {
     return PopupMenuButton<int>(
       icon: const Icon(Icons.high_quality),
@@ -849,6 +870,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   }
 
   List<Widget> _menuButtons() => [
+          _castButton(),
           _qualityButton(),
           _enhanceButton(),
           Builder(
