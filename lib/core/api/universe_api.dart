@@ -9,7 +9,7 @@ import '../universe/universe_models.dart';
 import '../universe/universe_rules.dart';
 
 const _client =
-    'MediaBrowser Client="JellyLinux", Device="Linux Desktop", DeviceId="jellylinux-desktop-1", Version="1.0.0"';
+    'MediaBrowser Client="OrphanJelly", Device="Linux Desktop", DeviceId="orphanjelly-desktop-1", Version="1.0.0"';
 const _fields = 'PremiereDate,ProductionYear,Genres,ProviderIds';
 const _prefsKey = 'universes_ov';
 

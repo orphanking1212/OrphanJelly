@@ -59,7 +59,7 @@ class ProfilesPage extends ConsumerWidget {
     final profiles = ref.watch(profilesProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('JellyLinux - Servers')),
+      appBar: AppBar(title: const Text('OrphanJelly - Servers')),
       body: profiles.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),

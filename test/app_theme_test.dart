@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jellylinux/core/providers/settings_provider.dart';
-import 'package:jellylinux/core/theme/app_theme.dart';
-import 'package:jellylinux/core/theme/server_theme.dart';
+import 'package:orphanjelly/core/providers/settings_provider.dart';
+import 'package:orphanjelly/core/theme/app_theme.dart';
+import 'package:orphanjelly/core/theme/server_theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 AppThemeTokens _tokens(ThemeData theme) => theme.extension<AppThemeTokens>()!;

@@ -18,7 +18,7 @@ class StoredSession {
 /// Stores the login token in the system keyring (KDE Wallet / libsecret).
 /// Every call is wrapped so a missing keyring never crashes the app.
 class SessionStorage {
-  static const _key = 'jellylinux_session';
+  static const _key = 'orphanjelly_session';
   final FlutterSecureStorage _store = FlutterSecureStorage();
 
   Future<void> save(ServerProfile profile, String token, String userId,

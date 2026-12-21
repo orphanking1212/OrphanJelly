@@ -2,7 +2,7 @@ import 'package:dio/dio.dart';
 import '../models/server_profile.dart';
 
 const _client =
-    'MediaBrowser Client="JellyLinux", Device="Linux Desktop", DeviceId="jellylinux-desktop-1", Version="1.0.0"';
+    'MediaBrowser Client="OrphanJelly", Device="Linux Desktop", DeviceId="orphanjelly-desktop-1", Version="1.0.0"';
 
 String normalizeUrl(String input) {
   var u = input.trim();

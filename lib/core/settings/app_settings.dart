@@ -187,7 +187,7 @@ String denoiseShader(int level) {
   return '''
 //!HOOK LUMA
 //!BIND HOOKED
-//!DESC JellyLinux luma denoise (bilateral)
+//!DESC OrphanJelly luma denoise (bilateral)
 
 #define SIGMA_S ${sigmaSpace[v]}
 #define SIGMA_R ${sigmaRange[v]}

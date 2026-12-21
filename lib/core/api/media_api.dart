@@ -3,7 +3,7 @@ import '../search_rank.dart';
 import 'jellyfin_api.dart';
 
 const _client =
-    'MediaBrowser Client="JellyLinux", Device="Linux Desktop", DeviceId="jellylinux-desktop-1", Version="1.0.0"';
+    'MediaBrowser Client="OrphanJelly", Device="Linux Desktop", DeviceId="orphanjelly-desktop-1", Version="1.0.0"';
 
 class Person {
   final String id;
@@ -486,7 +486,7 @@ class MediaApi {
     // unrestricted. When transcoding we ask for H.264 + AAC in HLS, which is
     // what every GPU encoder (VAAPI, NVENC, QSV, AMF) and software x264 produce.
     final profile = {
-      'Name': 'JellyLinux',
+      'Name': 'OrphanJelly',
       'MaxStreamingBitrate': maxBitrate,
       'MaxStaticBitrate': maxBitrate,
       'MusicStreamingTranscodingBitrate': 192000,
