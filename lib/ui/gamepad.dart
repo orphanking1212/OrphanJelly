@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:gamepads/gamepads.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'pad_keyboard.dart';
@@ -28,11 +29,63 @@ class Gamepad {
   static final Map<PadButton, int> _held = {};
 
   static void start() {
-    if (_started || !Platform.isLinux) return;
+    if (_started) return;
     _started = true;
+    if (!Platform.isLinux) {
+      _startPlugin();
+      return;
+    }
     _scan();
     Timer.periodic(const Duration(seconds: 3), (_) => _scan());
     Timer.periodic(const Duration(milliseconds: 33), (_) => _tick());
+  }
+
+  // ---- Android, iOS, macOS, Windows ----
+
+  static final Map<String, _Virtual> _virtual = {};
+
+  static const _buttons = {
+    GamepadButton.a: PadButton.a,
+    GamepadButton.b: PadButton.b,
+    GamepadButton.x: PadButton.x,
+    GamepadButton.y: PadButton.y,
+    GamepadButton.leftBumper: PadButton.lb,
+    GamepadButton.rightBumper: PadButton.rb,
+    GamepadButton.start: PadButton.start,
+  };
+
+  static Future<void> _startPlugin() async {
+    Timer.periodic(const Duration(milliseconds: 33), (_) => _tick());
+    try {
+      Gamepads.normalizedEvents.listen(_onPlugin);
+      Gamepads.onConnected.listen((_) => connected.value = true);
+      Gamepads.onDisconnected.listen((e) {
+        _virtual.remove(e.gamepadId);
+        connected.value = _virtual.isNotEmpty;
+      });
+      if ((await Gamepads.list()).isNotEmpty) connected.value = true;
+    } catch (e) {
+      debugPrint('gamepad plugin: $e');
+    }
+  }
+
+  static void _onPlugin(NormalizedGamepadEvent e) {
+    final pad = _virtual.putIfAbsent(e.gamepadId, _Virtual.new);
+    connected.value = true;
+    final axis = e.axis;
+    if (axis != null) {
+      // The plugin reports up as +1; this file uses up as -1.
+      if (axis == GamepadAxis.leftStickX) pad.lx = e.value;
+      if (axis == GamepadAxis.leftStickY) pad.ly = -e.value;
+      if (axis == GamepadAxis.leftTrigger) pad.lt = e.value;
+      if (axis == GamepadAxis.rightTrigger) pad.rt = e.value;
+      return;
+    }
+    final button = e.button!;
+    final down = e.value > .5;
+    final changed = down ? pad.down.add(button) : pad.down.remove(button);
+    final mapped = _buttons[button];
+    if (changed && down && mapped != null && _focused) _press(mapped);
   }
 
   // Device files must be found by listing: Dart's type and exists checks
@@ -139,6 +192,13 @@ class Gamepad {
       hy = strongest(hy, p.axes[17] ?? 0);
       zoom = strongest(zoom, p.zoom);
     }
+    for (final p in _virtual.values) {
+      lx = strongest(lx, dead(p.lx));
+      ly = strongest(ly, dead(p.ly));
+      hx = strongest(hx, p.axis(GamepadButton.dpadLeft, GamepadButton.dpadRight));
+      hy = strongest(hy, p.axis(GamepadButton.dpadUp, GamepadButton.dpadDown));
+      zoom = strongest(zoom, p.zoom);
+    }
     // With a map open the left stick pans it; elsewhere it moves focus.
     final sticks = analog != null;
     final x = strongest(hx, sticks ? 0 : lx);
@@ -215,6 +275,21 @@ class Gamepad {
       default:
         break;
     }
+  }
+}
+
+/// Current state of a controller read through the plugin.
+class _Virtual {
+  double lx = 0, ly = 0, lt = 0, rt = 0;
+  final Set<GamepadButton> down = {};
+
+  double axis(GamepadButton minus, GamepadButton plus) =>
+      (down.contains(plus) ? 1.0 : 0) - (down.contains(minus) ? 1.0 : 0);
+
+  double get zoom {
+    final digital =
+        axis(GamepadButton.leftTrigger, GamepadButton.rightTrigger);
+    return digital != 0 ? digital : rt - lt;
   }
 }
 

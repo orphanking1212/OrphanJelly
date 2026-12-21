@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
-import 'package:window_manager/window_manager.dart' show WindowManager;
+import 'fullscreen.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/api/media_api.dart';
 import '../core/providers/app_providers.dart';
@@ -226,7 +226,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
         if (match != null) _audioIndex = match.index;
       }
       await _open(Duration(microseconds: widget.args.startTicks ~/ 10));
-      if (settings.startFullscreen) await _enterFullscreen();
+      if (isMobile || settings.startFullscreen) await _enterFullscreen();
       _progressTimer =
           Timer.periodic(const Duration(seconds: 10), (_) => _progress());
     } catch (e) {
@@ -238,7 +238,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     if (_fullscreen) return;
     _fullscreen = true;
     try {
-      WindowManager.instance.getCurrent()?.isFullScreen = true;
+      setFullscreen(true);
     } catch (_) {}
     if (mounted) setState(() {});
   }
@@ -274,7 +274,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       _hideTimer?.cancel();
       if (_fullscreen) {
         try {
-          WindowManager.instance.getCurrent()?.isFullScreen = false;
+          setFullscreen(false);
         } catch (_) {}
         _fullscreen = false;
       }
@@ -446,7 +446,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     _hideTimer?.cancel();
     if (_fullscreen) {
       try {
-        WindowManager.instance.getCurrent()?.isFullScreen = false;
+        setFullscreen(false);
       } catch (_) {}
       _fullscreen = false;
     }
@@ -469,7 +469,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     }
     _player.dispose();
     if (_fullscreen) {
-      WindowManager.instance.getCurrent()?.isFullScreen = false;
+      setFullscreen(false);
     }
     super.dispose();
   }
@@ -482,6 +482,10 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       case PadButton.a:
         _togglePlay();
       case PadButton.b:
+        if (isMobile || !_fullscreen) {
+          _close();
+          return true;
+        }
         _onEscape();
       case PadButton.x:
         _toggleMute();
@@ -541,7 +545,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   Future<void> _toggleFullscreen() async {
     _fullscreen = !_fullscreen;
     try {
-      WindowManager.instance.getCurrent()?.isFullScreen = _fullscreen;
+      setFullscreen(_fullscreen);
     } catch (_) {}
     if (mounted) setState(() {});
   }
