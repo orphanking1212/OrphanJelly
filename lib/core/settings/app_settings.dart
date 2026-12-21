@@ -60,7 +60,7 @@ enum PersonalThemePreset {
   ),
   orphanStyle(
     'OrphanStyle',
-    'Mirrors your connected Jellyfin server\'s branding without its name.',
+    "Orphan's Way",
   );
 
   const PersonalThemePreset(this.label, this.description);
