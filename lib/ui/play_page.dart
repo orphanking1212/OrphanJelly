@@ -15,6 +15,7 @@ import '../core/providers/media_providers.dart';
 import '../core/providers/settings_provider.dart';
 import 'cast_sheet.dart';
 import '../core/api/remote_control.dart';
+import '../core/api/sync_play.dart';
 
 class PlayPage extends ConsumerStatefulWidget {
   final PlayArgs args;
@@ -59,12 +60,15 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   Duration _lastPos = Duration.zero;
   DateTime _openedAt = DateTime.now();
   String? _error;
+  Timer? _stall;
+  bool _stalled = false;
 
   @override
   void initState() {
     super.initState();
     Gamepad.handlers.add(_onPad);
     RemoteControl.player = _onRemote;
+    SyncPlay.player = _onGroup;
     _player = Player();
     _video = VideoController(_player);
     _subs.add(_player.stream.position.listen((p) {
@@ -86,6 +90,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       _errorHandled = true;
       _onPlayerError(e);
     }));
+    _subs.add(_player.stream.buffering.listen(_onBuffering));
     _start();
     _showControls();
   }
@@ -266,6 +271,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   /// takes priority; otherwise, with autoplay enabled, episodes advance to the
   /// next episode in the series, or the player closes.
   Future<void> _onCompleted() async {
+    if (SyncPlay.active) return;
     if (_closing) return;
     final duration = _player.state.duration;
     if (duration > Duration.zero) _lastPos = duration;
@@ -379,6 +385,11 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       } catch (_) {}
       await _applyPreferredAudio(_player.state.tracks.audio);
       if (resumeAt > Duration.zero) await _seekWhenReady(resumeAt);
+      if (SyncPlay.active) {
+        // Wait paused until the server starts everyone together.
+        await _player.pause();
+        await SyncPlay.ready(resumeAt.inMicroseconds * 10, false);
+      }
 
       try {
         await api.reportStart(s, item.id, d, _ticks());
@@ -446,6 +457,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   Future<void> _close() async {
     if (_closing) return;
     _closing = true;
+    if (SyncPlay.active) SyncPlay.leave();
     _progressTimer?.cancel();
     _hideTimer?.cancel();
     if (_fullscreen) {
@@ -466,6 +478,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   @override
   void dispose() {
     Gamepad.handlers.remove(_onPad);
+    _stall?.cancel();
+    if (SyncPlay.player == _onGroup) SyncPlay.player = null;
     if (RemoteControl.player == _onRemote) RemoteControl.player = null;
     _progressTimer?.cancel();
     _hideTimer?.cancel();
@@ -515,13 +529,13 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     if (!mounted || _closing) return;
     switch (command) {
       case 'Pause':
-        await _player.pause();
+        SyncPlay.active ? await SyncPlay.pause() : await _player.pause();
       case 'Unpause':
-        await _player.play();
+        SyncPlay.active ? await SyncPlay.unpause() : await _player.play();
       case 'PlayPause':
-        await _player.playOrPause();
+        await _togglePlay();
       case 'Seek':
-        await _player.seek(Duration(microseconds: ticks ~/ 10));
+        await _userSeek(Duration(microseconds: ticks ~/ 10));
       case 'Stop':
         await _close();
       case 'Replace': // another cast is about to take over this page
@@ -531,7 +545,56 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     }
   }
 
+  Future<void> _userSeek(Duration to) async {
+    if (SyncPlay.active) {
+      await SyncPlay.seek(to.inMicroseconds * 10);
+    } else {
+      await _player.seek(to);
+    }
+  }
+
+  /// Timed commands from the group.
+  Future<void> _onGroup(String command, int ticks) async {
+    if (!mounted || _closing) return;
+    final to = Duration(microseconds: ticks ~/ 10);
+    try {
+      if (command == 'Unpause') {
+        if ((_player.state.position - to).abs() >
+            const Duration(milliseconds: 500)) {
+          await _player.seek(to);
+        }
+        await _player.play();
+      } else {
+        await _player.pause();
+        await _player.seek(to);
+        if (command == 'Seek') await SyncPlay.ready(ticks, false);
+      }
+    } catch (_) {}
+  }
+
+  void _onBuffering(bool buffering) {
+    _stall?.cancel();
+    if (!SyncPlay.active || _closing) return;
+    if (buffering) {
+      // Ignore short hiccups so one seek does not stop everybody.
+      _stall = Timer(const Duration(seconds: 1), () {
+        _stalled = true;
+        SyncPlay.buffering(_ticks(), _player.state.playing);
+      });
+    } else if (_stalled) {
+      _stalled = false;
+      SyncPlay.ready(_ticks(), _player.state.playing);
+    }
+  }
+
   Future<void> _togglePlay() async {
+    if (SyncPlay.active) {
+      _player.state.playing
+          ? await SyncPlay.pause()
+          : await SyncPlay.unpause();
+      _showControls();
+      return;
+    }
     try {
       await _player.playOrPause();
     } catch (_) {}
@@ -544,7 +607,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     if (t < Duration.zero) t = Duration.zero;
     if (st.duration > Duration.zero && t > st.duration) t = st.duration;
     try {
-      await _player.seek(t);
+      await _userSeek(t);
     } catch (_) {}
     _showControls();
   }
@@ -985,8 +1048,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                         },
                         onChangeEnd: (x) async {
                           try {
-                            await _player
-                                .seek(Duration(milliseconds: x.round()));
+                            await _userSeek(Duration(milliseconds: x.round()));
                           } catch (_) {}
                           if (mounted) setState(() => _dragMs = null);
                         },
@@ -1076,7 +1138,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                           total > 0 ? (x) => setState(() => _dragMs = x) : null,
                       onChangeEnd: (x) async {
                         try {
-                          await _player.seek(Duration(milliseconds: x.round()));
+                          await _userSeek(Duration(milliseconds: x.round()));
                         } catch (_) {}
                         if (mounted) setState(() => _dragMs = null);
                       },

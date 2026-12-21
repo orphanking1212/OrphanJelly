@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'device_identity.dart';
 import 'jellyfin_api.dart';
+import 'sync_play.dart';
 
 /// Makes this install a cast target: stays connected to the server and obeys
 /// play, pause, seek and stop sent from another device.
@@ -20,6 +21,10 @@ class RemoteControl {
 
   static void attach(Session? s) {
     final g = ++_generation;
+    SyncPlay.attach(s);
+    SyncPlay.open = (id, ticks) async {
+      if (s != null) await _play(s, id, ticks);
+    };
     _alive?.cancel();
     _socket?.close();
     _socket = null;
@@ -73,11 +78,7 @@ class RemoteControl {
     }
   }
 
-  static Future<void> _handle(Session s, dynamic m) async {
-    final data = m['Data'];
-    if (m['MessageType'] == 'Play') {
-      final ids = data['ItemIds'] as List;
-      final id = ids[(data['StartIndex'] as num?)?.toInt() ?? 0] as String;
+  static Future<void> _play(Session s, String id, int ticks) async {
       var title = 'Casting';
       try {
         final r = await _dio(s)
@@ -85,7 +86,18 @@ class RemoteControl {
         title = r.data['Name'] as String;
       } catch (_) {}
       open?.call(
-          id, title, (data['StartPositionTicks'] as num?)?.toInt() ?? 0);
+          id, title, ticks);
+  }
+
+  static Future<void> _handle(Session s, dynamic m) async {
+    final data = m['Data'];
+    if ('${m['MessageType']}'.startsWith('SyncPlay')) {
+      await SyncPlay.handle(m['MessageType'] as String, data);
+    } else if (m['MessageType'] == 'Play') {
+      final ids = data['ItemIds'] as List;
+      final id = ids[(data['StartIndex'] as num?)?.toInt() ?? 0] as String;
+      await _play(
+          s, id, (data['StartPositionTicks'] as num?)?.toInt() ?? 0);
     } else if (m['MessageType'] == 'Playstate') {
       await player?.call(data['Command'] as String,
           (data['SeekPositionTicks'] as num?)?.toInt() ?? 0);
