@@ -1,12 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
-import 'package:jellylinux/core/providers/settings_provider.dart';
-import 'package:jellylinux/core/settings/settings_repository.dart';
-import 'package:jellylinux/core/startup/startup_repository.dart';
-import 'package:jellylinux/core/startup/system_requirements.dart';
-import 'package:jellylinux/ui/boot_page.dart';
-import 'package:jellylinux/ui/onboarding_page.dart';
+import 'package:orphanjelly/core/providers/settings_provider.dart';
+import 'package:orphanjelly/core/settings/settings_repository.dart';
+import 'package:orphanjelly/core/startup/startup_repository.dart';
+import 'package:orphanjelly/core/startup/system_requirements.dart';
+import 'package:orphanjelly/ui/boot_page.dart';
+import 'package:orphanjelly/ui/onboarding_page.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _MemorySettingsRepository implements SettingsRepository {
@@ -113,11 +113,11 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('Welcome to JellyLinux'), findsOneWidget);
+    expect(find.text('Welcome to OrphanJelly'), findsOneWidget);
     await tester.tap(find.byKey(const Key('onboarding-primary')));
     await tester.pumpAndSettle();
 
-    expect(find.text('How should JellyLinux look?'), findsOneWidget);
+    expect(find.text('How should OrphanJelly look?'), findsOneWidget);
     expect(find.byKey(const Key('onboarding-branding-server')), findsOneWidget);
     expect(
         find.byKey(const Key('onboarding-branding-personal')), findsOneWidget);

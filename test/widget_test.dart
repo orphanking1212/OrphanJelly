@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jellylinux/core/providers/settings_provider.dart';
-import 'package:jellylinux/core/settings/settings_repository.dart';
-import 'package:jellylinux/ui/settings_page.dart';
+import 'package:orphanjelly/core/providers/settings_provider.dart';
+import 'package:orphanjelly/core/settings/settings_repository.dart';
+import 'package:orphanjelly/ui/settings_page.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _MemorySettingsRepository implements SettingsRepository {

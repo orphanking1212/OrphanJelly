@@ -1,15 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jellylinux/core/api/seerr_api.dart';
-import 'package:jellylinux/core/api/jellyfin_api.dart';
-import 'package:jellylinux/core/providers/app_providers.dart';
-import 'package:jellylinux/core/providers/media_providers.dart';
-import 'package:jellylinux/core/providers/seerr_providers.dart';
-import 'package:jellylinux/core/providers/settings_provider.dart';
-import 'package:jellylinux/core/settings/settings_repository.dart';
-import 'package:jellylinux/core/theme/orphan_widgets.dart';
-import 'package:jellylinux/ui/home_page.dart';
-import 'package:jellylinux/ui/seerr_page.dart';
+import 'package:orphanjelly/core/api/seerr_api.dart';
+import 'package:orphanjelly/core/api/jellyfin_api.dart';
+import 'package:orphanjelly/core/providers/app_providers.dart';
+import 'package:orphanjelly/core/providers/media_providers.dart';
+import 'package:orphanjelly/core/providers/seerr_providers.dart';
+import 'package:orphanjelly/core/providers/settings_provider.dart';
+import 'package:orphanjelly/core/settings/settings_repository.dart';
+import 'package:orphanjelly/core/theme/orphan_widgets.dart';
+import 'package:orphanjelly/ui/home_page.dart';
+import 'package:orphanjelly/ui/seerr_page.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _MemorySettingsRepository implements SettingsRepository {

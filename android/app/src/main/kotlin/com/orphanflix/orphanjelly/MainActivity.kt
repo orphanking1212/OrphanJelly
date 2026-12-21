@@ -1,4 +1,4 @@
-package com.example.jellylinux
+package com.orphanflix.orphanjelly
 
 import io.flutter.embedding.android.FlutterActivity
 

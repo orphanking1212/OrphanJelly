@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:jellylinux/core/universe/universe_engine.dart';
-import 'package:jellylinux/core/universe/universe_models.dart';
+import 'package:orphanjelly/core/universe/universe_engine.dart';
+import 'package:orphanjelly/core/universe/universe_models.dart';
 
 UniverseItem movie(
   String name,

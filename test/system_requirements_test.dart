@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:jellylinux/core/providers/settings_provider.dart';
-import 'package:jellylinux/core/startup/startup_repository.dart';
-import 'package:jellylinux/core/startup/system_requirements.dart';
+import 'package:orphanjelly/core/providers/settings_provider.dart';
+import 'package:orphanjelly/core/startup/startup_repository.dart';
+import 'package:orphanjelly/core/startup/system_requirements.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 SystemFacts _facts({

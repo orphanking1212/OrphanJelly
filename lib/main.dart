@@ -26,7 +26,7 @@ import 'ui/universe/universe_page.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
-  runApp(const ProviderScope(child: JellyLinuxApp()));
+  runApp(const ProviderScope(child: OrphanJellyApp()));
 }
 
 final _router = GoRouter(
@@ -81,8 +81,8 @@ final _scrollBehavior = const MaterialScrollBehavior().copyWith(
   },
 );
 
-class JellyLinuxApp extends ConsumerWidget {
-  const JellyLinuxApp({super.key});
+class OrphanJellyApp extends ConsumerWidget {
+  const OrphanJellyApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -114,7 +114,7 @@ class JellyLinuxApp extends ConsumerWidget {
     }
 
     return MaterialApp.router(
-      title: 'JellyLinux',
+      title: 'OrphanJelly',
       routerConfig: _router,
       scrollBehavior: _scrollBehavior,
       // The themed backdrop sits behind every page, so pages must not paint a

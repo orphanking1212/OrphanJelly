@@ -77,7 +77,7 @@ class AboutSettingsView extends ConsumerWidget {
           children: [
             const SettingsInfoTile(
               icon: Icons.apps,
-              label: 'JellyLinux',
+              label: 'OrphanJelly',
               value: 'Version $kAppVersion',
             ),
             SettingsActionTile(
@@ -87,7 +87,7 @@ class AboutSettingsView extends ConsumerWidget {
                   'Licenses for Flutter, packages and bundled components.',
               onTap: () => showLicensePage(
                 context: context,
-                applicationName: 'JellyLinux',
+                applicationName: 'OrphanJelly',
                 applicationVersion: kAppVersion,
               ),
             ),

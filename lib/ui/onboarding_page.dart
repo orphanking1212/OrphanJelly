@@ -222,7 +222,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
         Icon(Icons.auto_awesome, size: 42, color: theme.colorScheme.primary),
         const SizedBox(height: 14),
         Text(
-          'Welcome to JellyLinux',
+          'Welcome to OrphanJelly',
           style: theme.textTheme.headlineMedium?.copyWith(
             fontWeight: FontWeight.w700,
           ),
@@ -274,7 +274,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'How should JellyLinux look?',
+          'How should OrphanJelly look?',
           style: theme.textTheme.headlineMedium?.copyWith(
             fontWeight: FontWeight.w700,
           ),
@@ -471,7 +471,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
         const SizedBox(height: 16),
         SettingsNote(
           report.hasWarnings
-              ? 'Some checks raised a warning. JellyLinux should still run, and '
+              ? 'Some checks raised a warning. OrphanJelly should still run, and '
                   'playback settings can be changed later in Settings.'
               : 'This device meets the recommended requirements. The suggested '
                   'playback defaults are ready to apply.',

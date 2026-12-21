@@ -1,6 +1,6 @@
 {
-    "name": "jellylinux",
-    "short_name": "jellylinux",
+    "name": "orphanjelly",
+    "short_name": "orphanjelly",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

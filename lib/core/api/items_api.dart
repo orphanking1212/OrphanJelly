@@ -2,7 +2,7 @@ import 'package:dio/dio.dart';
 import 'jellyfin_api.dart';
 
 const _client =
-    'MediaBrowser Client="JellyLinux", Device="Linux Desktop", DeviceId="jellylinux-desktop-1", Version="1.0.0"';
+    'MediaBrowser Client="OrphanJelly", Device="Linux Desktop", DeviceId="orphanjelly-desktop-1", Version="1.0.0"';
 
 class LibraryItem {
   final String id;

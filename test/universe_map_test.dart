@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:jellylinux/core/universe/universe_engine.dart';
-import 'package:jellylinux/core/universe/universe_models.dart';
-import 'package:jellylinux/ui/universe/universe_canvas.dart';
-import 'package:jellylinux/ui/universe/universe_map_controller.dart';
-import 'package:jellylinux/ui/universe/universe_sprites.dart';
+import 'package:orphanjelly/core/universe/universe_engine.dart';
+import 'package:orphanjelly/core/universe/universe_models.dart';
+import 'package:orphanjelly/ui/universe/universe_canvas.dart';
+import 'package:orphanjelly/ui/universe/universe_map_controller.dart';
+import 'package:orphanjelly/ui/universe/universe_sprites.dart';
 
 UniverseItem _movie(String name, int year, {bool played = false}) =>
     UniverseItem(

@@ -186,7 +186,7 @@ class SystemReport {
               ? mobile
                   ? 'Touch display ready.'
                   : 'Desktop display session detected.'
-              : 'No desktop display session detected. Run JellyLinux from a graphical session.',
+              : 'No desktop display session detected. Run OrphanJelly from a graphical session.',
       status: display == null
           ? SystemCheckStatus.unavailable
           : display
@@ -361,7 +361,7 @@ class SystemRequirementsService {
       final dir = Directory.systemTemp;
       if (!await dir.exists()) return false;
       final probe = File(
-        '${dir.path}${Platform.pathSeparator}jellylinux_probe_$pid.tmp',
+        '${dir.path}${Platform.pathSeparator}orphanjelly_probe_$pid.tmp',
       );
       await probe.writeAsString('ok', flush: true);
       await probe.delete();
