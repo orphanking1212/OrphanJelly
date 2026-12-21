@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import '../core/api/cast_api.dart';
+import '../core/api/cast_receivers.dart';
 import '../core/api/jellyfin_api.dart';
 
 class _Started {
@@ -52,10 +53,12 @@ class _CastSheet extends StatefulWidget {
 
 class _CastSheetState extends State<_CastSheet> {
   final _api = CastApi();
-  List<CastTarget>? _targets;
+  List<CastReceiver>? _native;
+  List<CastTarget>? _apps;
   String? _error;
-  CastTarget? _chosen;
-  CastState? _remote;
+  CastReceiver? _rx;
+  CastTarget? _tx;
+  RemoteStatus? _status;
   Timer? _poll;
   bool _busy = false;
 
@@ -68,50 +71,103 @@ class _CastSheetState extends State<_CastSheet> {
   @override
   void dispose() {
     _poll?.cancel();
+    // Leave the video playing on the TV, just let go of the connection.
+    _rx?.close();
     super.dispose();
   }
 
-  Future<void> _load() async {
+  void _load() {
     setState(() {
-      _targets = null;
+      _native = null;
+      _apps = null;
+      _error = null;
+    });
+    discoverReceivers().then((l) {
+      if (mounted) setState(() => _native = l);
+    }).catchError((_) {
+      if (mounted) setState(() => _native = []);
+    });
+    _api.targets(widget.session).then((l) {
+      if (mounted) setState(() => _apps = l);
+    }).catchError((_) {
+      if (mounted) setState(() => _apps = []);
+    });
+  }
+
+  Future<void> _chooseReceiver(CastReceiver r) async {
+    setState(() {
+      _busy = true;
       _error = null;
     });
     try {
-      final t = await _api.targets(widget.session);
-      if (mounted) setState(() => _targets = t);
-    } catch (_) {
-      if (mounted) setState(() => _error = 'Could not reach the server.');
-    }
-  }
-
-  Future<void> _choose(CastTarget t) async {
-    setState(() => _busy = true);
-    try {
-      await _api.play(widget.session, t.sessionId, widget.itemId, widget.startTicks);
+      await r.start(widget.session, widget.itemId, widget.title, widget.startTicks);
       widget.started.value = true;
-      _chosen = t;
-      _poll = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
-      await _refresh();
+      _rx = r;
+      _beginPolling();
     } catch (_) {
-      if (mounted) setState(() => _error = 'That device did not accept the video.');
+      if (mounted) setState(() => _error = '${r.name} did not accept the video.');
     }
     if (mounted) setState(() => _busy = false);
   }
 
-  Future<void> _refresh() async {
-    final c = _chosen;
-    if (c == null) return;
+  Future<void> _chooseApp(CastTarget t) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
-      final st = await _api.state(widget.session, c.sessionId);
-      if (mounted) setState(() => _remote = st);
+      await _api.play(widget.session, t.sessionId, widget.itemId, widget.startTicks);
+      widget.started.value = true;
+      _tx = t;
+      _beginPolling();
+    } catch (_) {
+      if (mounted) setState(() => _error = '${t.deviceName} did not accept the video.');
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  void _beginPolling() {
+    _poll = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    try {
+      RemoteStatus? st;
+      if (_rx != null) {
+        st = await _rx!.status();
+      } else if (_tx != null) {
+        final c = await _api.state(widget.session, _tx!.sessionId);
+        if (c != null) st = RemoteStatus(c.paused, c.positionTicks);
+      }
+      if (mounted) setState(() => _status = st ?? _status);
     } catch (_) {}
   }
 
-  Future<void> _send(Future<void> Function() call) async {
+  int get _pos => _status?.positionTicks ?? widget.startTicks;
+  bool get _paused => _status?.paused ?? false;
+  String get _deviceName => _rx?.name ?? _tx?.deviceName ?? '';
+
+  Future<void> _do(Future<void> Function() call) async {
     try {
       await call();
     } catch (_) {}
     await _refresh();
+  }
+
+  Future<void> _toggle() => _do(() => _rx != null
+      ? _rx!.togglePause(_paused)
+      : _api.command(widget.session, _tx!.sessionId, 'PlayPause'));
+
+  Future<void> _skip(int seconds) => _do(() => _rx != null
+      ? _rx!.skip(seconds, _pos)
+      : _api.seek(widget.session, _tx!.sessionId, _pos + seconds * 10000000));
+
+  Future<void> _stopCasting() async {
+    await _do(() => _rx != null
+        ? _rx!.stop()
+        : _api.command(widget.session, _tx!.sessionId, 'Stop'));
+    if (mounted) Navigator.of(context).pop();
   }
 
   String _clock(int ticks) {
@@ -123,16 +179,18 @@ class _CastSheetState extends State<_CastSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final casting = _rx != null || _tx != null;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        child: _chosen == null ? _picker(context) : _controls(context),
+        child: casting ? _controls(context) : _picker(context),
       ),
     );
   }
 
   Widget _picker(BuildContext context) {
-    final t = _targets;
+    final native = _native, apps = _apps;
+    final scanning = native == null || apps == null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -142,6 +200,11 @@ class _CastSheetState extends State<_CastSheet> {
             child: Text('Cast to…',
                 style: Theme.of(context).textTheme.titleLarge),
           ),
+          if (scanning)
+            const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2)),
           IconButton(
               icon: const Icon(Icons.refresh),
               tooltip: 'Look again',
@@ -152,53 +215,69 @@ class _CastSheetState extends State<_CastSheet> {
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 8),
-        if (_error != null) Text(_error!),
-        if (_error == null && t == null)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(child: CircularProgressIndicator()),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(_error!),
           ),
-        if (t != null && t.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
-            child: Text(
-                'No devices found. Open Jellyfin on your TV, Roku, Fire TV or '
-                'another device and sign in with this account, then tap refresh.'),
-          ),
-        if (t != null)
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final d in t)
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              for (final r in native ?? <CastReceiver>[])
+                ListTile(
+                  leading: Icon(r.kind == 'Roku' ? Icons.tv : Icons.cast),
+                  title: Text(r.name),
+                  subtitle: Text(r.kind),
+                  enabled: !_busy,
+                  onTap: () => _chooseReceiver(r),
+                ),
+              if (apps != null && apps.isNotEmpty) ...[
+                Padding(
+                  padding: const EdgeInsets.only(top: 12, bottom: 4),
+                  child: Text(
+                    native != null && native.isEmpty
+                        ? 'No TVs found directly. These devices have Jellyfin open:'
+                        : 'Devices with Jellyfin open',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                ),
+                for (final d in apps)
                   ListTile(
-                    leading: const Icon(Icons.cast),
+                    leading: const Icon(Icons.devices),
                     title: Text(d.deviceName),
                     subtitle: d.client.isEmpty ? null : Text(d.client),
                     enabled: !_busy,
-                    onTap: () => _choose(d),
+                    onTap: () => _chooseApp(d),
                   ),
               ],
-            ),
+              if (!scanning &&
+                  native!.isEmpty &&
+                  apps!.isEmpty &&
+                  _error == null)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                      'Nothing found. Make sure the TV is on and on the same Wi-Fi, '
+                      'or open Jellyfin on it, then tap refresh.'),
+                ),
+            ],
           ),
+        ),
       ],
     );
   }
 
   Widget _controls(BuildContext context) {
-    final r = _remote;
-    final paused = r?.paused ?? false;
-    final pos = r?.positionTicks ?? widget.startTicks;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text('Playing on ${_chosen!.deviceName}',
+        Text('Playing on $_deviceName',
             style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 4),
-        Text(r != null && r.nowPlaying.isNotEmpty ? r.nowPlaying : widget.title,
-            maxLines: 1, overflow: TextOverflow.ellipsis),
+        Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
         const SizedBox(height: 12),
-        Text(_clock(pos)),
+        Text(_clock(_pos)),
         const SizedBox(height: 12),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -206,22 +285,19 @@ class _CastSheetState extends State<_CastSheet> {
             IconButton(
               iconSize: 36,
               icon: const Icon(Icons.replay_10),
-              onPressed: () => _send(() => _api.seek(
-                  widget.session, _chosen!.sessionId, pos - 100000000)),
+              onPressed: () => _skip(-10),
             ),
             const SizedBox(width: 12),
             IconButton.filledTonal(
               iconSize: 44,
-              icon: Icon(paused ? Icons.play_arrow : Icons.pause),
-              onPressed: () => _send(
-                  () => _api.command(widget.session, _chosen!.sessionId, 'PlayPause')),
+              icon: Icon(_paused ? Icons.play_arrow : Icons.pause),
+              onPressed: _toggle,
             ),
             const SizedBox(width: 12),
             IconButton(
               iconSize: 36,
               icon: const Icon(Icons.forward_10),
-              onPressed: () => _send(() => _api.seek(
-                  widget.session, _chosen!.sessionId, pos + 100000000)),
+              onPressed: () => _skip(10),
             ),
           ],
         ),
@@ -229,11 +305,7 @@ class _CastSheetState extends State<_CastSheet> {
         OutlinedButton.icon(
           icon: const Icon(Icons.stop),
           label: const Text('Stop casting'),
-          onPressed: () async {
-            await _send(
-                () => _api.command(widget.session, _chosen!.sessionId, 'Stop'));
-            if (mounted) Navigator.of(context).pop();
-          },
+          onPressed: _stopCasting,
         ),
       ],
     );
