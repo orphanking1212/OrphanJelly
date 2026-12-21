@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
+import 'core/api/device_identity.dart';
 import 'core/api/media_api.dart';
 import 'core/providers/settings_provider.dart';
 import 'core/theme/app_backdrop.dart';
@@ -26,6 +27,7 @@ import 'ui/universe/universe_page.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
+  await DeviceIdentity.init();
   runApp(const ProviderScope(child: OrphanJellyApp()));
 }
 

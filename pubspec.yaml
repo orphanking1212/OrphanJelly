@@ -23,6 +23,7 @@ dependencies:
   cupertino_icons: ^2.0.0
   screen_brightness: ^2.1.12
   volume_controller: ^3.7.1
+  device_info_plus: ^13.3.0
 
 dev_dependencies:
   flutter_test:

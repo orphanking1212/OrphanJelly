@@ -6,6 +6,7 @@ import '../core/api/media_api.dart';
 import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
 import '../core/providers/settings_provider.dart';
+import 'cast_sheet.dart';
 import 'widgets.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/orphan_widgets.dart';
@@ -119,6 +120,17 @@ class _Detail extends ConsumerWidget {
                   onPressed: () => playItem(context, item, fromStart: true),
                   child: const Text('Start over'),
                 ),
+              OutlinedButton.icon(
+                onPressed: () => showCastSheet(
+                  context,
+                  session: session,
+                  itemId: item.id,
+                  title: item.name,
+                  startTicks: canResume ? item.positionTicks : 0,
+                ),
+                icon: const Icon(Icons.cast),
+                label: const Text('Cast'),
+              ),
               if (isEpisode && item.seriesId != null)
                 TextButton(
                   onPressed: () => context.push('/item/${item.seriesId}'),

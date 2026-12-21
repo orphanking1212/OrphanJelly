@@ -1,9 +1,9 @@
 import 'package:dio/dio.dart';
+import 'device_identity.dart';
 import '../search_rank.dart';
 import 'jellyfin_api.dart';
 
-const _client =
-    'MediaBrowser Client="OrphanJelly", Device="Linux Desktop", DeviceId="orphanjelly-desktop-1", Version="1.0.0"';
+String get _client => DeviceIdentity.authHeader;
 
 class Person {
   final String id;

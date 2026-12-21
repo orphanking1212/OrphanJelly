@@ -2,14 +2,14 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
+import 'device_identity.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/jellyfin_api.dart';
 import '../universe/universe_models.dart';
 import '../universe/universe_rules.dart';
 
-const _client =
-    'MediaBrowser Client="OrphanJelly", Device="Linux Desktop", DeviceId="orphanjelly-desktop-1", Version="1.0.0"';
+String get _client => DeviceIdentity.authHeader;
 const _fields = 'PremiereDate,ProductionYear,Genres,ProviderIds';
 const _prefsKey = 'universes_ov';
 
