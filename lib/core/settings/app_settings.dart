@@ -120,6 +120,8 @@ enum HardwareDecodeMode {
   });
 
   final String mpvValue;
+  String get platformValue =>
+      this == vaapiCopy && !Platform.isLinux ? 'auto-copy' : mpvValue;
   final String label;
   final String description;
 

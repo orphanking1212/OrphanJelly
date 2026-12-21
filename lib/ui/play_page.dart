@@ -217,7 +217,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       _bitrate = isLocal ? settings.localBitrate : settings.remoteBitrate;
       _videoLevel = settings.videoEnhance;
       _voiceMode = settings.voiceMode;
-      await _setProp('hwdec', settings.hardwareDecode.mpvValue);
+      await _setProp('hwdec', settings.hardwareDecode.platformValue);
       await _applyEnhancement();
 
       _item = await ref.read(mediaApiProvider).item(s, widget.args.itemId);
