@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import '../core/api/cast_api.dart';
 import '../core/api/cast_receivers.dart';
@@ -104,8 +105,8 @@ class _CastSheetState extends State<_CastSheet> {
       widget.started.value = true;
       _rx = r;
       _beginPolling();
-    } catch (_) {
-      if (mounted) setState(() => _error = '${r.name} did not accept the video.');
+    } catch (e) {
+      if (mounted) setState(() => _error = '${r.name}: ${_why(e)}');
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -117,13 +118,33 @@ class _CastSheetState extends State<_CastSheet> {
     });
     try {
       await _api.play(widget.session, t.sessionId, widget.itemId, widget.startTicks);
-      widget.started.value = true;
-      _tx = t;
-      _beginPolling();
-    } catch (_) {
-      if (mounted) setState(() => _error = '${t.deviceName} did not accept the video.');
+      var playing = false;
+      for (var i = 0; i < 15 && !playing && mounted; i++) {
+        await Future.delayed(const Duration(seconds: 1));
+        final c = await _api.state(widget.session, t.sessionId);
+        playing = c?.hasItem ?? false;
+      }
+      if (!mounted) return;
+      if (playing) {
+        widget.started.value = true;
+        _tx = t;
+        _beginPolling();
+      } else {
+        _error = '${t.deviceName} got the request but did not start playing.';
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = '${t.deviceName}: ${_why(e)}');
     }
     if (mounted) setState(() => _busy = false);
+  }
+
+  String _why(Object e) {
+    if (e is DioException) {
+      final code = e.response?.statusCode;
+      return code != null ? 'request refused (HTTP $code).' : 'could not connect.';
+    }
+    if (e is TimeoutException) return 'timed out waiting for the TV.';
+    return 'did not accept the video ($e).';
   }
 
   void _beginPolling() {

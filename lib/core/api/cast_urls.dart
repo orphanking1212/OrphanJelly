@@ -12,7 +12,7 @@ Map<String, String> _common(Session s, String itemId, int startTicks) => {
       'h264-profile': 'high,main,baseline,constrainedbaseline',
       'h264-level': '41',
       'PlaySessionId': Random().nextInt(1 << 30).toRadixString(16),
-      'api_key': s.token,
+      'ApiKey': s.token,
       if (startTicks > 0) 'StartTimeTicks': '$startTicks',
     };
 
