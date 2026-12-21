@@ -7,6 +7,7 @@ import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
 import '../core/providers/settings_provider.dart';
 import 'cast_sheet.dart';
+import 'sync_sheet.dart';
 import 'widgets.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/orphan_widgets.dart';
@@ -130,6 +131,16 @@ class _Detail extends ConsumerWidget {
                 ),
                 icon: const Icon(Icons.cast),
                 label: const Text('Cast'),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => showSyncSheet(
+                  context,
+                  itemId: item.id,
+                  userName: session.userName,
+                  startTicks: canResume ? item.positionTicks : 0,
+                ),
+                icon: const Icon(Icons.groups),
+                label: const Text('Watch together'),
               ),
               if (isEpisode && item.seriesId != null)
                 TextButton(
