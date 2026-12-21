@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import '../search_rank.dart';
 import 'jellyfin_api.dart';
 
 const _client =
@@ -30,6 +31,24 @@ class ExternalSub {
   });
 }
 
+/// An audio or subtitle stream inside a media file (server stream index).
+class StreamInfo {
+  final int index;
+  final String title;
+  final String language;
+  final String codec;
+  final bool isExternal;
+  final bool isDefault;
+  const StreamInfo({
+    required this.index,
+    required this.title,
+    required this.language,
+    required this.codec,
+    required this.isExternal,
+    required this.isDefault,
+  });
+}
+
 class MediaItem {
   final String id;
   final String name;
@@ -49,6 +68,8 @@ class MediaItem {
   final List<Person> people;
   final String? mediaSourceId;
   final List<ExternalSub> externalSubs;
+  final List<StreamInfo> audioStreams;
+  final List<StreamInfo> subtitleStreams;
 
   const MediaItem({
     required this.id,
@@ -69,6 +90,8 @@ class MediaItem {
     this.people = const [],
     this.mediaSourceId,
     this.externalSubs = const [],
+    this.audioStreams = const [],
+    this.subtitleStreams = const [],
   });
 
   double get progress {
@@ -86,10 +109,31 @@ class MediaItem {
     if (sources.isNotEmpty) src = sources.first as Map<String, dynamic>;
 
     final subs = <ExternalSub>[];
+    final audio = <StreamInfo>[];
+    final allSubs = <StreamInfo>[];
     final streams = (src?['MediaStreams'] as List?) ?? const [];
     for (final raw in streams) {
       final st = raw as Map<String, dynamic>;
-      if (st['Type'] == 'Subtitle' && st['IsExternal'] == true) {
+      final type = st['Type'];
+      if (type == 'Audio' || type == 'Subtitle') {
+        final info = StreamInfo(
+          index: st['Index'] as int,
+          title: (st['DisplayTitle'] ??
+              st['Title'] ??
+              st['Language'] ??
+              'Track ${st['Index']}') as String,
+          language: (st['Language'] ?? '') as String,
+          codec: (st['Codec'] ?? '') as String,
+          isExternal: st['IsExternal'] == true,
+          isDefault: st['IsDefault'] == true,
+        );
+        if (type == 'Audio') {
+          audio.add(info);
+        } else {
+          allSubs.add(info);
+        }
+      }
+      if (type == 'Subtitle' && st['IsExternal'] == true) {
         subs.add(ExternalSub(
           index: st['Index'] as int,
           codec: (st['Codec'] ?? 'srt') as String,
@@ -133,6 +177,8 @@ class MediaItem {
       people: people,
       mediaSourceId: src?['Id'] as String?,
       externalSubs: subs,
+      audioStreams: audio,
+      subtitleStreams: allSubs,
     );
   }
 }
@@ -143,14 +189,48 @@ class MediaPage {
   const MediaPage({required this.items, required this.total});
 }
 
+/// One entry in an explicit playback queue (used by the Universe Map's
+/// in-universe playback, where series are expanded into episodes).
+class PlayQueueEntry {
+  final String id;
+  final String title;
+  final int startTicks;
+  const PlayQueueEntry({
+    required this.id,
+    required this.title,
+    this.startTicks = 0,
+  });
+}
+
 class PlayArgs {
   final String itemId;
   final String title;
   final int startTicks;
+
+  /// Optional ordered queue. When present, finishing an item advances to the
+  /// next queue entry before falling back to episode autoplay.
+  final List<PlayQueueEntry> queue;
+  final int queueIndex;
   const PlayArgs({
     required this.itemId,
     required this.title,
     required this.startTicks,
+    this.queue = const [],
+    this.queueIndex = 0,
+  });
+}
+
+/// What the server decided: play the original file, or transcode.
+class PlaybackDecision {
+  final String url;
+  final bool transcoding;
+  final String playSessionId;
+  final String sourceId;
+  const PlaybackDecision({
+    required this.url,
+    required this.transcoding,
+    required this.playSessionId,
+    required this.sourceId,
   });
 }
 
@@ -158,6 +238,37 @@ String imageUrl(Session s, String id, {int maxHeight = 400}) =>
     '${s.baseUrl}/Items/$id/Images/Primary?maxHeight=$maxHeight&quality=90&api_key=${s.token}';
 
 class MediaApi {
+  /// Stream search ordered by closeness to [term]. Movies, shows and collections are
+  /// fetched apart from episodes, so episodes can never push a movie off the list.
+  Future<List<MediaItem>> searchRanked(Session s, String term) async {
+    Future<List<MediaItem>> fetch(String types, int limit) async {
+      final r = await _dio(s).get('/Items', queryParameters: {
+        'userId': s.userId,
+        'searchTerm': term,
+        'recursive': true,
+        'includeItemTypes': types,
+        'limit': limit,
+        'fields': 'PrimaryImageAspectRatio',
+      });
+      return _parse(r.data);
+    }
+
+    final results = await Future.wait([
+      fetch('Movie,Series,BoxSet', 60),
+      fetch('Episode', 30).catchError((_) => <MediaItem>[]),
+    ]);
+    final titles = rankByRelevance<MediaItem>(
+      term,
+      results[0],
+      (m) => m.name,
+      bonus: (m) => m.type == 'BoxSet' ? 0 : 5,
+      preferShorter: true,
+    );
+    final episodes =
+        rankByRelevance<MediaItem>(term, results[1], (m) => m.name);
+    return [...titles, ...episodes.take(6)];
+  }
+
   Dio _dio(Session s, {int timeout = 20}) => Dio(BaseOptions(
         baseUrl: s.baseUrl,
         connectTimeout: const Duration(seconds: 10),
@@ -188,6 +299,34 @@ class MediaApi {
       'limit': limit,
       'fields': 'PrimaryImageAspectRatio',
       if (search.isNotEmpty) 'searchTerm': search,
+    });
+    final d = r.data as Map<String, dynamic>;
+    final items = _parse(d);
+    return MediaPage(
+      items: items,
+      total: (d['TotalRecordCount'] as num?)?.toInt() ?? items.length,
+    );
+  }
+
+  /// Searches the whole library for movies, shows and episodes.
+  Future<MediaPage> search(
+    Session s,
+    String query, {
+    int startIndex = 0,
+    int limit = 60,
+  }) async {
+    final term = query.trim();
+    if (term.isEmpty) return const MediaPage(items: [], total: 0);
+    final r = await _dio(s).get('/Items', queryParameters: {
+      'userId': s.userId,
+      'searchTerm': term,
+      'recursive': true,
+      'includeItemTypes': 'Movie,Series,Episode',
+      'sortBy': 'SortName',
+      'sortOrder': 'Ascending',
+      'startIndex': startIndex,
+      'limit': limit,
+      'fields': 'PrimaryImageAspectRatio,Overview',
     });
     final d = r.data as Map<String, dynamic>;
     final items = _parse(d);
@@ -243,8 +382,8 @@ class MediaApi {
   }
 
   Future<List<MediaItem>> seasons(Session s, String seriesId) async {
-    final r = await _dio(s).get('/Shows/$seriesId/Seasons',
-        queryParameters: {'userId': s.userId});
+    final r = await _dio(s)
+        .get('/Shows/$seriesId/Seasons', queryParameters: {'userId': s.userId});
     return _parse(r.data);
   }
 
@@ -254,6 +393,54 @@ class MediaApi {
       'userId': s.userId,
       'seasonId': seasonId,
       'fields': 'Overview',
+    });
+    return _parse(r.data);
+  }
+
+  /// The episode that follows [current] in its series, across season
+  /// boundaries. Returns null for movies or the final episode.
+  Future<MediaItem?> nextEpisode(Session s, MediaItem current) async {
+    final seriesId = current.seriesId;
+    if (seriesId == null || seriesId.isEmpty) return null;
+    final r = await _dio(s).get('/Shows/$seriesId/Episodes', queryParameters: {
+      'userId': s.userId,
+    });
+    final list = _parse(r.data)
+      ..sort((a, b) {
+        final season =
+            (a.parentIndexNumber ?? 0).compareTo(b.parentIndexNumber ?? 0);
+        if (season != 0) return season;
+        return (a.indexNumber ?? 0).compareTo(b.indexNumber ?? 0);
+      });
+    var idx = list.indexWhere((e) => e.id == current.id);
+    if (idx < 0 &&
+        current.parentIndexNumber != null &&
+        current.indexNumber != null) {
+      idx = list.indexWhere(
+        (e) =>
+            e.parentIndexNumber == current.parentIndexNumber &&
+            e.indexNumber == current.indexNumber,
+      );
+    }
+    if (idx < 0 || idx + 1 >= list.length) return null;
+    return list[idx + 1];
+  }
+
+  /// Section definitions from the Home Screen Sections plugin, in server order.
+  Future<List<Map<String, dynamic>>> homeSections(Session s) async {
+    final r = await _dio(s)
+        .get('/HomeScreen/Sections', queryParameters: {'userId': s.userId});
+    final items = ((r.data as Map)['Items'] as List?) ?? const [];
+    return items.cast<Map<String, dynamic>>();
+  }
+
+  /// The items of one plugin section.
+  Future<List<MediaItem>> homeSectionItems(
+      Session s, String section, String additionalData) async {
+    final r = await _dio(s, timeout: 30)
+        .get('/HomeScreen/Section/$section', queryParameters: {
+      'userId': s.userId,
+      if (additionalData.isNotEmpty) 'additionalData': additionalData,
     });
     return _parse(r.data);
   }
@@ -283,32 +470,136 @@ class MediaApi {
     return '${s.baseUrl}/Videos/$itemId/$sourceId/Subtitles/${sub.index}/Stream.$fmt?api_key=${s.token}';
   }
 
+  /// Asks the server how this item should be played with the given bitrate cap.
+  /// The server picks direct play when the file fits, otherwise it transcodes
+  /// (using whatever hardware acceleration is configured on the SERVER).
+  Future<PlaybackDecision> playbackInfo(
+    Session s,
+    String itemId, {
+    required int maxBitrate,
+    bool allowDirect = true,
+    String? mediaSourceId,
+    int? audioIndex,
+    int? subtitleIndex,
+  }) async {
+    // mpv can play practically any container/codec, so direct play is
+    // unrestricted. When transcoding we ask for H.264 + AAC in HLS, which is
+    // what every GPU encoder (VAAPI, NVENC, QSV, AMF) and software x264 produce.
+    final profile = {
+      'Name': 'JellyLinux',
+      'MaxStreamingBitrate': maxBitrate,
+      'MaxStaticBitrate': maxBitrate,
+      'MusicStreamingTranscodingBitrate': 192000,
+      'DirectPlayProfiles': [
+        {'Type': 'Video'},
+        {'Type': 'Audio'},
+      ],
+      'TranscodingProfiles': [
+        {
+          'Container': 'ts',
+          'Type': 'Video',
+          'VideoCodec': 'h264',
+          'AudioCodec': 'aac,mp3',
+          'Protocol': 'hls',
+          'Context': 'Streaming',
+          'MaxAudioChannels': '6',
+          'MinSegments': 1,
+          'BreakOnNonKeyFrames': true,
+        },
+      ],
+      'ContainerProfiles': [],
+      'CodecProfiles': [],
+      'ResponseProfiles': [],
+      'SubtitleProfiles': [],
+    };
+
+    final body = {
+      'UserId': s.userId,
+      'MaxStreamingBitrate': maxBitrate,
+      'EnableDirectPlay': allowDirect,
+      'EnableDirectStream': allowDirect,
+      'EnableTranscoding': true,
+      'AutoOpenLiveStream': false,
+      'DeviceProfile': profile,
+      if (mediaSourceId != null) 'MediaSourceId': mediaSourceId,
+      if (audioIndex != null) 'AudioStreamIndex': audioIndex,
+      if (subtitleIndex != null) 'SubtitleStreamIndex': subtitleIndex,
+    };
+
+    final r = await _dio(s, timeout: 30).post(
+      '/Items/$itemId/PlaybackInfo',
+      queryParameters: {'userId': s.userId, 'maxStreamingBitrate': maxBitrate},
+      data: body,
+    );
+    final d = r.data as Map<String, dynamic>;
+    if (d['ErrorCode'] != null) {
+      throw StateError('Server refused playback: ${d['ErrorCode']}');
+    }
+    final sources =
+        ((d['MediaSources'] as List?) ?? const []).cast<Map<String, dynamic>>();
+    if (sources.isEmpty) throw StateError('No playable media source');
+    final src = sources.firstWhere(
+      (m) => m['Id'] == mediaSourceId,
+      orElse: () => sources.first,
+    );
+    final sid = src['Id'] as String;
+    final session = (d['PlaySessionId'] ?? '') as String;
+
+    if (allowDirect && src['SupportsDirectPlay'] == true) {
+      return PlaybackDecision(
+        url: videoUrl(s, itemId, sid),
+        transcoding: false,
+        playSessionId: session,
+        sourceId: sid,
+      );
+    }
+
+    final t = src['TranscodingUrl'] as String?;
+    if (t == null || t.isEmpty) {
+      throw StateError(
+          'Cannot play this item: direct play is not possible and the server offered no transcode. '
+          'Check Dashboard > Playback > Transcoding on the server.');
+    }
+    var url = t.startsWith('http') ? t : '${s.baseUrl}$t';
+    final lower = url.toLowerCase();
+    if (!lower.contains('api_key=') && !lower.contains('apikey=')) {
+      url += '${url.contains('?') ? '&' : '?'}api_key=${s.token}';
+    }
+    return PlaybackDecision(
+      url: url,
+      transcoding: true,
+      playSessionId: session,
+      sourceId: sid,
+    );
+  }
+
   Map<String, dynamic> _playBody(
-          String itemId, String sourceId, int ticks, bool paused) =>
+          String itemId, PlaybackDecision d, int ticks, bool paused) =>
       {
         'ItemId': itemId,
-        'MediaSourceId': sourceId,
+        'MediaSourceId': d.sourceId,
+        'PlaySessionId': d.playSessionId,
         'PositionTicks': ticks,
         'IsPaused': paused,
-        'PlayMethod': 'DirectPlay',
+        'PlayMethod': d.transcoding ? 'Transcode' : 'DirectPlay',
         'CanSeek': true,
       };
 
   Future<void> reportStart(
-      Session s, String itemId, String sourceId, int ticks) async {
+      Session s, String itemId, PlaybackDecision d, int ticks) async {
     await _dio(s, timeout: 8)
-        .post('/Sessions/Playing', data: _playBody(itemId, sourceId, ticks, false));
+        .post('/Sessions/Playing', data: _playBody(itemId, d, ticks, false));
   }
 
-  Future<void> reportProgress(Session s, String itemId, String sourceId,
+  Future<void> reportProgress(Session s, String itemId, PlaybackDecision d,
       int ticks, bool paused) async {
     await _dio(s, timeout: 8).post('/Sessions/Playing/Progress',
-        data: _playBody(itemId, sourceId, ticks, paused));
+        data: _playBody(itemId, d, ticks, paused));
   }
 
   Future<void> reportStop(
-      Session s, String itemId, String sourceId, int ticks) async {
+      Session s, String itemId, PlaybackDecision d, int ticks) async {
     await _dio(s, timeout: 8).post('/Sessions/Playing/Stopped',
-        data: _playBody(itemId, sourceId, ticks, false));
+        data: _playBody(itemId, d, ticks, false));
   }
 }

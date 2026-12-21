@@ -1,8 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/api/media_api.dart';
+import '../core/theme/app_theme.dart';
+import '../core/theme/orphan_widgets.dart';
 
 Widget notLoggedIn(BuildContext context) => Scaffold(
       body: Center(
@@ -32,7 +34,12 @@ void openItem(BuildContext context, MediaItem item) {
 String episodeLabel(MediaItem i) =>
     'S${i.parentIndexNumber ?? 0}E${i.indexNumber ?? 0} · ${i.name}';
 
-void playItem(BuildContext context, MediaItem item, {bool fromStart = false}) {
+void playItem(
+  BuildContext context,
+  MediaItem item, {
+  bool fromStart = false,
+  bool resume = true,
+}) {
   final title = item.type == 'Episode'
       ? '${item.seriesName ?? ''} · ${episodeLabel(item)}'
       : item.name;
@@ -41,7 +48,7 @@ void playItem(BuildContext context, MediaItem item, {bool fromStart = false}) {
     extra: PlayArgs(
       itemId: item.id,
       title: title,
-      startTicks: fromStart ? 0 : item.positionTicks,
+      startTicks: fromStart || !resume ? 0 : item.positionTicks,
     ),
   );
 }
@@ -62,7 +69,7 @@ String formatTicks(int ticks) {
   return h > 0 ? '$h:$mm:$ss' : '$m:$ss';
 }
 
-class PosterCard extends StatelessWidget {
+class PosterCard extends StatefulWidget {
   final MediaItem item;
   final Session session;
   final double width;
@@ -79,34 +86,63 @@ class PosterCard extends StatelessWidget {
   });
 
   @override
+  State<PosterCard> createState() => _PosterCardState();
+}
+
+class _PosterCardState extends State<PosterCard> {
+  bool _focused = false;
+
+  void _onFocusChange(bool focused) {
+    if (_focused == focused) return;
+    setState(() => _focused = focused);
+    if (focused) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Scrollable.ensureVisible(
+          context,
+          alignment: 0.5,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final item = widget.item;
+    final width = widget.width;
     final isEp = item.type == 'Episode';
-    final h = landscape ? width * 9 / 16 : width * 1.5;
+    final h = widget.landscape ? width * 9 / 16 : width * 1.5;
     final title = isEp ? (item.seriesName ?? item.name) : item.name;
     final sub = isEp ? episodeLabel(item) : (item.year?.toString() ?? '');
+    final tokens = AppThemeTokens.of(context);
+    final theme = Theme.of(context);
 
     return SizedBox(
       width: width,
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
+        onFocusChange: _onFocusChange,
         borderRadius: BorderRadius.circular(8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
+            HoverOutline(
               width: width,
               height: h,
+              focused: _focused,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(8),
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
                     Image.network(
-                      imageUrl(session, item.id),
+                      imageUrl(widget.session, item.id),
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stack) => Container(
-                        color: Colors.black26,
+                        color: theme.colorScheme.surfaceContainerHighest,
                         alignment: Alignment.center,
                         child: const Icon(Icons.movie, size: 36),
                       ),
@@ -136,11 +172,13 @@ class PosterCard extends StatelessWidget {
             Text(title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodyMedium),
+                style: theme.textTheme.bodyMedium
+                    ?.copyWith(color: theme.colorScheme.onSurface)),
             Text(sub,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall),
+                style:
+                    theme.textTheme.bodySmall?.copyWith(color: tokens.muted)),
           ],
         ),
       ),
@@ -148,7 +186,7 @@ class PosterCard extends StatelessWidget {
   }
 }
 
-class ItemsRow extends StatelessWidget {
+class ItemsRow extends StatefulWidget {
   final String title;
   final AsyncValue<List<MediaItem>> items;
   final Session session;
@@ -161,26 +199,129 @@ class ItemsRow extends StatelessWidget {
   });
 
   @override
+  State<ItemsRow> createState() => _ItemsRowState();
+}
+
+class _ItemsRowState extends State<ItemsRow> {
+  final _scroll = ScrollController();
+  bool _canBack = false;
+  bool _canForward = false;
+  bool _overflow = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_syncArrows);
+  }
+
+  @override
+  void dispose() {
+    _scroll.removeListener(_syncArrows);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _scheduleArrowSync() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncArrows();
+    });
+  }
+
+  void _syncArrows() {
+    if (!mounted || !_scroll.hasClients) return;
+    final p = _scroll.position;
+    final overflow = p.maxScrollExtent > 1;
+    final canBack = p.pixels > p.minScrollExtent + 1;
+    final canForward = p.pixels < p.maxScrollExtent - 1;
+    if (overflow == _overflow &&
+        canBack == _canBack &&
+        canForward == _canForward) {
+      return;
+    }
+    setState(() {
+      _overflow = overflow;
+      _canBack = canBack;
+      _canForward = canForward;
+    });
+  }
+
+  void _seek(int direction) {
+    if (!_scroll.hasClients) return;
+    final p = _scroll.position;
+    final step =
+        p.viewportDimension * 0.8 < 280 ? 280.0 : p.viewportDimension * 0.8;
+    final target = (p.pixels + step * direction)
+        .clamp(p.minScrollExtent, p.maxScrollExtent)
+        .toDouble();
+    _scroll.animateTo(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
+  Widget _arrow({
+    required Key key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onPressed,
+  }) {
+    return SizedBox(
+      width: 36,
+      height: 36,
+      child: IconButton(
+        key: key,
+        tooltip: tooltip,
+        padding: EdgeInsets.zero,
+        iconSize: 21,
+        visualDensity: VisualDensity.compact,
+        onPressed: onPressed,
+        icon: Icon(icon),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return items.when(
+    return widget.items.when(
       loading: () => const SizedBox.shrink(),
       error: (e, _) => Padding(
         padding: const EdgeInsets.all(16),
-        child: Text('$title: failed to load ($e)'),
+        child: Text('${widget.title}: failed to load ($e)'),
       ),
       data: (list) {
         if (list.isEmpty) return const SizedBox.shrink();
+        _scheduleArrowSync();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Text(title,
-                  style: Theme.of(context).textTheme.titleLarge),
+              padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+              child: Row(
+                children: [
+                  Expanded(child: SectionTitle(widget.title)),
+                  if (_overflow) ...[
+                    _arrow(
+                      key: Key('row-back-${widget.title}'),
+                      icon: Icons.chevron_left,
+                      tooltip: 'Scroll ${widget.title} back',
+                      onPressed: _canBack ? () => _seek(-1) : null,
+                    ),
+                    _arrow(
+                      key: Key('row-forward-${widget.title}'),
+                      icon: Icons.chevron_right,
+                      tooltip: 'Scroll ${widget.title} forward',
+                      onPressed: _canForward ? () => _seek(1) : null,
+                    ),
+                  ] else
+                    const SizedBox(height: 36),
+                ],
+              ),
             ),
             SizedBox(
               height: 262,
               child: ListView.separated(
+                controller: _scroll,
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 itemCount: list.length,
@@ -190,7 +331,7 @@ class ItemsRow extends StatelessWidget {
                   final land = it.type == 'Episode';
                   return PosterCard(
                     item: it,
-                    session: session,
+                    session: widget.session,
                     width: land ? 240 : 140,
                     landscape: land,
                     onTap: () => openItem(context, it),
@@ -199,6 +340,52 @@ class ItemsRow extends StatelessWidget {
               ),
             ),
           ],
+        );
+      },
+    );
+  }
+}
+
+/// Responsive poster grid shared by library browsing and native search.
+class PosterGrid extends StatelessWidget {
+  final List<MediaItem> items;
+  final Session session;
+  final ScrollController? controller;
+  final EdgeInsetsGeometry padding;
+
+  const PosterGrid({
+    super.key,
+    required this.items,
+    required this.session,
+    this.controller,
+    this.padding = const EdgeInsets.all(16),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GridView.builder(
+      controller: controller,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: padding,
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 180,
+        childAspectRatio: 0.52,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+      ),
+      itemCount: items.length,
+      itemBuilder: (context, i) {
+        final item = items[i];
+        return LayoutBuilder(
+          builder: (context, cons) => Align(
+            alignment: Alignment.topLeft,
+            child: PosterCard(
+              item: item,
+              session: session,
+              width: cons.maxWidth,
+              onTap: () => openItem(context, item),
+            ),
+          ),
         );
       },
     );

@@ -1,0 +1,98 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../settings/app_settings.dart';
+import '../settings/settings_repository.dart';
+
+export '../settings/app_settings.dart';
+
+/// Storage implementation used by [SettingsNotifier]. Override in tests or
+/// swap for a different backend without changing any settings UI.
+final settingsRepositoryProvider = Provider<SettingsRepository>(
+  (ref) => SharedPreferencesSettingsRepository(),
+);
+
+class SettingsNotifier extends AsyncNotifier<AppSettings> {
+  SettingsRepository get _repository => ref.read(settingsRepositoryProvider);
+
+  @override
+  Future<AppSettings> build() => _repository.load();
+
+  AppSettings get _current => state.value ?? const AppSettings();
+
+  /// Applies a change optimistically so controls feel instant, then persists
+  /// it. If writing fails the previous value is restored and the error bubbles
+  /// up so the UI can report it.
+  Future<void> _update(AppSettings next) async {
+    final previous = state.value;
+    state = AsyncData(next);
+    try {
+      await _repository.save(next);
+    } catch (error, stackTrace) {
+      if (previous != null) state = AsyncData(previous);
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  Future<void> setLocal(int v) => _update(_current.copyWith(localBitrate: v));
+  Future<void> setRemote(int v) => _update(_current.copyWith(remoteBitrate: v));
+  Future<void> setVideoEnhance(int v) =>
+      _update(_current.copyWith(videoEnhance: v));
+  Future<void> setVoiceMode(int v) => _update(_current.copyWith(voiceMode: v));
+  Future<void> setHardwareDecode(HardwareDecodeMode v) =>
+      _update(_current.copyWith(hardwareDecode: v));
+  Future<void> setSeekStep(int v) => _update(_current.copyWith(seekStep: v));
+  Future<void> setAutoplayNext(bool v) =>
+      _update(_current.copyWith(autoplayNext: v));
+  Future<void> setResumePlayback(bool v) =>
+      _update(_current.copyWith(resumePlayback: v));
+  Future<void> setStartFullscreen(bool v) =>
+      _update(_current.copyWith(startFullscreen: v));
+  Future<void> setSubtitleSize(int v) =>
+      _update(_current.copyWith(subtitleSize: v));
+  Future<void> setAudioLanguage(String v) =>
+      _update(_current.copyWith(audioLanguage: v));
+  Future<void> setUseServerTheme(bool v) =>
+      _update(_current.copyWith(useServerTheme: v));
+  Future<void> setPersonalTheme(PersonalThemePreset v) =>
+      _update(_current.copyWith(personalTheme: v));
+  Future<void> setReduceMotion(bool v) =>
+      _update(_current.copyWith(reduceMotion: v));
+  Future<void> setSeerrConnection({
+    required String url,
+    required String apiKey,
+  }) =>
+      _update(_current.copyWith(
+        seerrUrl: url.trim(),
+        seerrApiKey: apiKey.trim(),
+      ));
+
+  /// Saves the choices made in first-run setup in one write. Recommended
+  /// playback values are optional so setup can keep existing defaults when
+  /// system checks are unavailable.
+  Future<void> applySetup({
+    required bool useServerTheme,
+    required PersonalThemePreset personalTheme,
+    HardwareDecodeMode? hardwareDecode,
+    int? videoEnhance,
+  }) =>
+      _update(_current.copyWith(
+        useServerTheme: useServerTheme,
+        personalTheme: personalTheme,
+        hardwareDecode: hardwareDecode,
+        videoEnhance: videoEnhance,
+      ));
+
+  /// Restores every setting to its default and removes stored overrides.
+  Future<void> reset() async {
+    final previous = state.value;
+    state = const AsyncData(AppSettings());
+    try {
+      await _repository.reset();
+    } catch (error, stackTrace) {
+      if (previous != null) state = AsyncData(previous);
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+}
+
+final settingsProvider =
+    AsyncNotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);

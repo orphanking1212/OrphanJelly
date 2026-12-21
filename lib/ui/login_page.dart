@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/providers/app_providers.dart';
@@ -78,14 +78,16 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   onPressed: _loading ? null : () => _login(result.url),
                   child: _loading
                       ? const SizedBox(
-                          width: 18, height: 18,
+                          width: 18,
+                          height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2))
                       : const Text('Log in'),
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 12),
                   Text(_error!,
-                      style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error)),
                 ],
               ],
             ),
