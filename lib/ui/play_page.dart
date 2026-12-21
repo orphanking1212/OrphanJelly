@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'fullscreen.dart';
+import 'touch_controls.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/api/media_api.dart';
 import '../core/providers/app_providers.dart';
@@ -557,7 +558,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   void _showControls() {
     if (!_controlsVisible && mounted) setState(() => _controlsVisible = true);
     _hideTimer?.cancel();
-    _hideTimer = Timer(const Duration(seconds: 3), () {
+    _hideTimer = Timer(Duration(seconds: isMobile ? 5 : 3), () {
       if (mounted && _player.state.playing) {
         setState(() => _controlsVisible = false);
       }
@@ -841,6 +842,13 @@ class _PlayPageState extends ConsumerState<PlayPage> {
               child: Text('$_modeLabel$_enhLabel',
                   style: Theme.of(context).textTheme.bodySmall),
             ),
+          if (!isMobile) ..._menuButtons(),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _menuButtons() => [
           _qualityButton(),
           _enhanceButton(),
           Builder(
@@ -857,9 +865,112 @@ class _PlayPageState extends ConsumerState<PlayPage> {
               onPressed: () => _pickSubtitle(c),
             ),
           ),
-        ],
+      ];
+
+  Widget _centerButtons() {
+    return Theme(
+      data: ThemeData.dark(),
+      child: Center(
+        child: StreamBuilder<bool>(
+        stream: _player.stream.playing,
+        initialData: _player.state.playing,
+        builder: (context, playing) {
+          final isPlaying = playing.data ?? false;
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                iconSize: 44,
+                icon: const Icon(Icons.fast_rewind_rounded),
+                onPressed: () => _seekBy(-_settings.seekStep),
+              ),
+              const SizedBox(width: 36),
+              IconButton.filledTonal(
+                iconSize: 56,
+                icon: Icon(isPlaying ? Icons.pause : Icons.play_arrow),
+                onPressed: _togglePlay,
+              ),
+              const SizedBox(width: 36),
+              IconButton(
+                iconSize: 44,
+                icon: const Icon(Icons.fast_forward_rounded),
+                onPressed: () => _seekBy(_settings.seekStep),
+              ),
+            ],
+          );
+        },
+        ),
       ),
     );
+  }
+
+  /// Phone layout: seek bar, then the menus (wand included) within thumb reach.
+  Widget _touchBar() {
+    return Theme(
+      data: ThemeData.dark(),
+      child: Container(
+      color: Colors.black54,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StreamBuilder<Duration>(
+              stream: _player.stream.position,
+              initialData: _player.state.position,
+              builder: (context, pos) {
+                final dur = _player.state.duration;
+                final maxMs =
+                    dur > Duration.zero ? dur.inMilliseconds.toDouble() : 1.0;
+                final posMs = (_dragMs ??
+                        (pos.data ?? Duration.zero).inMilliseconds.toDouble())
+                    .clamp(0.0, maxMs)
+                    .toDouble();
+                return Row(
+                  children: [
+                    const SizedBox(width: 16),
+                    Text(_fmt(Duration(milliseconds: posMs.round()))),
+                    Expanded(
+                      child: Slider(
+                        value: posMs,
+                        max: maxMs,
+                        onChanged: (x) {
+                          _showControls();
+                          setState(() => _dragMs = x);
+                        },
+                        onChangeEnd: (x) async {
+                          try {
+                            await _player
+                                .seek(Duration(milliseconds: x.round()));
+                          } catch (_) {}
+                          if (mounted) setState(() => _dragMs = null);
+                        },
+                      ),
+                    ),
+                    Text(_fmt(dur)),
+                    const SizedBox(width: 16),
+                  ],
+                );
+              },
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: _menuButtons(),
+            ),
+          ],
+        ),
+      ),
+      ),
+    );
+  }
+
+  void _toggleControls() {
+    if (_controlsVisible) {
+      _hideTimer?.cancel();
+      setState(() => _controlsVisible = false);
+    } else {
+      _showControls();
+    }
   }
 
   Widget _bottomBar() {
@@ -1003,7 +1114,13 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                     ),
                   ),
                   Positioned.fill(
-                    child: GestureDetector(
+                    child: isMobile
+                        ? TouchLayer(
+                            onTap: _toggleControls,
+                            onSeek: (direction) =>
+                                _seekBy(direction * _settings.seekStep),
+                          )
+                        : GestureDetector(
                       behavior: HitTestBehavior.translucent,
                       onTap: _togglePlay,
                       onDoubleTap: _toggleFullscreen,
@@ -1034,9 +1151,18 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                         child: ExcludeFocus(
                           child: Column(
                             children: [
-                              _topBar(),
-                              const Spacer(),
-                              _bottomBar(),
+                              SafeArea(
+                                  bottom: false,
+                                  child: isMobile
+                                      ? Theme(
+                                          data: ThemeData.dark(),
+                                          child: _topBar())
+                                      : _topBar()),
+                              if (isMobile)
+                                Expanded(child: _centerButtons())
+                              else
+                                const Spacer(),
+                              isMobile ? _touchBar() : _bottomBar(),
                             ],
                           ),
                         ),
