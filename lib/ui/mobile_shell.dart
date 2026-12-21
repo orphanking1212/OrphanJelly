@@ -1,6 +1,8 @@
 /// Bottom tabs, edge swipe and larger touch targets for narrow windows.
 library;
 
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -47,7 +49,7 @@ class MobileShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final narrow = MediaQuery.sizeOf(context).width < phoneWidth;
     final theme = Theme.of(context);
-    return ListenableBuilder(
+    return _DeferredBuilder(
       listenable: Listenable.merge([router.routerDelegate, homeTab]),
       builder: (context, _) {
         final index = _index;
@@ -128,4 +130,38 @@ class MobileShell extends StatelessWidget {
       },
     );
   }
+}
+
+/// Like ListenableBuilder, but waits until the current build has finished
+/// before rebuilding. The router announces its first page mid-build.
+class _DeferredBuilder extends StatefulWidget {
+  final Listenable listenable;
+  final TransitionBuilder builder;
+  const _DeferredBuilder({required this.listenable, required this.builder});
+
+  @override
+  State<_DeferredBuilder> createState() => _DeferredBuilderState();
+}
+
+class _DeferredBuilderState extends State<_DeferredBuilder> {
+  late final Listenable _source = widget.listenable;
+
+  @override
+  void initState() {
+    super.initState();
+    _source.addListener(_changed);
+  }
+
+  void _changed() => scheduleMicrotask(() {
+        if (mounted) setState(() {});
+      });
+
+  @override
+  void dispose() {
+    _source.removeListener(_changed);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, null);
 }
