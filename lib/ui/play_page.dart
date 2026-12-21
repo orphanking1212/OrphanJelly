@@ -14,6 +14,7 @@ import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
 import '../core/providers/settings_provider.dart';
 import 'cast_sheet.dart';
+import '../core/api/remote_control.dart';
 
 class PlayPage extends ConsumerStatefulWidget {
   final PlayArgs args;
@@ -63,6 +64,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   void initState() {
     super.initState();
     Gamepad.handlers.add(_onPad);
+    RemoteControl.player = _onRemote;
     _player = Player();
     _video = VideoController(_player);
     _subs.add(_player.stream.position.listen((p) {
@@ -464,6 +466,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   @override
   void dispose() {
     Gamepad.handlers.remove(_onPad);
+    if (RemoteControl.player == _onRemote) RemoteControl.player = null;
     _progressTimer?.cancel();
     _hideTimer?.cancel();
     for (final s in _subs) {
@@ -506,6 +509,26 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     }
     _showControls();
     return true;
+  }
+
+  Future<void> _onRemote(String command, int ticks) async {
+    if (!mounted || _closing) return;
+    switch (command) {
+      case 'Pause':
+        await _player.pause();
+      case 'Unpause':
+        await _player.play();
+      case 'PlayPause':
+        await _player.playOrPause();
+      case 'Seek':
+        await _player.seek(Duration(microseconds: ticks ~/ 10));
+      case 'Stop':
+        await _close();
+      case 'Replace': // another cast is about to take over this page
+        _closing = true;
+        _progressTimer?.cancel();
+        await _reportStopQuiet();
+    }
   }
 
   Future<void> _togglePlay() async {

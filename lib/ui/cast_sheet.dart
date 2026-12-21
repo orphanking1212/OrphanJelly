@@ -258,8 +258,8 @@ class _CastSheetState extends State<_CastSheet> {
                   padding: const EdgeInsets.only(top: 12, bottom: 4),
                   child: Text(
                     native != null && native.isEmpty
-                        ? 'No TVs found directly. These devices have Jellyfin open:'
-                        : 'Devices with Jellyfin open',
+                        ? 'No TVs found directly. These have OrphanJelly or Jellyfin open:'
+                        : 'Devices with OrphanJelly or Jellyfin open',
                     style: Theme.of(context).textTheme.labelLarge,
                   ),
                 ),
@@ -273,8 +273,8 @@ class _CastSheetState extends State<_CastSheet> {
                   ),
               ],
               if (!scanning &&
-                  native!.isEmpty &&
-                  apps!.isEmpty &&
+                  native.isEmpty &&
+                  apps.isEmpty &&
                   _error == null)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
