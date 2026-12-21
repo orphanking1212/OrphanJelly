@@ -21,6 +21,8 @@ dependencies:
   media_kit_libs_video: ^1.0.7
   gamepads: ^0.1.16
   cupertino_icons: ^2.0.0
+  screen_brightness: ^2.1.12
+  volume_controller: ^3.7.1
 
 dev_dependencies:
   flutter_test:

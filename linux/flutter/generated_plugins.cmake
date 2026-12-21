@@ -7,6 +7,7 @@ list(APPEND FLUTTER_PLUGIN_LIST
   gamepads_linux
   media_kit_libs_linux
   url_launcher_linux
+  volume_controller
   media_kit_video
 )
 
