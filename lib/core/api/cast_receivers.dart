@@ -1,5 +1,9 @@
 import 'dart:async';
-import 'package:cast/cast.dart' as gc;
+import 'package:bonsoir/bonsoir.dart';
+// Only the parts of the cast package that still work with current Bonsoir.
+import 'package:cast/device.dart' as gc;
+import 'package:cast/session.dart' as gc;
+import 'package:cast/session_manager.dart' as gc;
 import 'package:dio/dio.dart';
 import 'cast_urls.dart';
 import 'jellyfin_api.dart';
@@ -300,13 +304,41 @@ class ChromecastReceiver extends CastReceiver {
 }
 
 // ============================================================ discovery
+/// Finds Google Cast devices with Bonsoir directly (the cast package's own
+/// scanner no longer matches the current Bonsoir).
 Future<List<CastReceiver>> _chromecasts() async {
+  BonsoirDiscovery? discovery;
   try {
-    final found = await gc.CastDiscoveryService()
-        .search(timeout: const Duration(seconds: 4));
-    return [for (final d in found) ChromecastReceiver(d)];
+    final d = BonsoirDiscovery(type: '_googlecast._tcp');
+    discovery = d;
+    await d.initialize();
+    final found = <String, gc.CastDevice>{};
+    d.eventStream!.listen((event) {
+      if (event is BonsoirDiscoveryServiceFoundEvent) {
+        event.service.resolve(d.serviceResolver);
+      } else if (event is BonsoirDiscoveryServiceResolvedEvent) {
+        final s = event.service;
+        final host = s.hostAddresses.firstWhere((a) => !a.contains(':'),
+            orElse: () => s.hostAddress ?? '');
+        if (host.isEmpty) return;
+        found[s.name] = gc.CastDevice(
+          serviceName: s.name,
+          name: s.attributes['fn'] ?? s.attributes['md'] ?? s.name,
+          host: host,
+          port: s.port > 0 ? s.port : 8009,
+          extras: s.attributes,
+        );
+      }
+    }, onError: (_) {});
+    await d.start();
+    await Future.delayed(const Duration(seconds: 4));
+    return [for (final dev in found.values) ChromecastReceiver(dev)];
   } catch (_) {
     return [];
+  } finally {
+    try {
+      await discovery?.stop();
+    } catch (_) {}
   }
 }
 
