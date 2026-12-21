@@ -18,7 +18,8 @@ class ProfilesNotifier extends AsyncNotifier<List<ServerProfile>> {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getStringList(_key) ?? [];
     return raw
-        .map((e) => ServerProfile.fromJson(jsonDecode(e) as Map<String, dynamic>))
+        .map((e) =>
+            ServerProfile.fromJson(jsonDecode(e) as Map<String, dynamic>))
         .toList();
   }
 

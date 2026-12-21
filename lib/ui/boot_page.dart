@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
+import '../core/startup/startup_repository.dart';
 
 /// Runs at launch: restores the saved login, re-picks local/remote
 /// automatically, and goes straight to Home if the token is still valid.
@@ -22,6 +23,18 @@ class _BootPageState extends ConsumerState<BootPage> {
   }
 
   Future<void> _boot() async {
+    var onboarded = false;
+    try {
+      onboarded =
+          await ref.read(startupRepositoryProvider).isOnboardingComplete();
+    } catch (_) {
+      // If the flag cannot be read, show setup rather than guessing.
+    }
+    if (!onboarded) {
+      _go('/onboarding');
+      return;
+    }
+
     final storage = ref.read(sessionStorageProvider);
     final saved = await storage.load();
     if (saved == null) {

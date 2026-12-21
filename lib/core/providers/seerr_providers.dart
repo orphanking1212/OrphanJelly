@@ -1,0 +1,56 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../api/seerr_api.dart';
+import '../search_rank.dart';
+import 'settings_provider.dart';
+
+final seerrApiProvider = Provider<SeerrApiClient>((ref) => SeerrApi());
+
+/// Active Seerr connection, or null when the URL or API key is missing.
+final seerrConfigProvider = Provider<SeerrConfig?>((ref) {
+  final settings = ref.watch(settingsProvider).value;
+  if (settings == null || !settings.hasSeerrConnection) return null;
+  final url = normalizeSeerrUrl(settings.seerrUrl);
+  if (url.isEmpty) return null;
+  return SeerrConfig(baseUrl: url, apiKey: settings.seerrApiKey.trim());
+});
+
+final seerrStatusProvider =
+    FutureProvider.autoDispose<SeerrStatus>((ref) async {
+  final config = ref.watch(seerrConfigProvider);
+  if (config == null) {
+    throw StateError('Seerr server is not configured');
+  }
+  return ref.read(seerrApiProvider).status(config);
+});
+
+final seerrDiscoverProvider =
+    FutureProvider.autoDispose.family<List<SeerrMedia>, SeerrDiscover>(
+  (ref, kind) async {
+    final config = ref.watch(seerrConfigProvider);
+    if (config == null) {
+      throw StateError('Seerr server is not configured');
+    }
+    return ref.read(seerrApiProvider).discover(config, kind);
+  },
+);
+
+final seerrSearchProvider =
+    FutureProvider.autoDispose.family<List<SeerrMedia>, String>(
+  (ref, query) async {
+    final config = ref.watch(seerrConfigProvider);
+    if (config == null) {
+      throw StateError('Seerr server is not configured');
+    }
+    final found = await ref.read(seerrApiProvider).search(config, query);
+    return rankByRelevance<SeerrMedia>(query, found, (m) => m.title);
+  },
+);
+
+final seerrRequestsProvider =
+    FutureProvider.autoDispose<List<SeerrRequest>>((ref) async {
+  final config = ref.watch(seerrConfigProvider);
+  if (config == null) {
+    throw StateError('Seerr server is not configured');
+  }
+  return ref.read(seerrApiProvider).requests(config);
+});

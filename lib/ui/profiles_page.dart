@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/models/server_profile.dart';
@@ -21,15 +21,25 @@ class ProfilesPage extends ConsumerWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(controller: name, decoration: const InputDecoration(labelText: 'Name')),
-              TextField(controller: local, decoration: const InputDecoration(labelText: 'Local URL')),
-              TextField(controller: remote, decoration: const InputDecoration(labelText: 'Remote URL')),
+              TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Name')),
+              TextField(
+                  controller: local,
+                  decoration: const InputDecoration(labelText: 'Local URL')),
+              TextField(
+                  controller: remote,
+                  decoration: const InputDecoration(labelText: 'Remote URL')),
             ],
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Save')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save')),
         ],
       ),
     );
@@ -55,7 +65,8 @@ class ProfilesPage extends ConsumerWidget {
         error: (e, _) => Center(child: Text('Error: $e')),
         data: (list) {
           if (list.isEmpty) {
-            return const Center(child: Text('No servers yet. Tap + to add one.'));
+            return const Center(
+                child: Text('No servers yet. Tap + to add one.'));
           }
           return ListView.builder(
             itemCount: list.length,
@@ -68,7 +79,8 @@ class ProfilesPage extends ConsumerWidget {
                 isThreeLine: true,
                 trailing: IconButton(
                   icon: const Icon(Icons.delete),
-                  onPressed: () => ref.read(profilesProvider.notifier).remove(p.id),
+                  onPressed: () =>
+                      ref.read(profilesProvider.notifier).remove(p.id),
                 ),
                 onTap: () {
                   ref.read(selectedProfileProvider.notifier).select(p);

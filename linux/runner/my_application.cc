@@ -36,6 +36,7 @@ static void my_application_activate(GApplication* application) {
   gtk_window_set_title(window, "jellylinux");
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
+  fl_dart_project_set_enable_impeller(project, FALSE);
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);
 

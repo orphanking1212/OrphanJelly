@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/api/jellyfin_api.dart';
@@ -47,7 +47,8 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                   segments: const [
                     ButtonSegment(value: ConnMode.auto, label: Text('Auto')),
                     ButtonSegment(value: ConnMode.local, label: Text('Local')),
-                    ButtonSegment(value: ConnMode.remote, label: Text('Remote')),
+                    ButtonSegment(
+                        value: ConnMode.remote, label: Text('Remote')),
                   ],
                   selected: {_mode},
                   onSelectionChanged: (s) => setState(() => _mode = s.first),
@@ -56,18 +57,22 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                 FilledButton(
                   onPressed: conn.loading
                       ? null
-                      : () => ref.read(connectionProvider.notifier).connect(profile, _mode),
+                      : () => ref
+                          .read(connectionProvider.notifier)
+                          .connect(profile, _mode),
                   child: const Text('Connect'),
                 ),
                 const SizedBox(height: 24),
                 if (conn.loading) const CircularProgressIndicator(),
                 if (conn.error != null)
                   Text('Failed: ${conn.error}',
-                      style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                      style: TextStyle(
+                          color: Theme.of(context).colorScheme.error)),
                 if (conn.result != null) ...[
                   Card(
                     child: ListTile(
-                      leading: Icon(conn.result!.isLocal ? Icons.home : Icons.public),
+                      leading: Icon(
+                          conn.result!.isLocal ? Icons.home : Icons.public),
                       title: Text(conn.result!.serverName),
                       subtitle: Text(
                         '${conn.result!.isLocal ? "LOCAL" : "REMOTE"} connection\n'

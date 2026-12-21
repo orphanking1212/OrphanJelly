@@ -1,0 +1,141 @@
+import 'package:shared_preferences/shared_preferences.dart';
+import 'app_settings.dart';
+
+/// Persistence boundary for settings. Keeping this behind an interface makes
+/// the controller easy to test and lets storage change without touching UI.
+abstract class SettingsRepository {
+  Future<AppSettings> load();
+  Future<void> save(AppSettings settings);
+  Future<void> reset();
+}
+
+/// SharedPreferences-backed repository. Keys from the previous settings
+/// implementation are kept so existing users keep their choices.
+class SharedPreferencesSettingsRepository implements SettingsRepository {
+  static const localBitrateKey = 'bitrate_local';
+  static const remoteBitrateKey = 'bitrate_remote';
+  static const videoEnhanceKey = 'video_enhance';
+  static const voiceModeKey = 'voice_mode';
+  static const hardwareDecodeKey = 'hardware_decode';
+  static const seekStepKey = 'seek_step';
+  static const autoplayNextKey = 'autoplay_next';
+  static const resumePlaybackKey = 'resume_playback';
+  static const startFullscreenKey = 'start_fullscreen';
+  static const subtitleSizeKey = 'subtitle_size';
+  static const audioLanguageKey = 'audio_language';
+  static const useServerThemeKey = 'use_server_theme';
+  static const personalThemeKey = 'personal_theme';
+  static const reduceMotionKey = 'reduce_motion';
+  static const seerrUrlKey = 'seerr_url';
+  static const seerrApiKeyKey = 'seerr_api_key';
+
+  static const List<String> allKeys = [
+    localBitrateKey,
+    remoteBitrateKey,
+    videoEnhanceKey,
+    voiceModeKey,
+    hardwareDecodeKey,
+    seekStepKey,
+    autoplayNextKey,
+    resumePlaybackKey,
+    startFullscreenKey,
+    subtitleSizeKey,
+    audioLanguageKey,
+    useServerThemeKey,
+    personalThemeKey,
+    reduceMotionKey,
+    seerrUrlKey,
+    seerrApiKeyKey,
+  ];
+
+  static T _read<T>(SharedPreferences prefs, String key, T fallback) {
+    final value = prefs.get(key);
+    return value is T ? value : fallback;
+  }
+
+  @override
+  Future<AppSettings> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    const d = AppSettings();
+
+    final storedLocal = _read<int>(prefs, localBitrateKey, d.localBitrate);
+    final localBitrate = kBitrateOptions.any((o) => o.$1 == storedLocal)
+        ? storedLocal
+        : d.localBitrate;
+
+    final storedRemote = _read<int>(prefs, remoteBitrateKey, d.remoteBitrate);
+    final remoteBitrate = kBitrateOptions.any((o) => o.$1 == storedRemote)
+        ? storedRemote
+        : d.remoteBitrate;
+
+    final storedStep = _read<int>(prefs, seekStepKey, d.seekStep);
+    final seekStep =
+        kSeekStepOptions.contains(storedStep) ? storedStep : d.seekStep;
+
+    final storedAudio = _read<String>(prefs, audioLanguageKey, d.audioLanguage);
+    final audioLanguage = kAudioLanguageOptions.any((o) => o.$1 == storedAudio)
+        ? storedAudio
+        : d.audioLanguage;
+
+    return AppSettings(
+      localBitrate: localBitrate,
+      remoteBitrate: remoteBitrate,
+      videoEnhance: _read<int>(prefs, videoEnhanceKey, d.videoEnhance)
+          .clamp(0, kVideoLevelLabels.length - 1)
+          .toInt(),
+      voiceMode: _read<int>(prefs, voiceModeKey, d.voiceMode)
+          .clamp(0, kVoiceLabels.length - 1)
+          .toInt(),
+      hardwareDecode: HardwareDecodeMode.fromStored(
+        prefs.get(hardwareDecodeKey),
+      ),
+      seekStep: seekStep,
+      autoplayNext: _read<bool>(prefs, autoplayNextKey, d.autoplayNext),
+      resumePlayback: _read<bool>(prefs, resumePlaybackKey, d.resumePlayback),
+      startFullscreen:
+          _read<bool>(prefs, startFullscreenKey, d.startFullscreen),
+      subtitleSize: _read<int>(prefs, subtitleSizeKey, d.subtitleSize)
+          .clamp(0, kSubtitleSizeLabels.length - 1)
+          .toInt(),
+      audioLanguage: audioLanguage,
+      useServerTheme: _read<bool>(prefs, useServerThemeKey, d.useServerTheme),
+      personalTheme: PersonalThemePreset.fromStored(
+        prefs.get(personalThemeKey),
+      ),
+      reduceMotion: _read<bool>(prefs, reduceMotionKey, d.reduceMotion),
+      seerrUrl: _read<String>(prefs, seerrUrlKey, d.seerrUrl).trim(),
+      seerrApiKey: _read<String>(prefs, seerrApiKeyKey, d.seerrApiKey).trim(),
+    );
+  }
+
+  @override
+  Future<void> save(AppSettings settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    await Future.wait([
+      prefs.setInt(localBitrateKey, settings.localBitrate),
+      prefs.setInt(remoteBitrateKey, settings.remoteBitrate),
+      prefs.setInt(videoEnhanceKey, settings.videoEnhance),
+      prefs.setInt(voiceModeKey, settings.voiceMode),
+      prefs.setString(hardwareDecodeKey, settings.hardwareDecode.name),
+      prefs.setInt(seekStepKey, settings.seekStep),
+      prefs.setBool(autoplayNextKey, settings.autoplayNext),
+      prefs.setBool(resumePlaybackKey, settings.resumePlayback),
+      prefs.setBool(startFullscreenKey, settings.startFullscreen),
+      prefs.setInt(subtitleSizeKey, settings.subtitleSize),
+      prefs.setString(audioLanguageKey, settings.audioLanguage),
+      prefs.setBool(useServerThemeKey, settings.useServerTheme),
+      prefs.setString(personalThemeKey, settings.personalTheme.name),
+      prefs.setBool(reduceMotionKey, settings.reduceMotion),
+      prefs.setString(seerrUrlKey, settings.seerrUrl),
+      prefs.setString(seerrApiKeyKey, settings.seerrApiKey),
+    ]);
+  }
+
+  @override
+  Future<void> reset() async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in allKeys) {
+      await prefs.remove(key);
+    }
+  }
+}

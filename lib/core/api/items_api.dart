@@ -65,6 +65,7 @@ class ItemsApi {
     final list = (d['Items'] as List)
         .map((e) => LibraryItem.fromJson(e as Map<String, dynamic>))
         .toList();
-    return ItemsPage(items: list, total: (d['TotalRecordCount'] ?? list.length) as int);
+    return ItemsPage(
+        items: list, total: (d['TotalRecordCount'] ?? list.length) as int);
   }
 }

@@ -1,13 +1,17 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'gamepad.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:window_manager/window_manager.dart' show WindowManager;
 import '../core/api/jellyfin_api.dart';
 import '../core/api/media_api.dart';
 import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
+import '../core/providers/settings_provider.dart';
 
 class PlayPage extends ConsumerStatefulWidget {
   final PlayArgs args;
@@ -18,24 +22,185 @@ class PlayPage extends ConsumerStatefulWidget {
 }
 
 class _PlayPageState extends ConsumerState<PlayPage> {
-  final Player _player = Player();
-  late final VideoController _controller = VideoController(_player);
-  Timer? _timer;
+  late final Player _player;
+  late final VideoController _video;
+  final List<StreamSubscription<dynamic>> _subs = [];
+  int _videoLevel = 0; // 0 off, 1 light, 2 medium, 3 strong
+  int _voiceMode = 0; // 0 off, 1 voice boost, 2 voice boost + night
+  AppSettings _settings = const AppSettings();
+  bool _initialTrackApplied = false;
+  bool _userPickedAudio = false;
+  Timer? _progressTimer;
+  Timer? _hideTimer;
+
   Session? _session;
-  String _sourceId = '';
-  List<SubtitleTrack> _extSubs = [];
+  MediaItem? _item;
+  PlaybackDecision? _decision;
+
+  int _bitrate = 0; // 0 = original
+  int? _audioIndex; // server audio stream (while transcoding)
+  int _subIndex = -1; // server subtitle stream, -1 = off (while transcoding)
+  String? _mpvAudio; // last chosen mpv audio track id (direct play)
+  String? _mpvSub; // last chosen subtitle key (direct play)
+  bool _forceTranscode = false;
   bool _started = false;
+  bool _switching = false;
   bool _closing = false;
+  bool _loadingStream = true;
+  bool _errorHandled = false;
+  bool _controlsVisible = true;
+  bool _fullscreen = false;
+  bool _muted = false;
+  double _volume = 100;
+  double? _dragMs;
+  Duration _lastPos = Duration.zero;
+  DateTime _openedAt = DateTime.now();
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    Gamepad.handlers.add(_onPad);
+    _player = Player();
+    _video = VideoController(_player);
+    _subs.add(_player.stream.position.listen((p) {
+      if (p > Duration.zero) _lastPos = p;
+    }));
+    _subs.add(_player.stream.completed.listen((done) {
+      if (!done || _closing || _switching) return;
+      if (DateTime.now().difference(_openedAt) < const Duration(seconds: 3)) {
+        return;
+      }
+      _onCompleted();
+    }));
+    _subs.add(_player.stream.tracks.listen((tracks) {
+      if (_closing || _switching) return;
+      _applyPreferredAudio(tracks.audio);
+    }));
+    _subs.add(_player.stream.error.listen((e) {
+      if (e.isEmpty || _closing || _switching || _errorHandled) return;
+      _errorHandled = true;
+      _onPlayerError(e);
+    }));
     _start();
+    _showControls();
   }
 
-  int _ticks() => _player.state.position.inMicroseconds * 10;
+  int _ticks() => _lastPos.inMicroseconds * 10;
 
+  // --------------------------------------------------------- enhancement
+  Future<bool> _setProp(String key, String value) async {
+    try {
+      await (_player.platform as dynamic).setProperty(key, value);
+      return true;
+    } catch (e) {
+      debugPrint('[JL] set $key="$value" failed: $e');
+      return false;
+    }
+  }
+
+  Future<String> _getProp(String key) async {
+    try {
+      return '${await (_player.platform as dynamic).getProperty(key)}';
+    } catch (e) {
+      return '<error $e>';
+    }
+  }
+
+  /// mpv properties can change while playing, so no restart is needed.
+  Future<void> _applyEnhancement() async {
+    for (final e in videoProps(_videoLevel).entries) {
+      final ok = await _setProp(e.key, e.value);
+      if (!ok && e.key == 'vf' && e.value.contains('deblock')) {
+        // deblock not available in this ffmpeg: fall back to denoise only
+        await _setProp('vf', 'hqdn3d=3:2:6:4.5,unsharp=5:5:0.8:3:3:0.4');
+      }
+    }
+    debugPrint('[JL] level=$_videoLevel vf="${await _getProp('vf')}" '
+        'hwdec="${await _getProp('hwdec')}" '
+        'hwdec-current="${await _getProp('hwdec-current')}" '
+        'shaders="${await _getProp('glsl-shaders')}"');
+    for (final e in audioProps(_voiceMode).entries) {
+      await _setProp(e.key, e.value);
+    }
+    for (final e in subtitleProps(_settings.subtitleSize).entries) {
+      await _setProp(e.key, e.value);
+    }
+  }
+
+  String? _canonicalLanguage(String? raw) {
+    if (raw == null) return null;
+    final code = raw.toLowerCase().trim();
+    if (code.isEmpty) return null;
+    const aliases = {
+      'eng': 'en',
+      'spa': 'es',
+      'fra': 'fr',
+      'fre': 'fr',
+      'deu': 'de',
+      'ger': 'de',
+      'ita': 'it',
+      'por': 'pt',
+      'jpn': 'ja',
+      'kor': 'ko',
+      'zho': 'zh',
+      'chi': 'zh',
+      'rus': 'ru',
+      'hin': 'hi',
+      'ara': 'ar',
+    };
+    return aliases[code] ?? code;
+  }
+
+  bool _languageMatches(String? trackLanguage, String preferred) {
+    final a = _canonicalLanguage(trackLanguage);
+    final b = _canonicalLanguage(preferred);
+    if (a == null || b == null) return false;
+    if (a == b) return true;
+    if (a.startsWith('$b-') || b.startsWith('$a-')) return true;
+    return a.length >= 2 &&
+        b.length >= 2 &&
+        a.substring(0, 2) == b.substring(0, 2);
+  }
+
+  StreamInfo? _preferredAudioStream(MediaItem item, String preferred) {
+    for (final stream in item.audioStreams) {
+      if (_languageMatches(stream.language, preferred)) return stream;
+    }
+    return null;
+  }
+
+  /// Applies the preferred audio language once per stream load. For direct
+  /// play this runs when mpv reports its tracks; transcode selection is passed
+  /// to the server before playback starts.
+  Future<void> _applyPreferredAudio(List<AudioTrack> tracks) async {
+    if (_initialTrackApplied || _userPickedAudio || _closing) return;
+    final preferred = _settings.audioLanguage;
+    if (preferred.isEmpty) {
+      _initialTrackApplied = true;
+      return;
+    }
+    final real = tracks.where((t) => _realTrack(t.id)).toList();
+    if (real.isEmpty) return; // wait for mpv's next tracks update
+    AudioTrack? match;
+    for (final track in real) {
+      if (_languageMatches(track.language, preferred)) {
+        match = track;
+        break;
+      }
+    }
+    if (match != null) {
+      try {
+        await _player.setAudioTrack(match);
+        _mpvAudio = match.id;
+      } catch (e) {
+        debugPrint('[JL] preferred audio track failed: $e');
+      }
+    }
+    _initialTrackApplied = true;
+  }
+
+  // ------------------------------------------------------------ playback
   Future<void> _start() async {
     final s = ref.read(sessionProvider);
     if (s == null) {
@@ -43,61 +208,231 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       return;
     }
     _session = s;
-    final api = ref.read(mediaApiProvider);
-    final itemId = widget.args.itemId;
-
     try {
-      final item = await api.item(s, itemId);
-      _sourceId = item.mediaSourceId ?? item.id;
-      _extSubs = [
-        for (final sub in item.externalSubs)
-          SubtitleTrack.uri(
-            api.subtitleUrl(s, itemId, _sourceId, sub),
-            title: sub.title,
-            language: sub.language,
-          ),
-      ];
+      final settings = await ref.read(settingsProvider.future);
+      _settings = settings;
+      final profile = ref.read(selectedProfileProvider);
+      final isLocal =
+          profile != null && normalizeUrl(profile.localUrl) == s.baseUrl;
+      _bitrate = isLocal ? settings.localBitrate : settings.remoteBitrate;
+      _videoLevel = settings.videoEnhance;
+      _voiceMode = settings.voiceMode;
+      await _setProp('hwdec', settings.hardwareDecode.mpvValue);
+      await _applyEnhancement();
 
-      _player.stream.error.listen((e) {
-        if (mounted) setState(() => _error = e);
-      });
-
-      await _player.open(Media(api.videoUrl(s, itemId, _sourceId)));
-
-      if (widget.args.startTicks > 0) {
-        try {
-          if (_player.state.duration == Duration.zero) {
-            await _player.stream.duration
-                .firstWhere((d) => d > Duration.zero)
-                .timeout(const Duration(seconds: 15));
-          }
-          await _player
-              .seek(Duration(microseconds: widget.args.startTicks ~/ 10));
-        } catch (_) {}
+      _item = await ref.read(mediaApiProvider).item(s, widget.args.itemId);
+      if (settings.audioLanguage.isNotEmpty) {
+        final match = _preferredAudioStream(_item!, settings.audioLanguage);
+        if (match != null) _audioIndex = match.index;
       }
-
-      try {
-        await api.reportStart(s, itemId, _sourceId, _ticks());
-      } catch (_) {}
-      _started = true;
-      _timer = Timer.periodic(const Duration(seconds: 10), (_) => _progress());
-      _player.stream.completed.listen((done) {
-        if (done) _close();
-      });
-      if (mounted) setState(() {});
+      await _open(Duration(microseconds: widget.args.startTicks ~/ 10));
+      if (settings.startFullscreen) await _enterFullscreen();
+      _progressTimer =
+          Timer.periodic(const Duration(seconds: 10), (_) => _progress());
     } catch (e) {
       if (mounted) setState(() => _error = 'Could not start playback: $e');
     }
   }
 
+  Future<void> _enterFullscreen() async {
+    if (_fullscreen) return;
+    _fullscreen = true;
+    try {
+      WindowManager.instance.getCurrent()?.isFullScreen = true;
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  PlayArgs? _nextQueueArgs() {
+    final args = widget.args;
+    if (args.queue.isEmpty) return null;
+    final nextIndex = args.queueIndex + 1;
+    if (nextIndex >= args.queue.length) return null;
+    final next = args.queue[nextIndex];
+    return PlayArgs(
+      itemId: next.id,
+      title: next.title,
+      startTicks: next.startTicks,
+      queue: args.queue,
+      queueIndex: nextIndex,
+    );
+  }
+
+  /// Called when the current item finishes. An explicit queue (Universe Map)
+  /// takes priority; otherwise, with autoplay enabled, episodes advance to the
+  /// next episode in the series, or the player closes.
+  Future<void> _onCompleted() async {
+    if (_closing) return;
+    final duration = _player.state.duration;
+    if (duration > Duration.zero) _lastPos = duration;
+    final item = _item;
+
+    Future<bool> leavePlayer() async {
+      if (!mounted || _closing) return false;
+      _closing = true;
+      _progressTimer?.cancel();
+      _hideTimer?.cancel();
+      if (_fullscreen) {
+        try {
+          WindowManager.instance.getCurrent()?.isFullScreen = false;
+        } catch (_) {}
+        _fullscreen = false;
+      }
+      await _reportStopQuiet();
+      if (!mounted) return false;
+      ref.invalidate(resumeProvider);
+      ref.invalidate(nextUpProvider);
+      ref.invalidate(itemProvider);
+      ref.invalidate(episodesProvider);
+      return true;
+    }
+
+    // An explicit queue (Universe Map in-universe playback) fully owns what
+    // plays next; when it is exhausted the player closes rather than falling
+    // back to series autoplay.
+    if (widget.args.queue.isNotEmpty && _session != null) {
+      final queued = _nextQueueArgs();
+      if (queued == null) {
+        if (mounted) await _close();
+        return;
+      }
+      if (await leavePlayer()) {
+        context.pushReplacement('/play', extra: queued);
+      }
+      return;
+    }
+
+    if (_settings.autoplayNext &&
+        item != null &&
+        item.type == 'Episode' &&
+        _session != null) {
+      try {
+        final next =
+            await ref.read(mediaApiProvider).nextEpisode(_session!, item);
+        if (next != null && await leavePlayer()) {
+          final series = next.seriesName ?? '';
+          final title = series.isNotEmpty
+              ? '$series · S${next.parentIndexNumber ?? 0}'
+                  'E${next.indexNumber ?? 0} · ${next.name}'
+              : next.name;
+          context.pushReplacement(
+            '/play',
+            extra: PlayArgs(itemId: next.id, title: title, startTicks: 0),
+          );
+          return;
+        }
+      } catch (e) {
+        debugPrint('[JL] autoplay next episode failed: $e');
+      }
+    }
+    if (mounted) await _close();
+  }
+
+  Future<void> _seekWhenReady(Duration to) async {
+    try {
+      if (_player.state.duration == Duration.zero) {
+        await _player.stream.duration
+            .firstWhere((d) => d > Duration.zero)
+            .timeout(const Duration(seconds: 15));
+      }
+      await _player.seek(to);
+    } catch (_) {}
+  }
+
+  /// Asks the server how to play, loads the stream, resumes at [resumeAt].
+  Future<void> _open(Duration resumeAt) async {
+    final s = _session!;
+    final item = _item!;
+    final api = ref.read(mediaApiProvider);
+    _switching = true;
+    if (mounted) {
+      setState(() {
+        _loadingStream = true;
+        _error = null;
+      });
+    }
+    try {
+      final d = await api.playbackInfo(
+        s,
+        item.id,
+        maxBitrate: _bitrate == 0 ? 200000000 : _bitrate,
+        allowDirect: !_forceTranscode,
+        mediaSourceId: item.mediaSourceId,
+        audioIndex: _audioIndex,
+        subtitleIndex: _subIndex,
+      );
+      _decision = d;
+      _errorHandled = false;
+      _lastPos = resumeAt;
+      _mpvAudio = null;
+      _mpvSub = null;
+      _initialTrackApplied = false;
+      _openedAt = DateTime.now();
+
+      await _player.open(Media(d.url), play: true);
+      try {
+        await _player.setVolume(_muted ? 0 : _volume);
+      } catch (_) {}
+      await _applyPreferredAudio(_player.state.tracks.audio);
+      if (resumeAt > Duration.zero) await _seekWhenReady(resumeAt);
+
+      try {
+        await api.reportStart(s, item.id, d, _ticks());
+      } catch (_) {}
+      _started = true;
+    } finally {
+      _switching = false;
+      if (mounted) setState(() => _loadingStream = false);
+    }
+  }
+
+  Future<void> _reportStopQuiet() async {
+    final s = _session;
+    final d = _decision;
+    final item = _item;
+    if (s == null || d == null || item == null || !_started) return;
+    try {
+      await ref.read(mediaApiProvider).reportStop(s, item.id, d, _ticks());
+    } catch (_) {}
+  }
+
+  /// Re-requests the stream (new quality / audio / subtitle), keeps position.
+  Future<void> _reload() async {
+    if (_closing || _switching) return;
+    final pos = _lastPos;
+    await _reportStopQuiet();
+    if (!mounted || _closing) return;
+    try {
+      await _open(pos);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Playback failed: $e');
+    }
+  }
+
+  void _onPlayerError(String e) {
+    if (_closing || !mounted) return;
+    final d = _decision;
+    if (d != null && !d.transcoding && !_forceTranscode) {
+      // Direct play failed: let the server transcode instead.
+      _forceTranscode = true;
+      if (_bitrate == 0) _bitrate = 40000000;
+      _reload();
+      return;
+    }
+    setState(() => _error = e);
+  }
+
   Future<void> _progress() async {
     final s = _session;
-    if (s == null || !_started || _closing) return;
+    final d = _decision;
+    final item = _item;
+    if (s == null || d == null || item == null || !_started || _closing) return;
+    if (_switching) return;
     try {
       await ref.read(mediaApiProvider).reportProgress(
             s,
-            widget.args.itemId,
-            _sourceId,
+            item.id,
+            d,
             _ticks(),
             !_player.state.playing,
           );
@@ -107,15 +442,15 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   Future<void> _close() async {
     if (_closing) return;
     _closing = true;
-    _timer?.cancel();
-    final s = _session;
-    if (s != null && _started) {
+    _progressTimer?.cancel();
+    _hideTimer?.cancel();
+    if (_fullscreen) {
       try {
-        await ref
-            .read(mediaApiProvider)
-            .reportStop(s, widget.args.itemId, _sourceId, _ticks());
+        WindowManager.instance.getCurrent()?.isFullScreen = false;
       } catch (_) {}
+      _fullscreen = false;
     }
+    await _reportStopQuiet();
     if (!mounted) return;
     ref.invalidate(resumeProvider);
     ref.invalidate(nextUpProvider);
@@ -126,14 +461,130 @@ class _PlayPageState extends ConsumerState<PlayPage> {
 
   @override
   void dispose() {
-    _timer?.cancel();
+    Gamepad.handlers.remove(_onPad);
+    _progressTimer?.cancel();
+    _hideTimer?.cancel();
+    for (final s in _subs) {
+      s.cancel();
+    }
     _player.dispose();
+    if (_fullscreen) {
+      WindowManager.instance.getCurrent()?.isFullScreen = false;
+    }
     super.dispose();
   }
 
-  String _label(String id, String? title, String? language) {
-    if (id == 'auto') return 'Auto';
-    if (id == 'no') return 'Off';
+  // ------------------------------------------------------------ controls
+  bool _onPad(PadButton b) {
+    // Leave menus and dialogs to normal focus navigation.
+    if (ModalRoute.of(context)?.isCurrent == false) return false;
+    switch (b) {
+      case PadButton.a:
+        _togglePlay();
+      case PadButton.b:
+        _onEscape();
+      case PadButton.x:
+        _toggleMute();
+      case PadButton.start:
+        _toggleFullscreen();
+      case PadButton.left:
+        _seekBy(-_settings.seekStep);
+      case PadButton.right:
+        _seekBy(_settings.seekStep);
+      case PadButton.up:
+        _setVolume(_volume + 5);
+      case PadButton.down:
+        _setVolume(_volume - 5);
+      default:
+        break;
+    }
+    _showControls();
+    return true;
+  }
+
+  Future<void> _togglePlay() async {
+    try {
+      await _player.playOrPause();
+    } catch (_) {}
+    _showControls();
+  }
+
+  Future<void> _seekBy(int seconds) async {
+    final st = _player.state;
+    var t = st.position + Duration(seconds: seconds);
+    if (t < Duration.zero) t = Duration.zero;
+    if (st.duration > Duration.zero && t > st.duration) t = st.duration;
+    try {
+      await _player.seek(t);
+    } catch (_) {}
+    _showControls();
+  }
+
+  Future<void> _setVolume(double v) async {
+    _volume = v.clamp(0, 100).toDouble();
+    _muted = false;
+    if (mounted) setState(() {});
+    try {
+      await _player.setVolume(_volume);
+    } catch (_) {}
+    _showControls();
+  }
+
+  Future<void> _toggleMute() async {
+    _muted = !_muted;
+    if (mounted) setState(() {});
+    try {
+      await _player.setVolume(_muted ? 0 : _volume);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleFullscreen() async {
+    _fullscreen = !_fullscreen;
+    try {
+      WindowManager.instance.getCurrent()?.isFullScreen = _fullscreen;
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _onEscape() async {
+    if (_fullscreen) await _toggleFullscreen();
+  }
+
+  void _showControls() {
+    if (!_controlsVisible && mounted) setState(() => _controlsVisible = true);
+    _hideTimer?.cancel();
+    _hideTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted && _player.state.playing) {
+        setState(() => _controlsVisible = false);
+      }
+    });
+  }
+
+  void _snack(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  String _fmt(Duration d) {
+    final h = d.inHours;
+    final m = (d.inMinutes % 60).toString().padLeft(2, '0');
+    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return h > 0 ? '$h:$m:$s' : '${d.inMinutes}:$s';
+  }
+
+  // --------------------------------------------------------------- menus
+  bool get _transcoding => _decision?.transcoding ?? false;
+
+  String get _modeLabel {
+    final d = _decision;
+    if (d == null) return '';
+    if (!d.transcoding) return 'Direct play';
+    return _bitrate > 0
+        ? 'Transcoding · ${_bitrate ~/ 1000000} Mbps'
+        : 'Transcoding';
+  }
+
+  String _trackLabel(String? title, String? language, String id) {
     final parts = <String>[
       if (title != null && title.isNotEmpty) title,
       if (language != null && language.isNotEmpty) language,
@@ -141,40 +592,369 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     return parts.isEmpty ? 'Track $id' : parts.join(' · ');
   }
 
-  Widget _audioMenu() {
-    return PopupMenuButton<AudioTrack>(
-      icon: const Icon(Icons.audiotrack),
-      tooltip: 'Audio track',
-      onSelected: (t) => _player.setAudioTrack(t),
-      itemBuilder: (context) {
-        final cur = _player.state.track.audio;
-        return _player.state.tracks.audio
-            .map((t) => CheckedPopupMenuItem<AudioTrack>(
-                  value: t,
-                  checked: t.id == cur.id,
-                  child: Text(_label(t.id, t.title, t.language)),
-                ))
-            .toList();
+  Future<T?> _menuAt<T>(
+      BuildContext btnContext, List<PopupMenuEntry<T>> items) {
+    final box = btnContext.findRenderObject() as RenderBox;
+    final overlay =
+        Overlay.of(btnContext).context.findRenderObject() as RenderBox;
+    final topLeft = box.localToGlobal(Offset.zero, ancestor: overlay);
+    final position = RelativeRect.fromLTRB(
+      topLeft.dx,
+      topLeft.dy + box.size.height,
+      overlay.size.width - topLeft.dx - box.size.width,
+      0,
+    );
+    return showMenu<T>(context: btnContext, position: position, items: items);
+  }
+
+  bool _realTrack(String id) => id != 'auto' && id != 'no';
+
+  Future<void> _pickAudio(BuildContext ctx) async {
+    final item = _item;
+    if (item == null) return;
+
+    if (_transcoding) {
+      if (item.audioStreams.isEmpty) {
+        _snack('No audio tracks found');
+        return;
+      }
+      final defaultIdx = item.audioStreams
+          .where((a) => a.isDefault)
+          .map((a) => a.index)
+          .followedBy(item.audioStreams.map((a) => a.index))
+          .first;
+      final cur = _audioIndex ?? defaultIdx;
+      final choice = await _menuAt<int>(ctx, [
+        for (final a in item.audioStreams)
+          CheckedPopupMenuItem<int>(
+            value: a.index,
+            checked: a.index == cur,
+            child: Text(a.title),
+          ),
+      ]);
+      if (choice != null) {
+        _audioIndex = choice;
+        _userPickedAudio = true;
+        _initialTrackApplied = true;
+        _reload();
+      }
+      return;
+    }
+
+    final tracks =
+        _player.state.tracks.audio.where((t) => _realTrack(t.id)).toList();
+    if (tracks.isEmpty) {
+      _snack('No audio tracks reported yet, try again in a moment');
+      return;
+    }
+    final cur = _mpvAudio ?? _player.state.track.audio.id;
+    final choice = await _menuAt<AudioTrack>(ctx, [
+      for (final t in tracks)
+        CheckedPopupMenuItem<AudioTrack>(
+          value: t,
+          checked: t.id == cur,
+          child: Text(_trackLabel(t.title, t.language, t.id)),
+        ),
+    ]);
+    if (choice != null) {
+      try {
+        await _player.setAudioTrack(choice);
+        _mpvAudio = choice.id;
+        _userPickedAudio = true;
+        _initialTrackApplied = true;
+      } catch (e) {
+        _snack('Audio track failed: $e');
+      }
+    }
+  }
+
+  Future<void> _pickSubtitle(BuildContext ctx) async {
+    final item = _item;
+    if (item == null) return;
+
+    if (_transcoding) {
+      final choice = await _menuAt<int>(ctx, [
+        CheckedPopupMenuItem<int>(
+          value: -1,
+          checked: _subIndex == -1,
+          child: const Text('Off'),
+        ),
+        for (final sub in item.subtitleStreams)
+          CheckedPopupMenuItem<int>(
+            value: sub.index,
+            checked: sub.index == _subIndex,
+            child: Text('${sub.title} (burned in)'),
+          ),
+      ]);
+      if (choice != null) {
+        _subIndex = choice;
+        _reload();
+      }
+      return;
+    }
+
+    final embedded =
+        _player.state.tracks.subtitle.where((t) => _realTrack(t.id)).toList();
+    final choice = await _menuAt<String>(ctx, [
+      CheckedPopupMenuItem<String>(
+        value: 'off',
+        checked: _mpvSub == 'off',
+        child: const Text('Off'),
+      ),
+      for (final t in embedded)
+        CheckedPopupMenuItem<String>(
+          value: 'emb:${t.id}',
+          checked: _mpvSub == 'emb:${t.id}',
+          child: Text(_trackLabel(t.title, t.language, t.id)),
+        ),
+      for (final e in item.externalSubs)
+        CheckedPopupMenuItem<String>(
+          value: 'ext:${e.index}',
+          checked: _mpvSub == 'ext:${e.index}',
+          child: Text('${e.title} (external)'),
+        ),
+    ]);
+    if (choice == null) return;
+
+    try {
+      if (choice == 'off') {
+        await _player.setSubtitleTrack(SubtitleTrack.no());
+      } else if (choice.startsWith('emb:')) {
+        final id = choice.substring(4);
+        await _player.setSubtitleTrack(embedded.firstWhere((t) => t.id == id));
+      } else {
+        final idx = int.parse(choice.substring(4));
+        final sub = item.externalSubs.firstWhere((x) => x.index == idx);
+        final url = ref
+            .read(mediaApiProvider)
+            .subtitleUrl(_session!, item.id, _decision!.sourceId, sub);
+        await _player.setSubtitleTrack(
+          SubtitleTrack.uri(url, title: sub.title, language: sub.language),
+        );
+      }
+      _mpvSub = choice;
+    } catch (e) {
+      _snack('Subtitle failed: $e');
+    }
+  }
+
+  String get _enhLabel {
+    final parts = <String>[
+      if (_videoLevel > 0) 'Polish: ${kVideoLevelLabels[_videoLevel]}',
+      if (_voiceMode > 0) 'Voice',
+    ];
+    return parts.isEmpty ? '' : '  ·  ${parts.join(' · ')}';
+  }
+
+  Widget _enhanceButton() {
+    return PopupMenuButton<String>(
+      icon: const Icon(Icons.auto_fix_high),
+      tooltip: 'Video polish & voice mode',
+      onSelected: (v) {
+        final level = int.parse(v.substring(1));
+        if (v.startsWith('v')) {
+          if (level == _videoLevel) return;
+          _videoLevel = level;
+        } else {
+          if (level == _voiceMode) return;
+          _voiceMode = level;
+        }
+        setState(() {});
+        _applyEnhancement();
       },
+      itemBuilder: (context) => <PopupMenuEntry<String>>[
+        const PopupMenuItem<String>(
+            enabled: false, child: Text('Video denoise & polish')),
+        for (var i = 0; i < kVideoLevelLabels.length; i++)
+          CheckedPopupMenuItem<String>(
+            value: 'v$i',
+            checked: _videoLevel == i,
+            child: Text(kVideoLevelLabels[i]),
+          ),
+        const PopupMenuDivider(),
+        const PopupMenuItem<String>(
+            enabled: false, child: Text('Voice mode (clearer dialogue)')),
+        for (var i = 0; i < kVoiceLabels.length; i++)
+          CheckedPopupMenuItem<String>(
+            value: 'a$i',
+            checked: _voiceMode == i,
+            child: Text(kVoiceLabels[i]),
+          ),
+      ],
     );
   }
 
-  Widget _subtitleMenu() {
-    return PopupMenuButton<SubtitleTrack>(
-      icon: const Icon(Icons.subtitles),
-      tooltip: 'Subtitles',
-      onSelected: (t) => _player.setSubtitleTrack(t),
-      itemBuilder: (context) {
-        final cur = _player.state.track.subtitle;
-        final all = <SubtitleTrack>[..._player.state.tracks.subtitle, ..._extSubs];
-        return all
-            .map((t) => CheckedPopupMenuItem<SubtitleTrack>(
-                  value: t,
-                  checked: t.id == cur.id,
-                  child: Text(_label(t.id, t.title, t.language)),
-                ))
-            .toList();
+  Widget _qualityButton() {
+    return PopupMenuButton<int>(
+      icon: const Icon(Icons.high_quality),
+      tooltip: 'Quality',
+      onSelected: (v) {
+        _bitrate = v;
+        _forceTranscode = false;
+        _reload();
       },
+      itemBuilder: (context) => [
+        for (final o in kBitrateOptions)
+          CheckedPopupMenuItem<int>(
+            value: o.$1,
+            checked: o.$1 == _bitrate,
+            child: Text(o.$2),
+          ),
+      ],
+    );
+  }
+
+  // ------------------------------------------------------------------ UI
+  Widget _topBar() {
+    final narrow = MediaQuery.sizeOf(context).width < 640;
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.black87, Colors.transparent],
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 28),
+      child: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.arrow_back),
+            tooltip: 'Back',
+            onPressed: _close,
+          ),
+          Expanded(
+            child: Text(
+              widget.args.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          if (_modeLabel.isNotEmpty && !narrow)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text('$_modeLabel$_enhLabel',
+                  style: Theme.of(context).textTheme.bodySmall),
+            ),
+          _qualityButton(),
+          _enhanceButton(),
+          Builder(
+            builder: (c) => IconButton(
+              icon: const Icon(Icons.audiotrack),
+              tooltip: 'Audio track',
+              onPressed: () => _pickAudio(c),
+            ),
+          ),
+          Builder(
+            builder: (c) => IconButton(
+              icon: const Icon(Icons.subtitles),
+              tooltip: 'Subtitles',
+              onPressed: () => _pickSubtitle(c),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bottomBar() {
+    final narrow = MediaQuery.sizeOf(context).width < 640;
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: [Colors.black87, Colors.transparent],
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(12, 28, 12, 8),
+      child: StreamBuilder<bool>(
+        stream: _player.stream.playing,
+        initialData: _player.state.playing,
+        builder: (context, playing) {
+          return StreamBuilder<Duration>(
+            stream: _player.stream.position,
+            initialData: _player.state.position,
+            builder: (context, pos) {
+              final dur = _player.state.duration;
+              final total = dur.inMilliseconds.toDouble();
+              final maxMs = total > 0 ? total : 1.0;
+              final posMs = (_dragMs ??
+                      (pos.data ?? Duration.zero).inMilliseconds.toDouble())
+                  .clamp(0.0, maxMs)
+                  .toDouble();
+              final isPlaying = playing.data ?? false;
+              final compact = narrow ? VisualDensity.compact : null;
+              return Row(
+                children: [
+                  IconButton(
+                    visualDensity: compact,
+                    icon: const Icon(Icons.fast_rewind_rounded),
+                    tooltip: 'Back ${_settings.seekStep}s',
+                    onPressed: () => _seekBy(-_settings.seekStep),
+                  ),
+                  IconButton(
+                    visualDensity: compact,
+                    icon: Icon(isPlaying ? Icons.pause : Icons.play_arrow),
+                    tooltip: isPlaying ? 'Pause' : 'Play',
+                    onPressed: _togglePlay,
+                  ),
+                  IconButton(
+                    visualDensity: compact,
+                    icon: const Icon(Icons.fast_forward_rounded),
+                    tooltip: 'Forward ${_settings.seekStep}s',
+                    onPressed: () => _seekBy(_settings.seekStep),
+                  ),
+                  Text(_fmt(Duration(milliseconds: posMs.round()))),
+                  Expanded(
+                    child: Slider(
+                      value: posMs,
+                      min: 0,
+                      max: maxMs,
+                      onChanged:
+                          total > 0 ? (x) => setState(() => _dragMs = x) : null,
+                      onChangeEnd: (x) async {
+                        try {
+                          await _player.seek(Duration(milliseconds: x.round()));
+                        } catch (_) {}
+                        if (mounted) setState(() => _dragMs = null);
+                      },
+                    ),
+                  ),
+                  if (!narrow) Text(_fmt(dur)),
+                  if (!narrow) const SizedBox(width: 8),
+                  IconButton(
+                    visualDensity: compact,
+                    icon: Icon(_muted || _volume == 0
+                        ? Icons.volume_off
+                        : Icons.volume_up),
+                    tooltip: 'Mute (M)',
+                    onPressed: _toggleMute,
+                  ),
+                  if (!narrow)
+                    SizedBox(
+                      width: 100,
+                      child: Slider(
+                        value: _muted ? 0 : _volume,
+                        min: 0,
+                        max: 100,
+                        onChanged: (x) => _setVolume(x),
+                      ),
+                    ),
+                  IconButton(
+                    visualDensity: compact,
+                    icon: Icon(
+                        _fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
+                    tooltip: 'Fullscreen (F)',
+                    onPressed: _toggleFullscreen,
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      ),
     );
   }
 
@@ -185,23 +965,106 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) _close();
       },
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(
-          backgroundColor: Colors.black87,
-          leading: BackButton(onPressed: _close),
-          title: Text(widget.args.title, overflow: TextOverflow.ellipsis),
-          actions: [_audioMenu(), _subtitleMenu()],
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.space): _togglePlay,
+          const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+              _seekBy(-_settings.seekStep),
+          const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+              _seekBy(_settings.seekStep),
+          const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+              _setVolume(_volume + 5),
+          const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+              _setVolume(_volume - 5),
+          const SingleActivator(LogicalKeyboardKey.keyF): _toggleFullscreen,
+          const SingleActivator(LogicalKeyboardKey.keyM): _toggleMute,
+          const SingleActivator(LogicalKeyboardKey.escape): _onEscape,
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            backgroundColor: Colors.black,
+            body: MouseRegion(
+              cursor: _controlsVisible
+                  ? SystemMouseCursors.basic
+                  : SystemMouseCursors.none,
+              onHover: (_) => _showControls(),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Video(
+                      controller: _video,
+                      controls: NoVideoControls,
+                      fill: Colors.black,
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: _togglePlay,
+                      onDoubleTap: _toggleFullscreen,
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: StreamBuilder<bool>(
+                        stream: _player.stream.buffering,
+                        initialData: _player.state.buffering,
+                        builder: (context, buffering) {
+                          final busy =
+                              _loadingStream || (buffering.data ?? false);
+                          return busy
+                              ? const Center(child: CircularProgressIndicator())
+                              : const SizedBox.shrink();
+                        },
+                      ),
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: AnimatedOpacity(
+                      opacity: _controlsVisible ? 1 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: IgnorePointer(
+                        ignoring: !_controlsVisible,
+                        child: ExcludeFocus(
+                          child: Column(
+                            children: [
+                              _topBar(),
+                              const Spacer(),
+                              _bottomBar(),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_error != null)
+                    Positioned.fill(
+                      child: Container(
+                        color: Colors.black87,
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(_error!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(color: Colors.white)),
+                            const SizedBox(height: 16),
+                            FilledButton(
+                              onPressed: _close,
+                              child: const Text('Back'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
         ),
-        body: _error != null
-            ? Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(_error!,
-                      style: const TextStyle(color: Colors.white)),
-                ),
-              )
-            : Video(controller: _controller),
       ),
     );
   }

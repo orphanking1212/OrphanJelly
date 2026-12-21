@@ -46,7 +46,8 @@ class JellyfinApi {
   Dio _dio(Duration t) =>
       Dio(BaseOptions(connectTimeout: t, receiveTimeout: t));
 
-  Future<ConnectionResult> _ping(String rawUrl, bool isLocal, Duration t) async {
+  Future<ConnectionResult> _ping(
+      String rawUrl, bool isLocal, Duration t) async {
     final base = normalizeUrl(rawUrl);
     final r = await _dio(t).get('$base/System/Info/Public');
     final d = r.data as Map<String, dynamic>;

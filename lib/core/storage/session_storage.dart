@@ -21,8 +21,8 @@ class SessionStorage {
   static const _key = 'jellylinux_session';
   final FlutterSecureStorage _store = FlutterSecureStorage();
 
-  Future<void> save(
-      ServerProfile profile, String token, String userId, String userName) async {
+  Future<void> save(ServerProfile profile, String token, String userId,
+      String userName) async {
     try {
       await _store.write(
         key: _key,

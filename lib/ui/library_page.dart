@@ -1,10 +1,11 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/api/media_api.dart';
 import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
 import 'widgets.dart';
+import '../core/theme/orphan_widgets.dart';
 
 class LibraryPage extends ConsumerStatefulWidget {
   final String libraryId;
@@ -88,7 +89,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.libraryName),
+        title: OrphanTitle(label: widget.libraryName),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(56),
           child: Padding(
@@ -133,30 +134,10 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     if (_items.isEmpty) {
       return const Center(child: Text('Nothing here'));
     }
-    return GridView.builder(
+    return PosterGrid(
+      items: _items,
+      session: session,
       controller: _scroll,
-      padding: const EdgeInsets.all(16),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 180,
-        childAspectRatio: 0.52,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-      ),
-      itemCount: _items.length,
-      itemBuilder: (context, i) {
-        final item = _items[i];
-        return LayoutBuilder(
-          builder: (context, cons) => Align(
-            alignment: Alignment.topLeft,
-            child: PosterCard(
-              item: item,
-              session: session,
-              width: cons.maxWidth,
-              onTap: () => openItem(context, item),
-            ),
-          ),
-        );
-      },
     );
   }
 }

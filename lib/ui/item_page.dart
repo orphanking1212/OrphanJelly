@@ -1,11 +1,14 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/api/media_api.dart';
 import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
+import '../core/providers/settings_provider.dart';
 import 'widgets.dart';
+import '../core/theme/app_theme.dart';
+import '../core/theme/orphan_widgets.dart';
 
 class ItemPage extends ConsumerWidget {
   final String itemId;
@@ -18,7 +21,9 @@ class ItemPage extends ConsumerWidget {
     final item = ref.watch(itemProvider(itemId));
 
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(
+        title: const OrphanTitle(),
+      ),
       body: item.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),
@@ -28,14 +33,16 @@ class ItemPage extends ConsumerWidget {
   }
 }
 
-class _Detail extends StatelessWidget {
+class _Detail extends ConsumerWidget {
   final MediaItem item;
   final Session session;
   const _Detail({required this.item, required this.session});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final resume = ref.watch(settingsProvider).value?.resumePlayback ?? true;
+    final canResume = resume && item.positionTicks > 0;
     final isShow = item.type == 'Series' || item.type == 'Season';
     final isEpisode = item.type == 'Episode';
     final playable = !isShow && item.type != 'BoxSet' && item.type != 'Folder';
@@ -48,114 +55,131 @@ class _Detail extends StatelessWidget {
       if (item.rating != null) '★ ${item.rating!.toStringAsFixed(1)}',
     ];
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    final poster = SizedBox(
+      width: isEpisode ? 320 : 220,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: AspectRatio(
+          aspectRatio: isEpisode ? 16 / 9 : 2 / 3,
+          child: Image.network(
+            imageUrl(session, item.id, maxHeight: 600),
+            fit: BoxFit.cover,
+            errorBuilder: (context, error, stack) => Container(
+              color: theme.colorScheme.surfaceContainerHighest,
+              child: const Icon(Icons.movie, size: 48),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final info = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (isEpisode && item.seriesName != null)
+          Text(item.seriesName!, style: theme.textTheme.titleMedium),
+        Text(item.name, style: theme.textTheme.headlineMedium),
+        if (isEpisode)
+          Text(
+            'Season ${item.parentIndexNumber ?? 0}, Episode ${item.indexNumber ?? 0}',
+            style: theme.textTheme.bodyMedium,
+          ),
+        const SizedBox(height: 8),
+        if (meta.isNotEmpty)
+          Text(meta.join('  ·  '), style: theme.textTheme.bodyMedium),
+        if (item.genres.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
             children: [
-              SizedBox(
-                width: isEpisode ? 320 : 220,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: AspectRatio(
-                    aspectRatio: isEpisode ? 16 / 9 : 2 / 3,
-                    child: Image.network(
-                      imageUrl(session, item.id, maxHeight: 600),
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stack) => Container(
-                        color: Colors.black26,
-                        child: const Icon(Icons.movie, size: 48),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 24),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (isEpisode && item.seriesName != null)
-                      Text(item.seriesName!, style: theme.textTheme.titleMedium),
-                    Text(item.name, style: theme.textTheme.headlineMedium),
-                    if (isEpisode)
-                      Text(
-                        'Season ${item.parentIndexNumber ?? 0}, Episode ${item.indexNumber ?? 0}',
-                        style: theme.textTheme.bodyMedium,
-                      ),
-                    const SizedBox(height: 8),
-                    if (meta.isNotEmpty)
-                      Text(meta.join('  ·  '), style: theme.textTheme.bodyMedium),
-                    if (item.genres.isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final g in item.genres) Chip(label: Text(g)),
-                        ],
-                      ),
-                    ],
-                    if (item.overview != null && item.overview!.isNotEmpty) ...[
-                      const SizedBox(height: 16),
-                      Text(item.overview!, style: theme.textTheme.bodyLarge),
-                    ],
-                    const SizedBox(height: 20),
-                    if (playable)
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 8,
-                        children: [
-                          FilledButton.icon(
-                            onPressed: () => playItem(context, item),
-                            icon: const Icon(Icons.play_arrow),
-                            label: Text(item.positionTicks > 0
-                                ? 'Resume ${formatTicks(item.positionTicks)}'
-                                : 'Play'),
-                          ),
-                          if (item.positionTicks > 0)
-                            OutlinedButton(
-                              onPressed: () =>
-                                  playItem(context, item, fromStart: true),
-                              child: const Text('Start over'),
-                            ),
-                          if (isEpisode && item.seriesId != null)
-                            TextButton(
-                              onPressed: () =>
-                                  context.push('/item/${item.seriesId}'),
-                              child: const Text('Go to series'),
-                            ),
-                        ],
-                      ),
-                  ],
-                ),
-              ),
+              for (final g in item.genres) Chip(label: Text(g)),
             ],
           ),
-          if (item.people.isNotEmpty) ...[
-            const SizedBox(height: 28),
-            Text('Cast', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 140,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: item.people.length,
-                separatorBuilder: (context, i) => const SizedBox(width: 14),
-                itemBuilder: (context, i) =>
-                    _CastCard(person: item.people[i], session: session),
-              ),
-            ),
-          ],
-          if (isShow && seriesId != null) ...[
-            const SizedBox(height: 28),
-            _ShowSection(seriesId: seriesId),
-          ],
         ],
-      ),
+        if (item.overview != null && item.overview!.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(item.overview!, style: theme.textTheme.bodyLarge),
+        ],
+        const SizedBox(height: 20),
+        if (playable)
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: () => playItem(context, item, resume: resume),
+                icon: const Icon(Icons.play_arrow),
+                label: Text(canResume
+                    ? 'Resume ${formatTicks(item.positionTicks)}'
+                    : 'Play'),
+              ),
+              if (canResume)
+                OutlinedButton(
+                  onPressed: () => playItem(context, item, fromStart: true),
+                  child: const Text('Start over'),
+                ),
+              if (isEpisode && item.seriesId != null)
+                TextButton(
+                  onPressed: () => context.push('/item/${item.seriesId}'),
+                  child: const Text('Go to series'),
+                ),
+            ],
+          ),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final narrow = constraints.maxWidth < 640;
+        final posterWidth = narrow
+            ? (isEpisode ? constraints.maxWidth - 32 : 200.0)
+            : (isEpisode ? 320.0 : 220.0);
+        final sizedPoster = SizedBox(
+          width: posterWidth.clamp(120.0, isEpisode ? 320.0 : 220.0),
+          child: poster,
+        );
+        return SingleChildScrollView(
+          padding: EdgeInsets.all(narrow ? 16 : 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (narrow) ...[
+                Center(child: sizedPoster),
+                const SizedBox(height: 20),
+                info,
+              ] else
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    poster,
+                    const SizedBox(width: 24),
+                    Expanded(child: info),
+                  ],
+                ),
+              if (item.people.isNotEmpty) ...[
+                const SizedBox(height: 28),
+                Text('Cast', style: theme.textTheme.titleLarge),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 140,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: item.people.length,
+                    separatorBuilder: (context, i) => const SizedBox(width: 14),
+                    itemBuilder: (context, i) =>
+                        _CastCard(person: item.people[i], session: session),
+                  ),
+                ),
+              ],
+              if (isShow && seriesId != null) ...[
+                const SizedBox(height: 28),
+                _ShowSection(seriesId: seriesId),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -167,6 +191,7 @@ class _CastCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppThemeTokens.of(context);
     return SizedBox(
       width: 92,
       child: Column(
@@ -199,7 +224,7 @@ class _CastCard extends StatelessWidget {
                 style: Theme.of(context)
                     .textTheme
                     .bodySmall
-                    ?.copyWith(color: Colors.white54)),
+                    ?.copyWith(color: tokens.muted)),
         ],
       ),
     );
@@ -281,81 +306,85 @@ class _ShowSectionState extends ConsumerState<_ShowSection> {
   }
 }
 
-class _EpisodeTile extends StatelessWidget {
+class _EpisodeTile extends ConsumerWidget {
   final MediaItem item;
   final Session session;
   const _EpisodeTile({required this.item, required this.session});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    return InkWell(
-      onTap: () => playItem(context, item),
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 160,
-              height: 90,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Image.network(
-                      imageUrl(session, item.id, maxHeight: 250),
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stack) => Container(
-                        color: Colors.black26,
-                        child: const Icon(Icons.movie),
-                      ),
-                    ),
-                    if (item.progress > 0)
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        bottom: 0,
-                        child: LinearProgressIndicator(
-                          value: item.progress,
-                          minHeight: 4,
+    final resume = ref.watch(settingsProvider).value?.resumePlayback ?? true;
+    return LayoutBuilder(builder: (context, constraints) {
+      final thumbWidth = constraints.maxWidth < 420 ? 112.0 : 160.0;
+      return InkWell(
+        onTap: () => playItem(context, item, resume: resume),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(
+                width: thumbWidth,
+                height: thumbWidth * 9 / 16,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Image.network(
+                        imageUrl(session, item.id, maxHeight: 250),
+                        fit: BoxFit.cover,
+                        errorBuilder: (context, error, stack) => Container(
+                          color: theme.colorScheme.surfaceContainerHighest,
+                          child: const Icon(Icons.movie),
                         ),
+                      ),
+                      if (item.progress > 0)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: LinearProgressIndicator(
+                            value: item.progress,
+                            minHeight: 4,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('${item.indexNumber ?? '-'}. ${item.name}',
+                        style: theme.textTheme.titleMedium),
+                    if (item.runTimeTicks > 0)
+                      Text(formatRuntime(item.runTimeTicks),
+                          style: theme.textTheme.bodySmall),
+                    if (item.overview != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(item.overview!,
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall),
                       ),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('${item.indexNumber ?? '-'}. ${item.name}',
-                      style: theme.textTheme.titleMedium),
-                  if (item.runTimeTicks > 0)
-                    Text(formatRuntime(item.runTimeTicks),
-                        style: theme.textTheme.bodySmall),
-                  if (item.overview != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(item.overview!,
-                          maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall),
-                    ),
-                ],
-              ),
-            ),
-            if (item.played)
-              const Padding(
-                padding: EdgeInsets.only(left: 8),
-                child: Icon(Icons.check_circle, color: Colors.greenAccent),
-              ),
-          ],
+              if (item.played)
+                const Padding(
+                  padding: EdgeInsets.only(left: 8),
+                  child: Icon(Icons.check_circle, color: Colors.greenAccent),
+                ),
+            ],
+          ),
         ),
-      ),
-    );
+      );
+    });
   }
 }

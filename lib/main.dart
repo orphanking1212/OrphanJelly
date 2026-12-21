@@ -1,19 +1,29 @@
 import 'dart:ui' show PointerDeviceKind;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'core/api/media_api.dart';
+import 'core/providers/settings_provider.dart';
+import 'core/theme/app_backdrop.dart';
+import 'core/theme/app_theme.dart';
+import 'core/theme/server_theme.dart';
 import 'ui/boot_page.dart';
 import 'ui/connect_page.dart';
+import 'ui/controller_navigation.dart';
 import 'ui/home_page.dart';
 import 'ui/item_page.dart';
 import 'ui/library_page.dart';
 import 'ui/login_page.dart';
+import 'ui/mobile_shell.dart';
+import 'ui/onboarding_page.dart';
 import 'ui/play_page.dart';
 import 'ui/profiles_page.dart';
+import 'ui/seerr_page.dart';
+import 'ui/settings_page.dart';
+import 'ui/universe/universe_page.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   runApp(const ProviderScope(child: JellyLinuxApp()));
@@ -23,10 +33,23 @@ final _router = GoRouter(
   initialLocation: '/boot',
   routes: [
     GoRoute(path: '/boot', builder: (context, state) => const BootPage()),
+    GoRoute(
+      path: '/onboarding',
+      builder: (context, state) => const OnboardingPage(),
+    ),
     GoRoute(path: '/', builder: (context, state) => const ProfilesPage()),
     GoRoute(path: '/connect', builder: (context, state) => const ConnectPage()),
     GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
     GoRoute(path: '/home', builder: (context, state) => const HomePage()),
+    GoRoute(path: '/universe', builder: (context, state) => const UniversePage()),
+    GoRoute(
+      path: '/settings',
+      builder: (context, state) => const SettingsPage(),
+    ),
+    GoRoute(
+      path: '/requests',
+      builder: (context, state) => const SeerrPage(),
+    ),
     GoRoute(
       path: '/library/:id',
       builder: (context, state) => LibraryPage(
@@ -58,20 +81,67 @@ final _scrollBehavior = const MaterialScrollBehavior().copyWith(
   },
 );
 
-class JellyLinuxApp extends StatelessWidget {
+class JellyLinuxApp extends ConsumerWidget {
   const JellyLinuxApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider).value ?? const AppSettings();
+    final followsServer = AppThemeData.followsServerBranding(settings);
+    final serverUrl = ref.watch(activeServerThemeUrlProvider);
+    final serverTheme = followsServer
+        ? ref
+            .watch(serverThemeProvider(serverUrl))
+            .maybeWhen(data: (t) => t, orElse: () => ServerTheme.none)
+        : ServerTheme.none;
+
+    final ThemeData lightTheme;
+    final ThemeData darkTheme;
+    if (followsServer) {
+      final theme = AppThemeData.orphanStyleTheme(serverTheme);
+      lightTheme = theme;
+      darkTheme = theme;
+    } else if (settings.personalTheme == PersonalThemePreset.systemPreference) {
+      lightTheme = AppThemeData.systemTheme(Brightness.light);
+      darkTheme = AppThemeData.systemTheme(Brightness.dark);
+    } else {
+      final theme = AppThemeData.buildTheme(
+        settings: settings,
+        serverTheme: serverTheme,
+      );
+      lightTheme = theme;
+      darkTheme = theme;
+    }
+
     return MaterialApp.router(
       title: 'JellyLinux',
       routerConfig: _router,
       scrollBehavior: _scrollBehavior,
-      theme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: Colors.deepPurple,
-        brightness: Brightness.dark,
-      ),
+      // The themed backdrop sits behind every page, so pages must not paint a
+      // solid fill.
+      builder: (context, child) {
+        final tokens = AppThemeTokens.of(context);
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: tokens.background),
+            AppBackdrop(
+              tokens: tokens,
+              reduceMotion: settings.reduceMotion,
+            ),
+            if (child != null)
+              ControllerNavigation(
+                onBack: () {
+                  if (_router.canPop()) _router.pop();
+                },
+                child: MobileShell(router: _router, child: child),
+              ),
+          ],
+        );
+      },
+      theme: lightTheme,
+      darkTheme: darkTheme,
+      themeMode: ThemeMode.system,
     );
   }
 }
