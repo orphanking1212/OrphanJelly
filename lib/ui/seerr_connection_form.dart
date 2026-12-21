@@ -5,7 +5,6 @@ import '../core/api/seerr_api.dart';
 import '../core/providers/seerr_providers.dart';
 import '../core/providers/settings_provider.dart';
 import '../core/theme/app_theme.dart';
-import '../core/theme/orphan_config.dart';
 
 /// Shared URL + API key form for connecting a native Seerr server. Used both
 /// inline on the Discover & Requests page and in Settings.

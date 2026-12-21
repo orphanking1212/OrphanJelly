@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'core/api/device_identity.dart';
 import 'core/api/media_api.dart';
+import 'core/api/remote_control.dart';
+import 'core/providers/app_providers.dart';
 import 'core/providers/settings_provider.dart';
 import 'core/theme/app_backdrop.dart';
 import 'core/theme/app_theme.dart';
@@ -28,6 +30,16 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   await DeviceIdentity.init();
+  RemoteControl.open = (id, title, ticks) async {
+    final args = PlayArgs(itemId: id, title: title, startTicks: ticks);
+    final playing = RemoteControl.player;
+    if (playing == null) {
+      _router.push('/play', extra: args);
+    } else {
+      await playing('Replace', 0);
+      _router.pushReplacement('/play', extra: args);
+    }
+  };
   runApp(const ProviderScope(child: OrphanJellyApp()));
 }
 
@@ -89,6 +101,7 @@ class OrphanJellyApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider).value ?? const AppSettings();
+    ref.listen(sessionProvider, (_, s) => RemoteControl.attach(s));
     final followsServer = AppThemeData.followsServerBranding(settings);
     final serverUrl = ref.watch(activeServerThemeUrlProvider);
     final serverTheme = followsServer
