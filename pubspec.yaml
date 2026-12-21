@@ -24,6 +24,7 @@ dependencies:
   screen_brightness: ^2.1.12
   volume_controller: ^3.7.1
   device_info_plus: ^13.3.0
+  cast: ^2.1.0
 
 dev_dependencies:
   flutter_test:
