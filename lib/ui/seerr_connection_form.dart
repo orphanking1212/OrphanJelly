@@ -142,7 +142,7 @@ class _SeerrConnectionFormState extends ConsumerState<SeerrConnectionForm> {
           textInputAction: TextInputAction.next,
           decoration: InputDecoration(
             labelText: 'Seerr server URL',
-            hintText: kRequestsUrl,
+            hintText: 'https://requests.example.com',
             prefixIcon: const Icon(Icons.link),
           ),
         ),
@@ -157,7 +157,7 @@ class _SeerrConnectionFormState extends ConsumerState<SeerrConnectionForm> {
           },
           decoration: InputDecoration(
             labelText: 'API key',
-            hintText: 'From Seerr Settings → General → API Key',
+            hintText: 'Example only: abc123-FAKE-KEY-xyz789',
             prefixIcon: const Icon(Icons.key_outlined),
             suffixIcon: IconButton(
               tooltip: _obscureKey ? 'Show API key' : 'Hide API key',

@@ -8,9 +8,9 @@ class ProfilesPage extends ConsumerWidget {
   const ProfilesPage({super.key});
 
   Future<void> _showAdd(BuildContext context, WidgetRef ref) async {
-    final name = TextEditingController(text: 'Orphanflix');
-    final local = TextEditingController(text: 'http://192.168.40.233:8096');
-    final remote = TextEditingController(text: 'https://uwu.orphanflix.com');
+    final name = TextEditingController();
+    final local = TextEditingController();
+    final remote = TextEditingController();
 
     final ok = await showDialog<bool>(
       context: context,
@@ -23,13 +23,16 @@ class ProfilesPage extends ConsumerWidget {
             children: [
               TextField(
                   controller: name,
-                  decoration: const InputDecoration(labelText: 'Name')),
+                  decoration: const InputDecoration(
+                      labelText: 'Name', hintText: 'My Server')),
               TextField(
                   controller: local,
-                  decoration: const InputDecoration(labelText: 'Local URL')),
+                  decoration: const InputDecoration(
+                      labelText: 'Local URL', hintText: 'http://192.168.1.100:8096')),
               TextField(
                   controller: remote,
-                  decoration: const InputDecoration(labelText: 'Remote URL')),
+                  decoration: const InputDecoration(
+                      labelText: 'Remote URL', hintText: 'https://jellyfin.example.com')),
             ],
           ),
         ),
