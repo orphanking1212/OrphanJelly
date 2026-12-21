@@ -60,8 +60,7 @@ class AppearanceSettingsView extends ConsumerWidget {
         const SizedBox(height: 20),
         const SettingsNote(
           'Server branding is read from your server\'s custom CSS and cached '
-          'for offline launches. OrphanStyle mirrors that same server look '
-          'without using its name. System Preference follows your device\'s '
+          'for offline launches. System Preference follows your device\'s '
           'light or dark mode.',
           icon: Icons.auto_awesome_outlined,
         ),

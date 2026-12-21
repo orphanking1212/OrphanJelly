@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../providers/settings_provider.dart';
 import 'app_theme.dart';
+import 'server_name.dart';
 
 // ====================================================================
 // Galaxy backdrop (from the server CSS): soft colour clouds + two star
@@ -189,12 +190,24 @@ class _GalaxyBackdropState extends State<GalaxyBackdrop>
 // ORPHANFLIX wordmark: heavy type, #c026d3 -> #6d28d9 gradient.
 // ====================================================================
 
-class OrphanWordmark extends StatelessWidget {
+class OrphanWordmark extends ConsumerWidget {
   final double size;
   const OrphanWordmark({super.key, this.size = 22});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsProvider).value ?? const AppSettings();
+    String serverName() =>
+        ref.watch(serverNameProvider).value?.toUpperCase() ?? 'ORPHANJELLY';
+    // Server branding wins; otherwise the name follows the chosen theme.
+    final title = settings.useServerTheme
+        ? serverName()
+        : switch (settings.personalTheme) {
+            PersonalThemePreset.orphanStyle => 'ORPHANFLIX',
+            PersonalThemePreset.mockflix => 'MOCKFLIX',
+            PersonalThemePreset.uwuJapanese => 'UwUFlix',
+            PersonalThemePreset.systemPreference => serverName(),
+          };
     final tokens = AppThemeTokens.of(context);
     return ShaderMask(
       blendMode: BlendMode.srcIn,
@@ -202,7 +215,9 @@ class OrphanWordmark extends StatelessWidget {
         colors: [tokens.wordmarkStart, tokens.wordmarkEnd],
       ).createShader(r),
       child: Text(
-        tokens.wordmarkText,
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: TextStyle(
           fontSize: size,
           fontWeight: FontWeight.w900,
