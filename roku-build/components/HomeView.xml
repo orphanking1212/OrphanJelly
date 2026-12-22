@@ -11,7 +11,7 @@
     <Rectangle width="1280" height="720" color="0x111014FF" />
     <Poster id="themeBg" width="1280" height="720" />
     <Label id="brand" translation="[40,20]" width="500" height="40" font="font:MediumBoldSystemFont" color="0xE9D5FFFF" />
-    <MarkupGrid id="nav" translation="[40,66]" itemComponentName="OjTab" numRows="1" numColumns="10" itemSize="[120,48]" itemSpacing="[0,0]" drawFocusFeedback="false" />
+    <OjTabBar id="nav" translation="[40,66]" />
     <Label id="userInfo" translation="[940,24]" width="300" height="30" font="font:SmallSystemFont" color="0xB5B0C4FF" maxLines="2" wrap="true" />
     <Label id="header" translation="[40,122]" width="900" height="40" font="font:LargeBoldSystemFont" color="0xE9D5FFFF" />
     <Label id="status" translation="[420,128]" width="820" height="30" font="font:SmallSystemFont" color="0xB5B0C4FF" wrap="true" />

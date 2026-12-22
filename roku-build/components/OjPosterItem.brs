@@ -1,4 +1,5 @@
 sub init()
+  m.painted = -1
   m.poster = m.top.findNode("poster")
   m.posterBg = m.top.findNode("posterBg")
   m.focusRing = m.top.findNode("focusRing")
@@ -9,7 +10,12 @@ end sub
 sub onContentChanged()
   c = m.top.itemContent
   if c = invalid then return
-  ojApplyTheme(m.top)
+  ' Recoloring is slow, so not again for every card that scrolls by.
+  theme = ojThemeIndex()
+  if m.painted <> theme then
+    m.painted = theme
+    ojApplyTheme(m.top)
+  end if
   url = c.posterUrl
   if url = invalid then url = ""
   m.poster.uri = ojStr(url)
