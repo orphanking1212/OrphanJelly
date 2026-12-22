@@ -14,6 +14,7 @@ import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
 import '../core/providers/settings_provider.dart';
 import 'cast_sheet.dart';
+import 'sync_sheet.dart';
 import '../core/api/remote_control.dart';
 import '../core/api/sync_play.dart';
 
@@ -1060,6 +1061,19 @@ class _PlayPageState extends ConsumerState<PlayPage> {
         ),
       );
 
+  Widget _groupButton() => IconButton(
+        icon: const Icon(Icons.groups),
+        tooltip: 'Watch together',
+        onPressed: () {
+          final s = _session;
+          if (s == null) return;
+          showSyncSheet(context,
+              itemId: _item?.id ?? '',
+              userName: s.userName,
+              startTicks: _ticks());
+        },
+      );
+
   Widget _subtitleButton() => Builder(
         builder: (c) => IconButton(
           icon: const Icon(Icons.subtitles),
@@ -1155,7 +1169,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
             ),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
-              children: [_castButton(), _subtitleButton(), const SizedBox(width: 8)],
+              children: [_castButton(), _subtitleButton(), _groupButton(), const SizedBox(width: 8)],
             ),
           ],
         ),
@@ -1257,6 +1271,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                         onChanged: (x) => _setVolume(x),
                       ),
                     ),
+                  _groupButton(),
                   IconButton(
                     visualDensity: compact,
                     icon: Icon(

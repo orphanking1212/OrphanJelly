@@ -12,6 +12,7 @@ import '../core/providers/seerr_providers.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/orphan_widgets.dart';
 import 'seerr_page.dart';
+import 'sync_sheet.dart';
 import 'widgets.dart';
 
 /// Plugin rows that duplicate other rows (the web client's combined row).
@@ -194,6 +195,13 @@ class _HomePageState extends ConsumerState<HomePage>
               ],
             ),
             actions: [
+              IconButton(
+                key: const Key('home-group'),
+                tooltip: 'Watch together',
+                icon: const Icon(Icons.groups),
+                onPressed: () =>
+                    showSyncSheet(context, userName: session.userName),
+              ),
               if (narrow)
                 PopupMenuButton<_HomeMenuAction>(
                   key: const Key('home-menu'),
