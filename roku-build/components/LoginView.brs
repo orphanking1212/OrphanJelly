@@ -104,14 +104,15 @@ sub onActivate()
   m.editShift = false
   m.step = 1
   gotoStep(1, 0)
-  m.status.text = "v2.0.11 - Select Server URL to enter your Jellyfin address, then choose Connect."
-  m.hint.text = "v2.0.11 rootFocus=" + ojStr(m.top.hasFocus())
+  m.status.text = "v2.1.12 - Enter your Jellyfin server address with the keypad."
+  m.hint.text = "v2.1.12 rootFocus=" + ojStr(m.top.hasFocus())
   m.focusTimer.control = "start"
+  openTextField("server", "Server URL (keypad v2.1.12)", m.server, false, "Use arrows to move, OK to type. Choose Done to save.", 0)
 end sub
 
 sub onFocusTimer()
   focusMenu()
-  m.hint.text = "v2.0.11 retryFocus=" + ojStr(m.top.hasFocus())
+  m.hint.text = "v2.1.12 retryFocus=" + ojStr(m.top.hasFocus())
 end sub
 
 sub focusMenu()
