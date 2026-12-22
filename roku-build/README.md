@@ -25,7 +25,9 @@ Jellyfin cloud.
   reporting (`/Sessions/Playing`, `/Sessions/Playing/Progress`,
   `/Sessions/Playing/Stopped`) and automatic next episode for series.
 - Home tabs for Movie Orphanage (Seerr), SyncPlay and Multiverse, genre rows,
-  and four themes that match the main app.
+  and fifteen themes that match the main app. Matrix Rain has five color levels.
+- Finds and downloads subtitles from the internet before or during playback,
+  through the server's subtitle plugin (for example Open Subtitles).
 - Plays the original file when the Roku supports it, otherwise a converted stream.
 - Automatic recovery: a stream that fails or stalls for 45 seconds restarts
   from the same place at the next lower quality, up to four times.
@@ -90,7 +92,9 @@ to remove the saved Seerr connection.
 | Back | Close the track list or controls, then stop playback |
 
 The button row holds Restart, -10s, Play/Pause, +30s, Next (episodes), Audio,
-Subtitles, Video (version and quality) and Info. Skip buttons fade after 8
+Subtitles, Video (version and quality) and Info. The Subtitles list ends with
+**Find more online...**, which needs a subtitle plugin on the server and an
+account that may manage subtitles. Skip buttons fade after 8
 seconds and return while the controls are open.
 
 On a details page, Video, Audio and Subtitles can be chosen before pressing

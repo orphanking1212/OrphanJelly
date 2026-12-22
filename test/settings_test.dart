@@ -53,7 +53,7 @@ void main() {
       expect(s.seerrUrl, '');
       expect(s.seerrApiKey, '');
       expect(s.hasSeerrConnection, isFalse);
-      expect(PersonalThemePreset.values, hasLength(4));
+      expect(PersonalThemePreset.values, hasLength(15));
       expect(
         PersonalThemePreset.fromStored('theme3'),
         PersonalThemePreset.mockflix,

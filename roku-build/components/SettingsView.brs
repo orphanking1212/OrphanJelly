@@ -3,6 +3,7 @@ sub init()
   m.about = m.top.findNode("about")
   m.list = m.top.findNode("list")
   m.actions = []
+  m.focusAt = 0
   m.list.observeField("itemSelected", "onItemSelected")
   m.top.observeField("activate", "onActivate")
 end sub
@@ -31,16 +32,19 @@ sub onActivate()
   m.account.text = "Signed in as " + user + Chr(10) + "Server: " + server + Chr(10) + seerrLine
 
   nl = Chr(10)
-  text = "OrphanJelly Roku channel 1.0.0" + nl
-  text = text + "Device ID: " + ojStr(ojField(sess, "deviceId", ojDeviceId())) + nl
-  text = text + "Direct connection: the OrphanJelly phone/desktop app sends playback to this channel over your local network and can pause, resume, seek and stop it while it plays." + nl
-  text = text + "Tip: while a video is playing, press Up for audio tracks and Down for subtitles."
+  text = "OrphanJelly for Roku " + ojAppVersion() + nl
+  text = text + "The OrphanJelly phone or desktop app can play videos here over your home network." + nl
+  text = text + "While a video plays, press Down for audio, subtitles and video options."
   m.about.text = text
 
   rows = []
   actions = []
-  rows.Push("Theme: " + ojThemesUi()[ojThemeIndex()].n + "  (OK to change)")
+  rows.Push("Theme:  <  " + ojThemesUi()[ojThemeIndex()].n + "  >")
   actions.Push("theme")
+  if ojThemeIndex() = ojMatrixTheme() then
+    rows.Push("Rain colors:  <  " + ojRainNames()[ojRainIndex()] + "  >")
+    actions.Push("rain")
+  end if
   rows.Push("Sign Out")
   actions.Push("signOut")
   if su <> "" then
@@ -56,7 +60,8 @@ sub onActivate()
   end for
   m.actions = actions
   m.list.content = root
-  m.list.jumpToItem = 0
+  m.list.jumpToItem = m.focusAt
+  m.focusAt = 0
   m.list.setFocus(true)
 end sub
 
@@ -64,11 +69,8 @@ sub onItemSelected()
   idx = ojInt(m.list.itemSelected, -1)
   if idx < 0 or idx >= m.actions.Count() then return
   action = ojStr(m.actions[idx])
-  if action = "theme" then
-    ojNextTheme()
-    onActivate()
-    ojApplyTheme(m.top)
-    ojApplyTheme(m.top.getScene().findNode("bg"))
+  if action = "theme" or action = "rain" then
+    changeLook(action, 1)
   else if action = "signOut" then
     ojClearSession()
     ev = {}
@@ -82,6 +84,18 @@ sub onItemSelected()
   end if
 end sub
 
+sub changeLook(action, amount)
+  if action = "rain" then
+    ojChangeRain(amount)
+    m.focusAt = 1
+  else
+    ojChangeTheme(amount)
+  end if
+  onActivate()
+  ojApplyTheme(m.top)
+  ojApplyTheme(m.top.getScene().findNode("bg"))
+end sub
+
 sub emitBack()
   ev = {}
   ev.action = "back"
@@ -93,6 +107,18 @@ function onKeyEvent(key as string, press as boolean) as boolean
   if press and k = "back" then
     emitBack()
     return true
+  end if
+  if press and (k = "left" or k = "right") then
+    idx = ojInt(m.list.itemFocused, -1)
+    if idx >= 0 and idx < m.actions.Count() then
+      action = ojStr(m.actions[idx])
+      amount = 1
+      if k = "left" then amount = -1
+      if action = "theme" or action = "rain" then
+        changeLook(action, amount)
+        return true
+      end if
+    end if
   end if
   return false
 end function

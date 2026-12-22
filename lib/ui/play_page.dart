@@ -9,6 +9,7 @@ import 'fullscreen.dart';
 import 'touch_controls.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/api/media_api.dart';
+import '../core/providers/account_providers.dart';
 import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
 import '../core/providers/settings_provider.dart';
@@ -448,12 +449,27 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     try {
       await _open(pos);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Playback failed: $e');
+      await _failUnlessPlaying('Playback failed: $e');
     }
+  }
+
+  /// The player also reports problems it recovers from by itself, so a video
+  /// that keeps moving is left alone.
+  Future<void> _failUnlessPlaying(String message) async {
+    final before = _player.state.position;
+    final opened = _openedAt;
+    await Future<void>.delayed(const Duration(seconds: 3));
+    if (!mounted || _closing || opened != _openedAt) return;
+    if (_player.state.position > before) {
+      _errorHandled = false;
+      return;
+    }
+    setState(() => _error = message);
   }
 
   void _onPlayerError(String e) {
     if (_closing || !mounted) return;
+    debugPrint('[JL] player error: $e');
     final d = _decision;
     if (d != null && !d.transcoding && !_forceTranscode) {
       // Direct play failed: let the server transcode instead.
@@ -462,7 +478,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       _reload();
       return;
     }
-    setState(() => _error = e);
+    _failUnlessPlaying(e);
   }
 
   Future<void> _progress() async {
@@ -761,10 +777,19 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     final api = ref.read(mediaApiProvider);
     try {
       _snack('Searching for subtitles...');
-      final found = await api.searchSubtitles(s, item.id, 'eng');
+      var language = 'eng';
+      try {
+        final me = await ref.read(accountApiProvider).me(s);
+        final wanted = '${me.configuration['SubtitleLanguagePreference'] ?? ''}';
+        if (wanted.isNotEmpty) language = wanted;
+      } catch (_) {
+        // English is the best guess without the user's preference.
+      }
+      final found = await api.searchSubtitles(s, item.id, language);
       if (!mounted) return;
       if (found.isEmpty) {
-        _snack('No subtitles found');
+        _snack('No subtitles found ($language). '
+            'Settings > Account changes the subtitle language.');
         return;
       }
       final id = await showModalBottomSheet<String>(

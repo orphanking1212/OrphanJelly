@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' show PointMode;
 import 'package:material_ui/material_ui.dart';
 import 'app_theme.dart';
 import 'orphan_widgets.dart';
@@ -8,10 +11,16 @@ class AppBackdrop extends StatelessWidget {
   final AppThemeTokens tokens;
   final bool reduceMotion;
 
+  /// Matrix Rain only: see kMatrixColorLabels and kMatrixRainLabels.
+  final int matrixColors;
+  final int matrixRain;
+
   const AppBackdrop({
     super.key,
     required this.tokens,
     this.reduceMotion = false,
+    this.matrixColors = 0,
+    this.matrixRain = 2,
   });
 
   @override
@@ -23,6 +32,32 @@ class AppBackdrop extends StatelessWidget {
           _SakuraBackdrop(tokens: tokens, reduceMotion: reduceMotion),
         AppBackdropKind.mockflix => _MockflixBackdrop(tokens: tokens),
         AppBackdropKind.system => _SystemBackdrop(tokens: tokens),
+        AppBackdropKind.matrix => MatrixBackdrop(
+            colors: matrixColors,
+            rain: matrixRain,
+            reduceMotion: reduceMotion,
+          ),
+        AppBackdropKind.grid => RepaintBoundary(
+            child: CustomPaint(
+              size: Size.infinite,
+              painter: _GridPainter(
+                Theme.of(context).colorScheme.primary,
+                Theme.of(context).colorScheme.secondary,
+              ),
+            ),
+          ),
+        AppBackdropKind.stars => Stack(
+            fit: StackFit.expand,
+            children: [
+              _SystemBackdrop(tokens: tokens),
+              RepaintBoundary(
+                child: CustomPaint(
+                  size: Size.infinite,
+                  painter: _StarsPainter(tokens.heading),
+                ),
+              ),
+            ],
+          ),
       },
     );
   }
@@ -331,4 +366,226 @@ class _SakuraPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _SakuraPainter old) => old.still != still;
+}
+
+/// A horizon with a glowing perspective grid.
+class _GridPainter extends CustomPainter {
+  final Color line, glow;
+  const _GridPainter(this.line, this.glow);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final horizon = size.height * 0.62;
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          stops: const [0.25, 0.62, 0.63, 1],
+          colors: [
+            glow.withValues(alpha: 0),
+            glow.withValues(alpha: 0.20),
+            line.withValues(alpha: 0.10),
+            line.withValues(alpha: 0),
+          ],
+        ).createShader(Offset.zero & size),
+    );
+    final paint = Paint()..strokeWidth = 1;
+    for (var i = 0; i < 14; i++) {
+      final t = i / 13;
+      paint.color = line.withValues(alpha: 0.10 + 0.22 * t);
+      final y = horizon + (size.height - horizon) * t * t;
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+    paint.color = line.withValues(alpha: 0.18);
+    for (var i = -14; i <= 14; i++) {
+      canvas.drawLine(
+        Offset(size.width * (0.5 + i * 0.035), horizon),
+        Offset(size.width * (0.5 + i * 0.22), size.height),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GridPainter old) => old.line != line || old.glow != glow;
+}
+
+class _StarsPainter extends CustomPainter {
+  final Color color;
+  const _StarsPainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = math.Random(7);
+    final paint = Paint();
+    for (var i = 0; i < 170; i++) {
+      paint.color = (i % 5 == 0 ? color : Colors.white)
+          .withValues(alpha: 0.12 + r.nextDouble() * 0.5);
+      canvas.drawCircle(
+        Offset(r.nextDouble() * size.width, r.nextDouble() * size.height),
+        0.4 + r.nextDouble() * 1.1,
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_StarsPainter old) => old.color != color;
+}
+
+/// Colours a rain column may take at each colour level.
+List<Color> matrixPalette(int level) => switch (level) {
+      <= 0 => const [Color(0xFF22E06B)],
+      1 => const [Color(0xFF22E06B), Color(0xFF19D3B5)],
+      2 => const [Color(0xFF22E06B), Color(0xFF19D3B5), Color(0xFF3AA0FF)],
+      3 => const [
+          Color(0xFF22E06B),
+          Color(0xFF22D3EE),
+          Color(0xFFFF4FD8),
+          Color(0xFFFFE14D),
+        ],
+      _ => [
+          for (var i = 0; i < 10; i++)
+            HSVColor.fromAHSV(1, i * 36.0, 0.75, 1).toColor(),
+        ],
+    };
+
+/// Falling code. The letters are small bitmaps, so no font is needed.
+class MatrixBackdrop extends StatefulWidget {
+  final int colors;
+  final int rain;
+  final bool reduceMotion;
+  const MatrixBackdrop({
+    super.key,
+    required this.colors,
+    required this.rain,
+    this.reduceMotion = false,
+  });
+
+  @override
+  State<MatrixBackdrop> createState() => _MatrixBackdropState();
+}
+
+class _MatrixBackdropState extends State<MatrixBackdrop> {
+  final _step = ValueNotifier<int>(40);
+  Timer? _timer;
+
+  void _sync() {
+    _timer?.cancel();
+    final still = widget.rain == 0 ||
+        widget.reduceMotion ||
+        (MediaQuery.maybeOf(context)?.disableAnimations ?? false);
+    // The code moves a whole letter at a time, so few frames are enough.
+    _timer = still
+        ? null
+        : Timer.periodic(
+            const Duration(milliseconds: 90), (_) => _step.value++);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(MatrixBackdrop old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _step.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: CustomPaint(
+          size: Size.infinite,
+          painter: _MatrixPainter(_step, widget.colors, widget.rain),
+        ),
+      );
+}
+
+class _MatrixPainter extends CustomPainter {
+  final ValueNotifier<int> step;
+  final int colors, rain;
+  _MatrixPainter(this.step, this.colors, this.rain) : super(repaint: step);
+
+  // 5 by 7 dots, one row per number.
+  static const _letters = [
+    [31, 1, 5, 6, 4, 4, 8],
+    [1, 2, 4, 12, 20, 4, 4],
+    [4, 31, 17, 1, 1, 2, 4],
+    [0, 31, 4, 4, 4, 31, 0],
+    [2, 31, 2, 6, 10, 18, 2],
+    [8, 31, 9, 9, 9, 9, 18],
+    [4, 31, 4, 31, 4, 4, 4],
+    [0, 15, 9, 17, 1, 2, 12],
+    [0, 31, 1, 1, 1, 31, 0],
+    [10, 31, 10, 10, 2, 4, 8],
+    [0, 24, 1, 25, 1, 2, 28],
+    [0, 31, 1, 2, 4, 10, 17],
+    [8, 8, 8, 12, 10, 8, 8],
+    [4, 4, 31, 4, 4, 8, 16],
+    [0, 14, 0, 0, 0, 0, 31],
+    [14, 17, 19, 21, 25, 17, 14],
+  ];
+  static const _shades = 5;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (rain == 0 || size.isEmpty) return;
+    final palette = matrixPalette(colors);
+    const dot = 2.0, colW = 18.0, rowH = 20.0;
+    final cols = (size.width / colW).ceil();
+    final rows = (size.height / rowH).ceil();
+    final every = const [0, 4, 2, 1][rain.clamp(0, 3)];
+    final batches = <int, List<double>>{};
+    for (var c = 0; c < cols; c++) {
+      final seed = (c * 7919 + 104729) & 0x7fffffff;
+      if (seed % 7 % every != 0) continue;
+      final length = 8 + seed % 13;
+      final cycle = rows + length + seed % 17;
+      final speed = 1 + seed % 3;
+      final head = (step.value * speed ~/ 2 + seed % cycle) % cycle;
+      final hue = (seed ~/ 7) % palette.length;
+      for (var i = 0; i < length; i++) {
+        final row = head - i;
+        if (row < 0 || row >= rows) continue;
+        final shade = i == 0 ? 0 : 1 + (i - 1) * (_shades - 1) ~/ length;
+        final points = batches.putIfAbsent(hue * _shades + shade, () => []);
+        final change = i < 2 ? step.value : step.value ~/ 9;
+        final glyph =
+            _letters[(seed + row * 31 + change * 17) % _letters.length];
+        for (var y = 0; y < 7; y++) {
+          for (var x = 0; x < 5; x++) {
+            if (glyph[y] >> (4 - x) & 1 == 0) continue;
+            points
+              ..add(c * colW + 4 + x * dot)
+              ..add(row * rowH + 3 + y * dot);
+          }
+        }
+      }
+    }
+    final paint = Paint()..strokeWidth = dot * 0.9;
+    batches.forEach((key, points) {
+      final base = palette[key ~/ _shades];
+      final shade = key % _shades;
+      paint.color = shade == 0
+          ? Color.lerp(base, Colors.white, 0.6)!.withValues(alpha: 0.42)
+          : base.withValues(alpha: 0.27 - 0.055 * (shade - 1));
+      canvas.drawRawPoints(
+          PointMode.points, Float32List.fromList(points), paint);
+    });
+  }
+
+  @override
+  bool shouldRepaint(_MatrixPainter old) =>
+      old.colors != colors || old.rain != rain;
 }

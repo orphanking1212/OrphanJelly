@@ -1,4 +1,8 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'home_layout.dart';
+
+export 'home_layout.dart';
 
 /// (max bitrate in bits per second, label). 0 = original quality / direct play.
 const List<(int, String)> kBitrateOptions = [
@@ -44,29 +48,120 @@ const List<(String, String)> kAudioLanguageOptions = [
   ('ara', 'Arabic'),
 ];
 
-/// Personal looks shown in first-run setup and appearance settings.
+/// How the theme picker groups the presets.
+enum ThemeGroup {
+  essentials('Essentials'),
+  streaming('Streaming service mocks'),
+  movies('Movie worlds'),
+  digital('Digital');
+
+  const ThemeGroup(this.label);
+  final String label;
+}
+
+/// Personal looks shown in first-run setup and appearance settings. Add new
+/// ones at the end: old versions stored the position.
 enum PersonalThemePreset {
   systemPreference(
     'System Preference',
     'Follows your operating system\'s light or dark appearance.',
+    ThemeGroup.essentials,
+    '',
   ),
   uwuJapanese(
     'UwU Japanese Theme',
     'A soft sakura pink look with drifting petals and rounded cards.',
+    ThemeGroup.essentials,
+    'UwUFlix',
   ),
   mockflix(
     'Mockflix',
     'A bold red-and-black cinema style with sharp corners.',
+    ThemeGroup.streaming,
+    'MOCKFLIX',
   ),
   orphanStyle(
     'OrphanStyle',
     "Orphan's Way",
+    ThemeGroup.essentials,
+    'ORPHANFLIX',
+  ),
+  digitalRain(
+    'Matrix Rain',
+    'Falling code on black. Choose how much rain and how many colours.',
+    ThemeGroup.digital,
+    'THE ORPHANAGE',
+  ),
+  neonGrid(
+    'Neon Grid',
+    'A glowing cyan horizon with orange highlights.',
+    ThemeGroup.digital,
+    'ORPHANGRID',
+  ),
+  mousePlus(
+    'Mouse Plus',
+    'Deep midnight blue with bright, rounded cards.',
+    ThemeGroup.streaming,
+    'MOUSE+',
+  ),
+  hoola(
+    'Hoola',
+    'Near black with a fresh green accent.',
+    ThemeGroup.streaming,
+    'hoola',
+  ),
+  maxxed(
+    'Maxxed',
+    'Royal violet fading into blue.',
+    ThemeGroup.streaming,
+    'MAXXED',
+  ),
+  primeTime(
+    'PrimeTime',
+    'Slate blue with a sky blue accent.',
+    ThemeGroup.streaming,
+    'primetime',
+  ),
+  farGalaxy(
+    'Far Galaxy',
+    'Opening-crawl yellow over a quiet field of stars.',
+    ThemeGroup.movies,
+    'FAR GALAXY',
+  ),
+  heroAssembly(
+    'Hero Assembly',
+    'Armour red and gold on dark steel.',
+    ThemeGroup.movies,
+    'ASSEMBLE',
+  ),
+  darkCity(
+    'Dark City',
+    'Rain-soaked graphite with a signal-lamp amber.',
+    ThemeGroup.movies,
+    'DARK CITY',
+  ),
+  wizardSchool(
+    'Wizard School',
+    'Candlelit burgundy and old gold.',
+    ThemeGroup.movies,
+    'WIZARDRY',
+  ),
+  ringQuest(
+    'Ring Quest',
+    'Forest green, weathered leather and a glint of gold.',
+    ThemeGroup.movies,
+    'RING QUEST',
   );
 
-  const PersonalThemePreset(this.label, this.description);
+  const PersonalThemePreset(
+      this.label, this.description, this.group, this.wordmark);
 
   final String label;
   final String description;
+  final ThemeGroup group;
+
+  /// Name shown in the header. Empty means the server's own name.
+  final String wordmark;
 
   static PersonalThemePreset fromStored(Object? raw) {
     if (raw is int && raw >= 0 && raw < values.length) return values[raw];
@@ -90,6 +185,30 @@ enum PersonalThemePreset {
     return PersonalThemePreset.systemPreference;
   }
 }
+
+/// Matrix Rain: how far the code strays from plain green.
+const List<String> kMatrixColorLabels = [
+  'Classic green',
+  'Green and teal',
+  'Cool mix',
+  'Neon mix',
+  'Full spectrum',
+];
+const List<String> kMatrixRainLabels = ['Off', 'Light', 'Steady', 'Downpour'];
+
+/// Accent colours that can replace a personal theme's own. 0 = theme default.
+const List<(int, String)> kAccentOptions = [
+  (0, 'Theme default'),
+  (0xFFE5484D, 'Red'),
+  (0xFFF76B15, 'Orange'),
+  (0xFFFFC53D, 'Gold'),
+  (0xFF46A758, 'Green'),
+  (0xFF12A594, 'Teal'),
+  (0xFF0090FF, 'Blue'),
+  (0xFF6E56CF, 'Violet'),
+  (0xFFD6409F, 'Pink'),
+  (0xFFB0B4BA, 'Silver'),
+];
 
 /// How mpv should decode video. "VAAPI copy" is the default because the
 /// denoise/sharpen chain is a CPU filter and needs frames in system memory.
@@ -120,10 +239,12 @@ enum HardwareDecodeMode {
   });
 
   final String mpvValue;
-  String get platformValue => Platform.isAndroid || Platform.isIOS
+  String get platformValue => this != off &&
+          (Platform.isAndroid || Platform.isIOS)
       ? 'auto-safe'
-      :
-      this == vaapiCopy && !Platform.isLinux ? 'auto-copy' : mpvValue;
+      : this == vaapiCopy && !Platform.isLinux
+          ? 'auto-copy'
+          : mpvValue;
   final String label;
   final String description;
 
@@ -284,6 +405,11 @@ class AppSettings {
   final bool useServerTheme;
   final PersonalThemePreset personalTheme;
   final bool reduceMotion;
+  final int matrixColors;
+  final int matrixRain;
+  final int accentColor;
+  final HomeLayout homeLayout;
+  final List<HomeLayout> savedLayouts;
   final String seerrUrl;
   final String seerrApiKey;
   final String seerrSessionCookie;
@@ -305,6 +431,11 @@ class AppSettings {
     this.useServerTheme = true,
     this.personalTheme = PersonalThemePreset.systemPreference,
     this.reduceMotion = false,
+    this.matrixColors = 0,
+    this.matrixRain = 2,
+    this.accentColor = 0,
+    this.homeLayout = const HomeLayout(),
+    this.savedLayouts = const [],
     this.seerrUrl = '',
     this.seerrApiKey = '',
     this.seerrSessionCookie = '',
@@ -336,6 +467,11 @@ class AppSettings {
     bool? useServerTheme,
     PersonalThemePreset? personalTheme,
     bool? reduceMotion,
+    int? matrixColors,
+    int? matrixRain,
+    int? accentColor,
+    HomeLayout? homeLayout,
+    List<HomeLayout>? savedLayouts,
     String? seerrUrl,
     String? seerrApiKey,
     String? seerrSessionCookie,
@@ -357,6 +493,11 @@ class AppSettings {
         useServerTheme: useServerTheme ?? this.useServerTheme,
         personalTheme: personalTheme ?? this.personalTheme,
         reduceMotion: reduceMotion ?? this.reduceMotion,
+        matrixColors: matrixColors ?? this.matrixColors,
+        matrixRain: matrixRain ?? this.matrixRain,
+        accentColor: accentColor ?? this.accentColor,
+        homeLayout: homeLayout ?? this.homeLayout,
+        savedLayouts: savedLayouts ?? this.savedLayouts,
         seerrUrl: seerrUrl ?? this.seerrUrl,
         seerrApiKey: seerrApiKey ?? this.seerrApiKey,
         seerrSessionCookie: seerrSessionCookie ?? this.seerrSessionCookie,
@@ -383,13 +524,18 @@ class AppSettings {
           useServerTheme == other.useServerTheme &&
           personalTheme == other.personalTheme &&
           reduceMotion == other.reduceMotion &&
+          matrixColors == other.matrixColors &&
+          matrixRain == other.matrixRain &&
+          accentColor == other.accentColor &&
+          homeLayout == other.homeLayout &&
+          listEquals(savedLayouts, other.savedLayouts) &&
           seerrUrl == other.seerrUrl &&
           seerrApiKey == other.seerrApiKey &&
           seerrSessionCookie == other.seerrSessionCookie &&
           seerrUserName == other.seerrUserName;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
         localBitrate,
         remoteBitrate,
         videoEnhance,
@@ -405,9 +551,14 @@ class AppSettings {
         useServerTheme,
         personalTheme,
         reduceMotion,
+        matrixColors,
+        matrixRain,
+        accentColor,
+        homeLayout,
+        Object.hashAll(savedLayouts),
         seerrUrl,
         seerrApiKey,
         seerrSessionCookie,
         seerrUserName,
-      );
+      ]);
 }

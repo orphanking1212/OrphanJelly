@@ -6,6 +6,7 @@ import '../core/providers/seerr_providers.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/orphan_widgets.dart';
 import 'seerr_connection_form.dart';
+import 'remote_text_fields.dart';
 
 /// Native Discover + Requests screen backed by the configured Seerr server.
 /// Every colour, shape and text style comes from the app theme so server
@@ -366,7 +367,7 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab> {
                 const SizedBox(width: 12),
               ],
               Expanded(
-                child: TextField(
+                child: RemoteSearchGate(builder: (focus) => TextField(focusNode: focus,
                   key: const Key('seerr-search-field'),
                   controller: _searchCtrl,
                   textInputAction: TextInputAction.search,
@@ -387,7 +388,7 @@ class _DiscoverTabState extends ConsumerState<_DiscoverTab> {
                             onPressed: _clearSearch,
                           ),
                   ),
-                ),
+                )),
               ),
             ],
           ),

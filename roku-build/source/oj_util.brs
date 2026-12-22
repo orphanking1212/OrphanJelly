@@ -505,29 +505,76 @@ function ojType(v)
   return type(v)
 end function
 
-' the main app's four looks: background, accent, text, muted
+' The main app's looks, in its order: background, accent, text, muted, card,
+' heading. ojApplyTheme swaps colors by value, so no color may have two roles.
 function ojThemesUi()
   return [
-    { "n": "System (dark)", "c": [&h111014FF, &hB9A7FFFF, &hF2EFF8FF, &hB3ACC4FF, &h1C1A24FF, &hE9D5FFFF] },
-    { "n": "UwU Japanese", "c": [&hFFF2F7FF, &hD6427AFF, &h3A2230FF, &h866273FF, &hFFFFFEFF, &hA82A5CFF] },
-    { "n": "Mockflix", "c": [&h050505FF, &hE50914FF, &hF5F5F5FF, &hA9A9A9FF, &h141414FF, &hFFFFFDFF] },
-    { "n": "OrphanStyle", "c": [&h0B0B10FF, &h673AB7FF, &hF3EFFFFF, &hB0A8C8FF, &h1B1430FF, &hE9D5FFFF] }
+    { "n": "System (dark)", "b": "OrphanJelly", "c": [&h111014FF, &hB9A7FFFF, &hF2EFF8FF, &hB3ACC4FF, &h1C1A24FF, &hE9D5FFFF] },
+    { "n": "UwU Japanese", "b": "UwUFlix", "c": [&hFFF2F7FF, &hD6427AFF, &h3A2230FF, &h866273FF, &hFFFFFEFF, &hA82A5CFF] },
+    { "n": "Mockflix", "b": "MOCKFLIX", "c": [&h050505FF, &hE50914FF, &hF5F5F5FF, &hA9A9A9FF, &h141414FF, &hFFFFFDFF] },
+    { "n": "OrphanStyle", "b": "ORPHANFLIX", "c": [&h0B0B10FF, &h673AB7FF, &hF3EFFFFF, &hB0A8C8FF, &h1B1430FF, &hE9D5FFFF] },
+    { "n": "Matrix Rain", "b": "THE ORPHANAGE", "c": [&h020603FF, &h22E06BFF, &hD6FFE1FF, &h7DB38DFF, &h07150BFF, &h85EEAEFF] },
+    { "n": "Neon Grid", "b": "ORPHANGRID", "c": [&h04070FFF, &h22D3EEFF, &hE8FBFFFF, &h8FB0C2FF, &h0B1424FF, &h85E7F6FF] },
+    { "n": "Mouse Plus", "b": "MOUSE+", "c": [&h0A1030FF, &h5B8CFFFF, &hF5F8FFFF, &hA7B4DAFF, &h161F4AFF, &hA5C0FFFF] },
+    { "n": "Hoola", "b": "hoola", "c": [&h0B0C0FFF, &h1CE783FF, &hF4F6F8FF, &hA3A9B4FF, &h17191FFF, &h82F2BBFF] },
+    { "n": "Maxxed", "b": "MAXXED", "c": [&h0B0618FF, &h9B5CFFFF, &hF6F1FFFF, &hB0A3CFFF, &h1A1036FF, &hC8A5FFFF] },
+    { "n": "PrimeTime", "b": "primetime", "c": [&h0D1720FF, &h35B2F2FF, &hF2F7FAFF, &h9DB1C0FF, &h182634FF, &h90D5F8FF] },
+    { "n": "Far Galaxy", "b": "FAR GALAXY", "c": [&h030306FF, &hFFD43BFF, &hFBF8ECFF, &hB1AD9CFF, &h12131AFF, &hFFE793FF] },
+    { "n": "Hero Assembly", "b": "ASSEMBLE", "c": [&h0E0B10FF, &hE23B3BFF, &hFBF3EFFF, &hBCA6A4FF, &h1E171DFF, &hEF9393FF] },
+    { "n": "Dark City", "b": "DARK CITY", "c": [&h090B0EFF, &hF0A92EFF, &hEEF1F4FF, &h9AA4AEFF, &h15191EFF, &hF7D08CFF] },
+    { "n": "Wizard School", "b": "WIZARDRY", "c": [&h14080BFF, &hD9A441FF, &hFBF0DCFF, &hC3A892FF, &h271217FF, &hEACD96FF] },
+    { "n": "Ring Quest", "b": "RING QUEST", "c": [&h0A100BFF, &hC9A24BFF, &hF3EEDCFF, &hA9B39BFF, &h182118FF, &hE1CC9CFF] }
   ]
 end function
 
-function ojThemeIndex() as integer
+' Themes keep their number for good: the choice is stored as a number.
+function ojMatrixTheme()
+  return 4
+end function
+
+function ojLookValue(name, count) as integer
   reg = CreateObject("roRegistrySection", "ojLook")
   i = 0
-  if reg.Exists("theme") then i = Val(reg.Read("theme"), 10)
-  if i < 0 or i > 3 then i = 0
+  if reg.Exists(name) then i = Val(reg.Read(name), 10)
+  if i < 0 or i >= count then i = 0
   return i
 end function
 
-sub ojNextTheme()
+sub ojSaveLook(name, value)
   reg = CreateObject("roRegistrySection", "ojLook")
-  reg.Write("theme", ((ojThemeIndex() + 1) mod 4).ToStr())
+  reg.Write(name, value.ToStr())
   reg.Flush()
 end sub
+
+function ojThemeIndex() as integer
+  return ojLookValue("theme", ojThemesUi().Count())
+end function
+
+' amount is 1 for the next theme, -1 for the one before
+sub ojChangeTheme(amount)
+  count = ojThemesUi().Count()
+  ojSaveLook("theme", (ojThemeIndex() + amount + count) mod count)
+end sub
+
+function ojRainNames()
+  return ["Classic green", "Green and teal", "Cool mix", "Neon mix", "Full spectrum"]
+end function
+
+function ojRainIndex() as integer
+  return ojLookValue("rain", ojRainNames().Count())
+end function
+
+sub ojChangeRain(amount)
+  count = ojRainNames().Count()
+  ojSaveLook("rain", (ojRainIndex() + amount + count) mod count)
+end sub
+
+function ojBackgroundImage()
+  i = ojThemeIndex()
+  name = "bg" + i.ToStr()
+  if i = ojMatrixTheme() then name = name + "_" + ojRainIndex().ToStr()
+  return "pkg:/images/" + name + ".jpg"
+end function
 
 ' swaps any theme's colors in a view for the chosen theme's
 sub ojApplyTheme(node)
@@ -549,10 +596,10 @@ sub ojApplyTheme(node)
   map[posterBack.ToStr()] = cur[4]
   ojPaint(node, map)
   art = node.findNode("themeBg")
-  if art <> invalid then art.uri = "pkg:/images/bg" + ojThemeIndex().ToStr() + ".jpg"
+  if art <> invalid then art.uri = ojBackgroundImage()
   brand = node.findNode("brand")
   if brand <> invalid then
-    brand.text = ["OrphanJelly", "UwUFlix", "MOCKFLIX", "ORPHANFLIX"][ojThemeIndex()]
+    brand.text = themes[ojThemeIndex()].b
     brand.color = cur[1]
   end if
 end sub
@@ -584,4 +631,21 @@ function ojClock(offsetSec)
   h = h mod 12
   if h = 0 then h = 12
   return ojStr(h) + ":" + mins + suffix
+end function
+
+' A server message without its HTML tags. Link addresses are kept, since
+' they cannot be opened on a TV.
+function ojPlainText(html)
+  text = ojStr(html)
+  links = CreateObject("roRegex", "<a[^>]*href=[""']([^""']+)[""'][^>]*>(.*?)</a>", "is")
+  for i = 1 to 5
+    found = links.Match(text)
+    if found.Count() < 3 then exit for
+    text = text.Replace(found[0], found[2] + " (" + found[1] + ")")
+  end for
+  text = CreateObject("roRegex", "<[^>]*>", "s").ReplaceAll(text, " ")
+  text = CreateObject("roRegex", "&nbsp;", "i").ReplaceAll(text, " ")
+  text = CreateObject("roRegex", "&amp;", "i").ReplaceAll(text, "&")
+  text = CreateObject("roRegex", "\s+", "").ReplaceAll(text, " ")
+  return ojTrim(text)
 end function
