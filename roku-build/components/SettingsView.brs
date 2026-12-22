@@ -39,6 +39,8 @@ sub onActivate()
 
   rows = []
   actions = []
+  rows.Push("Theme: " + ojThemesUi()[ojThemeIndex()].n + "  (OK to change)")
+  actions.Push("theme")
   rows.Push("Sign Out")
   actions.Push("signOut")
   if su <> "" then
@@ -62,7 +64,12 @@ sub onItemSelected()
   idx = ojInt(m.list.itemSelected, -1)
   if idx < 0 or idx >= m.actions.Count() then return
   action = ojStr(m.actions[idx])
-  if action = "signOut" then
+  if action = "theme" then
+    ojNextTheme()
+    onActivate()
+    ojApplyTheme(m.top)
+    ojApplyTheme(m.top.getScene().findNode("bg"))
+  else if action = "signOut" then
     ojClearSession()
     ev = {}
     ev.action = "signOut"

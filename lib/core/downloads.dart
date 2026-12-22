@@ -10,7 +10,32 @@ class Download {
   final String id, title;
   double progress; // 1 = finished
   String? error;
-  Download(this.id, this.title, [this.progress = 0]);
+  int positionMs; // where watching stopped
+
+  /// Separate subtitle files saved next to the video: (file name, label).
+  List<(String, String)> subtitles;
+  Download(this.id, this.title,
+      {this.progress = 0, this.positionMs = 0, this.subtitles = const []});
+
+  factory Download.fromJson(Map<String, dynamic> j) => Download(
+        '${j['id']}',
+        '${j['title']}',
+        progress: 1,
+        positionMs: (j['position'] as num?)?.toInt() ?? 0,
+        subtitles: [
+          for (final s in j['subtitles'] as List? ?? const [])
+            ('${s['file']}', '${s['label']}'),
+        ],
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'position': positionMs,
+        'subtitles': [
+          for (final s in subtitles) {'file': s.$1, 'label': s.$2},
+        ],
+      };
 }
 
 /// Titles saved on this device, with an index file of the finished ones.
@@ -25,6 +50,16 @@ class Downloads {
   static Future<File> file(String id) async =>
       File('${(await _dir()).path}/$id.media');
 
+  static Future<File> subtitle(String name) async =>
+      File('${(await _dir()).path}/$name');
+
+  static Future<void> setPosition(String id, Duration position) async {
+    final d = find(id);
+    if (d == null) return;
+    d.positionMs = position.inMilliseconds;
+    await _save();
+  }
+
   static Future<File> poster(String id) async =>
       File('${(await _dir()).path}/$id.jpg');
 
@@ -34,7 +69,7 @@ class Downloads {
           if (!await index.exists()) return;
           list.value = [
             for (final e in jsonDecode(await index.readAsString()) as List)
-              Download('${e['id']}', '${e['title']}', 1),
+              Download.fromJson(e as Map<String, dynamic>),
           ];
         } catch (e) {
           debugPrint('[JL] downloads index: $e');
@@ -54,7 +89,7 @@ class Downloads {
     final index = File('${(await _dir()).path}/index.json');
     await index.writeAsString(jsonEncode([
       for (final d in list.value)
-        if (d.progress == 1) {'id': d.id, 'title': d.title},
+        if (d.progress == 1) d.toJson(),
     ]));
   }
 
@@ -74,6 +109,20 @@ class Downloads {
         await Dio().download(
             imageUrl(s, item.id), (await poster(item.id)).path);
       } catch (_) {}
+      final subs = <(String, String)>[];
+      for (final sub in item.externalSubs) {
+        try {
+          final url = MediaApi()
+              .subtitleUrl(s, item.id, item.mediaSourceId ?? item.id, sub);
+          final ext = Uri.parse(url).path.split('.').last;
+          final name = '${item.id}.${sub.index}.$ext';
+          await Dio().download(url, (await subtitle(name)).path);
+          subs.add((name, sub.title));
+        } catch (e) {
+          debugPrint('[JL] subtitle download failed: ${e.runtimeType}');
+        }
+      }
+      d.subtitles = subs;
       var shown = 0;
       await Dio().download(
         '${s.baseUrl}/Items/${item.id}/Download?ApiKey=${s.token}',
@@ -101,7 +150,12 @@ class Downloads {
   }
 
   static Future<void> remove(String id) async {
-    for (final f in [await file(id), await poster(id)]) {
+    for (final f in [
+      await file(id),
+      await poster(id),
+      for (final s in find(id)?.subtitles ?? const <(String, String)>[])
+        await subtitle(s.$1),
+    ]) {
       if (await f.exists()) await f.delete();
     }
     list.value = [...list.value.where((d) => d.id != id)];

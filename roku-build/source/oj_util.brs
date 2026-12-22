@@ -4,12 +4,32 @@ function ojLog(msg)
   print "OJ: " + ojStr(msg)
 end function
 
+' Slices with a start counted from 0. (The global Mid() counts from 1.)
+function ojMid(s, start, count)
+  if s = invalid or count <= 0 or start < 0 then return ""
+  return s.Mid(start, count)
+end function
+
+' Values taken from JSON and nodes can be boxed ("roString", "roInt", ...).
+function ojIsString(v)
+  return ojType(v) = "String"
+end function
+
+function ojIsBool(v)
+  return ojType(v) = "Boolean"
+end function
+
+function ojIsNumber(v)
+  t = ojType(v)
+  return t = "Integer" or t = "LongInteger" or t = "Float" or t = "Double"
+end function
+
 function ojTrim(s)
   t = ojRawStr(s)
   n = Len(t)
   a = 0
   while a < n
-    if Asc(Mid(t, a, 1)) <= 32 then
+    if Asc(ojMid(t, a, 1)) <= 32 then
       a = a + 1
     else
       exit while
@@ -17,24 +37,24 @@ function ojTrim(s)
   end while
   b = n
   while b > a
-    if Asc(Mid(t, b - 1, 1)) <= 32 then
+    if Asc(ojMid(t, b - 1, 1)) <= 32 then
       b = b - 1
     else
       exit while
     end if
   end while
   if b <= a then return ""
-  return Mid(t, a, b - a)
+  return ojMid(t, a, b - a)
 end function
 
 function ojRawStr(v)
   if v = invalid then return ""
-  t = type(v)
+  t = ojType(v)
   if t = "String" then return v
   if t = "Boolean" then
     if v then return "true" else return "false"
   end if
-  if t = "Integer" or t = "LongInteger" or t = "Float" or t = "Double" then
+  if ojIsNumber(v) then
     return Str(v)
   end if
   return ""
@@ -42,12 +62,12 @@ end function
 
 function ojStr(v)
   if v = invalid then return ""
-  t = type(v)
+  t = ojType(v)
   if t = "String" then return v
   if t = "Boolean" then
     if v then return "true" else return "false"
   end if
-  if t = "Integer" or t = "LongInteger" or t = "Float" or t = "Double" then
+  if ojIsNumber(v) then
     return ojTrim(Str(v))
   end if
   if t = "roArray" then
@@ -63,11 +83,11 @@ end function
 
 function ojInt(v, def)
   if v = invalid then return def
-  t = type(v)
+  t = ojType(v)
   if t = "Integer" or t = "LongInteger" or t = "Float" or t = "Double" then
     return Int(v)
   end if
-  if t = "Boolean" then
+  if ojIsBool(v) then
     if v then return 1 else return 0
   end if
   s = ojTrim(ojStr(v))
@@ -77,7 +97,7 @@ end function
 
 function ojNum(v, def)
   if v = invalid then return def
-  t = type(v)
+  t = ojType(v)
   if t = "Integer" or t = "LongInteger" or t = "Float" or t = "Double" then
     return v
   end if
@@ -88,7 +108,7 @@ end function
 
 function ojBool(v)
   if v = invalid then return false
-  t = type(v)
+  t = ojType(v)
   if t = "Boolean" then return v
   s = LCase(ojTrim(ojStr(v)))
   if s = "true" or s = "1" or s = "yes" then return true
@@ -143,12 +163,12 @@ end function
 function ojIndexOfFrom(s, needle, startAt)
   if s = invalid or needle = invalid then return -1
   n = Len(s)
-  m = Len(needle)
-  if m = 0 then return startAt
+  nLen = Len(needle)
+  if nLen = 0 then return startAt
   if startAt < 0 then startAt = 0
-  if startAt + m > n then return -1
-  for i = startAt to n - m
-    if Mid(s, i, m) = needle then return i
+  if startAt + nLen > n then return -1
+  for i = startAt to n - nLen
+    if ojMid(s, i, nLen) = needle then return i
   end for
   return -1
 end function
@@ -160,12 +180,12 @@ end function
 function ojLastIndexOf(s, needle)
   if s = invalid or needle = invalid then return -1
   n = Len(s)
-  m = Len(needle)
-  if m = 0 then return n
+  nLen = Len(needle)
+  if nLen = 0 then return n
   idx = -1
   i = 0
-  while i + m <= n
-    if Mid(s, i, m) = needle then idx = i
+  while i + nLen <= n
+    if ojMid(s, i, nLen) = needle then idx = i
     i = i + 1
   end while
   return idx
@@ -175,16 +195,16 @@ function ojStartsWith(s, prefix)
   s = ojStr(s)
   prefix = ojStr(prefix)
   if Len(s) < Len(prefix) then return false
-  return Mid(s, 0, Len(prefix)) = prefix
+  return ojMid(s, 0, Len(prefix)) = prefix
 end function
 
 function ojEndsWith(s, suffix)
   s = ojStr(s)
   suffix = ojStr(suffix)
   n = Len(s)
-  m = Len(suffix)
-  if n < m then return false
-  return Mid(s, n - m, m) = suffix
+  nLen = Len(suffix)
+  if n < nLen then return false
+  return ojMid(s, n - nLen, nLen) = suffix
 end function
 
 function ojSplit(s, sep)
@@ -199,10 +219,10 @@ function ojSplit(s, sep)
   while true
     idx = ojIndexOfFrom(s, sep, start)
     if idx < 0 then
-      out.Push(Mid(s, start, Len(s) - start))
+      out.Push(ojMid(s, start, Len(s) - start))
       exit while
     end if
-    out.Push(Mid(s, start, idx - start))
+    out.Push(ojMid(s, start, idx - start))
     start = idx + Len(sep)
   end while
   return out
@@ -243,14 +263,14 @@ function ojHexDigit(v)
   idx = Int(v)
   if idx < 0 then idx = 0
   if idx > 15 then idx = 15
-  return Mid(hexChars, idx, 1)
+  return ojMid(hexChars, idx, 1)
 end function
 
 function ojUrlEncode(s)
   s = ojStr(s)
   out = ""
   for i = 0 to Len(s) - 1
-    c = Mid(s, i, 1)
+    c = ojMid(s, i, 1)
     a = Asc(c)
     safe = false
     if (a >= 48 and a <= 57) or (a >= 65 and a <= 90) or (a >= 97 and a <= 122) then
@@ -272,7 +292,7 @@ function ojHexNibble(ch)
   hexChars = "0123456789ABCDEF"
   up = UCase(ch)
   for i = 0 to 15
-    if Mid(hexChars, i, 1) = up then return i
+    if ojMid(hexChars, i, 1) = up then return i
   end for
   return -1
 end function
@@ -283,13 +303,13 @@ function ojUrlDecode(s)
   i = 0
   n = Len(s)
   while i < n
-    c = Mid(s, i, 1)
+    c = ojMid(s, i, 1)
     if c = "+" then
       out = out + " "
       i = i + 1
     else if c = "%" and i + 2 < n
-      hi = ojHexNibble(Mid(s, i + 1, 1))
-      lo = ojHexNibble(Mid(s, i + 2, 1))
+      hi = ojHexNibble(ojMid(s, i + 1, 1))
+      lo = ojHexNibble(ojMid(s, i + 2, 1))
       if hi >= 0 and lo >= 0 then
         out = out + Chr(hi * 16 + lo)
         i = i + 3
@@ -334,7 +354,7 @@ function ojNormalizeServer(url)
   while Len(u) > 1 and ojEndsWith(u, "/")
     low2 = LCase(u)
     if low2 = "http://" or low2 = "https://" then exit while
-    u = Mid(u, 0, Len(u) - 1)
+    u = ojMid(u, 0, Len(u) - 1)
   end while
   return u
 end function
@@ -346,7 +366,7 @@ function ojUrlOrigin(url)
   hostStart = p + 3
   slash = ojIndexOfFrom(u, "/", hostStart)
   if slash < 0 then return u
-  return Mid(u, 0, slash)
+  return ojMid(u, 0, slash)
 end function
 
 function ojParseQuery(url)
@@ -354,9 +374,9 @@ function ojParseQuery(url)
   u = ojStr(url)
   qpos = ojIndexOf(u, "?")
   if qpos < 0 then return out
-  q = Mid(u, qpos + 1, Len(u) - qpos - 1)
+  q = ojMid(u, qpos + 1, Len(u) - qpos - 1)
   hash = ojIndexOf(q, "#")
-  if hash >= 0 then q = Mid(q, 0, hash)
+  if hash >= 0 then q = ojMid(q, 0, hash)
   parts = ojSplit(q, "&")
   for each part in parts
     if part <> "" then
@@ -365,8 +385,8 @@ function ojParseQuery(url)
         k = ojUrlDecode(part)
         v = ""
       else
-        k = ojUrlDecode(Mid(part, 0, eq))
-        v = ojUrlDecode(Mid(part, eq + 1, Len(part) - eq - 1))
+        k = ojUrlDecode(ojMid(part, 0, eq))
+        v = ojUrlDecode(ojMid(part, eq + 1, Len(part) - eq - 1))
       end if
       if k <> "" then out.AddReplace(k, v)
     end if
@@ -439,7 +459,7 @@ function ojCompressSpace(s)
   out = ""
   prevSpace = false
   for i = 0 to Len(t) - 1
-    c = Mid(t, i, 1)
+    c = ojMid(t, i, 1)
     if c = " " or c = Chr(9) or c = Chr(10) or c = Chr(13) then
       if not prevSpace then out = out + " "
       prevSpace = true
@@ -473,4 +493,95 @@ function ojItemSubtitle(item)
   year = ojField(item, "ProductionYear", invalid)
   if year <> invalid then return ojStr(year)
   return t
+end function
+
+
+' Type name that is the same for plain and boxed values (String / roString, etc.)
+function ojType(v)
+  pairs = [["ifString","String"],["ifBoolean","Boolean"],["ifInt","Integer"],["ifLongInt","LongInteger"],["ifFloat","Float"],["ifDouble","Double"],["ifArray","roArray"]]
+  for each pair in pairs
+    if GetInterface(v, pair[0]) <> invalid then return pair[1]
+  end for
+  return type(v)
+end function
+
+' the main app's four looks: background, accent, text, muted
+function ojThemesUi()
+  return [
+    { "n": "System (dark)", "c": [&h111014FF, &hB9A7FFFF, &hF2EFF8FF, &hB3ACC4FF, &h1C1A24FF, &hE9D5FFFF] },
+    { "n": "UwU Japanese", "c": [&hFFF2F7FF, &hD6427AFF, &h3A2230FF, &h866273FF, &hFFFFFEFF, &hA82A5CFF] },
+    { "n": "Mockflix", "c": [&h050505FF, &hE50914FF, &hF5F5F5FF, &hA9A9A9FF, &h141414FF, &hFFFFFDFF] },
+    { "n": "OrphanStyle", "c": [&h0B0B10FF, &h673AB7FF, &hF3EFFFFF, &hB0A8C8FF, &h1B1430FF, &hE9D5FFFF] }
+  ]
+end function
+
+function ojThemeIndex() as integer
+  reg = CreateObject("roRegistrySection", "ojLook")
+  i = 0
+  if reg.Exists("theme") then i = Val(reg.Read("theme"), 10)
+  if i < 0 or i > 3 then i = 0
+  return i
+end function
+
+sub ojNextTheme()
+  reg = CreateObject("roRegistrySection", "ojLook")
+  reg.Write("theme", ((ojThemeIndex() + 1) mod 4).ToStr())
+  reg.Flush()
+end sub
+
+' swaps any theme's colors in a view for the chosen theme's
+sub ojApplyTheme(node)
+  themes = ojThemesUi()
+  cur = themes[ojThemeIndex()].c
+  map = {}
+  for each t in themes
+    for i = 0 to 5
+      map[t.c[i].ToStr()] = cur[i]
+    end for
+  end for
+  white = &hFFFFFFFF
+  grey = &hB5B0C4FF
+  hint = &h918CA3FF
+  map[white.ToStr()] = cur[2]
+  map[grey.ToStr()] = cur[3]
+  map[hint.ToStr()] = cur[3]
+  posterBack = &h16213EFF
+  map[posterBack.ToStr()] = cur[4]
+  ojPaint(node, map)
+  art = node.findNode("themeBg")
+  if art <> invalid then art.uri = "pkg:/images/bg" + ojThemeIndex().ToStr() + ".jpg"
+  brand = node.findNode("brand")
+  if brand <> invalid then
+    brand.text = ["OrphanJelly", "UwUFlix", "MOCKFLIX", "ORPHANFLIX"][ojThemeIndex()]
+    brand.color = cur[1]
+  end if
+end sub
+
+sub ojPaint(node, map)
+  for each f in ["color", "focusedColor"]
+    if node.hasField(f) then
+      c = node.getField(f)
+      if c <> invalid then
+        if map.DoesExist(c.ToStr()) then node.setField(f, map[c.ToStr()])
+      end if
+    end if
+  end for
+  for i = 0 to node.getChildCount() - 1
+    ojPaint(node.getChild(i), map)
+  end for
+end sub
+
+' Time of day, some seconds from now, in the viewer's own clock format.
+function ojClock(offsetSec)
+  dt = CreateObject("roDateTime")
+  dt.FromSeconds(dt.AsSeconds() + Int(offsetSec))
+  dt.ToLocalTime()
+  h = dt.GetHours()
+  mins = ojPad2(dt.GetMinutes())
+  if CreateObject("roDeviceInfo").GetClockFormat() = "24h" then return ojStr(h) + ":" + mins
+  suffix = " AM"
+  if h >= 12 then suffix = " PM"
+  h = h mod 12
+  if h = 0 then h = 12
+  return ojStr(h) + ":" + mins + suffix
 end function

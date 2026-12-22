@@ -44,6 +44,7 @@ void main() {
       expect(s.autoplayNext, isTrue);
       expect(s.resumePlayback, isTrue);
       expect(s.startFullscreen, isFalse);
+      expect(s.autoPip, isTrue);
       expect(s.subtitleSize, 1);
       expect(s.audioLanguage, '');
       expect(s.useServerTheme, isTrue);
@@ -139,6 +140,7 @@ void main() {
         autoplayNext: false,
         resumePlayback: false,
         startFullscreen: true,
+        autoPip: false,
         subtitleSize: 3,
         audioLanguage: 'jpn',
         useServerTheme: false,

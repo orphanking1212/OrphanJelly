@@ -8,7 +8,7 @@
     <field id="inputArgs" type="assocarray" alwaysNotify="true" />
   </interface>
   <children>
-    <Rectangle id="bg" width="1280" height="720" color="0x0B1020FF" />
+    <Rectangle id="bg" width="1280" height="720" color="0x111014FF" />
     <LoginView id="loginView" visible="false" width="1280" height="720" />
     <HomeView id="homeView" visible="false" width="1280" height="720" />
     <SearchView id="searchView" visible="false" width="1280" height="720" />

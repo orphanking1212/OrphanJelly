@@ -14,7 +14,14 @@ import 'ssdp.dart';
 class RemoteStatus {
   final bool paused;
   final int positionTicks;
-  const RemoteStatus(this.paused, this.positionTicks);
+
+  /// The device says nothing is playing any more.
+  final bool ended;
+
+  /// A problem reported by the device itself.
+  final String? error;
+  const RemoteStatus(this.paused, this.positionTicks,
+      {this.ended = false, this.error});
 }
 
 /// A TV or speaker on the local network that can be sent a video directly.
@@ -22,6 +29,9 @@ abstract class CastReceiver {
   String get name;
   String get kind;
   String get address;
+
+  /// Audio and subtitle choices use the server's stream numbers.
+  int? audioIndex, subtitleIndex;
 
   Future<void> start(Session s, String itemId, String title, int startTicks);
   Future<void> togglePause(bool currentlyPaused);
@@ -56,6 +66,32 @@ String? _ecpState(String xml) {
   if (attr != null) return attr.group(1);
   return _tag(xml, 'state');
 }
+
+/// Why a Roku cannot take a cast, judged by its installed app list, or null.
+String? rokuChannelProblem(String appsXml) {
+  final dev = RegExp(r'<app id="dev"[^>]*>([^<]*)</app>').firstMatch(appsXml);
+  if (dev == null) {
+    return 'the OrphanJelly channel is not installed on this Roku. '
+        'Sideload the Roku zip from the OrphanJelly releases page first';
+  }
+  final name = dev.group(1)!.trim();
+  return name.contains('OrphanJelly')
+      ? null
+      : 'its developer channel is "$name", not OrphanJelly';
+}
+
+/// The address a TV must use for [baseUrl]: "localhost" means the TV itself.
+String lanBaseUrl(String baseUrl, String? lanIp) {
+  final uri = Uri.tryParse(baseUrl);
+  if (uri == null || lanIp == null) return baseUrl;
+  final local = uri.host == 'localhost' ||
+      uri.host == '::1' ||
+      uri.host.startsWith('127.');
+  return local ? uri.replace(host: lanIp).toString() : baseUrl;
+}
+
+const _rokuBlocked = 'the Roku blocked the request: enable Settings > System > '
+    'Advanced system settings > Control by mobile apps';
 
 /// The playback position in milliseconds from /query/media-player XML.
 /// Roku has returned `<position>1234 ms</position>` and `<position ms="...">`.
@@ -115,7 +151,6 @@ class RokuReceiver extends CastReceiver {
       _server = s;
       _port = s.port;
       s.listen(_handleRequest, onError: (_) {});
-      _lanIp = await _pickLanIp();
     } catch (_) {
       _server = null;
       _port = 0;
@@ -226,14 +261,26 @@ class RokuReceiver extends CastReceiver {
   @override
   Future<void> start(
       Session s, String itemId, String title, int startTicks) async {
+    await _wake();
+    await _checkChannel();
+    _lanIp = await _pickLanIp();
     await _ensureServer();
     _commands.clear();
     _seq = 0;
     _lastStatus = null;
     _lastStatusAt = null;
     final params = <String, String>{
-      'url': castHlsUrl(s, itemId),
+      'url': castHlsUrl(
+          Session(
+              baseUrl: lanBaseUrl(s.baseUrl, _lanIp),
+              token: s.token,
+              userId: s.userId,
+              userName: s.userName),
+          itemId,
+          audioIndex: audioIndex,
+          subtitleIndex: subtitleIndex),
       'title': title,
+      'ojUser': s.userId,
       'start': '${startTicks ~/ 10000000}',
     };
     final ip = _lanIp;
@@ -241,20 +288,35 @@ class RokuReceiver extends CastReceiver {
       params['ojControl'] = 'http://$ip:$_port';
     }
     try {
-      await _dio.post('$host/launch/dev', queryParameters: params);
+      await _launch(params);
     } catch (e) {
       await close();
-      if ('$e'.contains('403')) {
-        throw 'the Roku blocked the request: enable Settings > System > '
-            'Advanced system settings > Control by mobile apps';
-      }
       rethrow;
     }
-    // a server transcode can take well over 20 seconds to start
-    for (var i = 0; i < 60; i++) {
+    // A server transcode can take well over 20 seconds to start, and the
+    // channel lowers the quality by itself when a stream fails, so keep
+    // waiting for as long as it reports that it is still trying.
+    var relaunched = false;
+    for (var i = 0; i < 180; i++) {
       await Future.delayed(const Duration(seconds: 1));
       final st = _lastStatus;
       if (st != null && st['state'] == 'play') return;
+      if (st != null && st['state'] == 'error') {
+        await close();
+        throw '${st['error'] ?? 'the Roku could not play this video'}';
+      }
+      // Early on this can still be the previous video being cleared away.
+      if (st != null && st['state'] == 'stopped' && i >= 5) {
+        await close();
+        throw 'playback was stopped on the Roku';
+      }
+      if (!_bridgeRecent && i >= 60) break;
+      if (st == null && i == 12 && !relaunched && !await _channelOpen()) {
+        relaunched = true;
+        try {
+          await _launch(params);
+        } catch (_) {}
+      }
       try {
         final x = (await _dio.get('$host/query/media-player')).data as String;
         if (_ecpState(x) == 'play') return;
@@ -262,6 +324,55 @@ class RokuReceiver extends CastReceiver {
     }
     await close();
     throw 'the Roku opened the receiver but playback never started';
+  }
+
+  /// Turns the TV on when it is in standby.
+  Future<void> _wake() async {
+    try {
+      final x = (await _dio.get('$host/query/device-info')).data as String;
+      final mode = _tag(x, 'power-mode');
+      if (mode == null || mode == 'PowerOn') return;
+      await _key('PowerOn');
+      await Future.delayed(const Duration(seconds: 3));
+    } catch (_) {}
+  }
+
+  Future<void> _checkChannel() async {
+    String apps;
+    try {
+      apps = (await _dio.get('$host/query/apps')).data as String;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 403) throw _rokuBlocked;
+      if (e.response == null) {
+        throw 'the Roku is not answering. Check that it is on the same network';
+      }
+      return; // an odd reply: let the launch itself decide
+    }
+    final problem = rokuChannelProblem(apps);
+    if (problem != null) throw problem;
+  }
+
+  Future<bool> _channelOpen() async {
+    try {
+      final x = (await _dio.get('$host/query/active-app')).data as String;
+      return x.contains('id="dev"');
+    } catch (_) {
+      return true; // unknown: do not disturb it
+    }
+  }
+
+  Future<void> _launch(Map<String, String> params) async {
+    for (var attempt = 1;; attempt++) {
+      try {
+        await _dio.post('$host/launch/dev', queryParameters: params);
+        return;
+      } on DioException catch (e) {
+        if (e.response?.statusCode == 403) throw _rokuBlocked;
+        if (e.response?.statusCode == 404) throw rokuChannelProblem('')!;
+        if (attempt == 2) rethrow;
+        await Future.delayed(const Duration(seconds: 2));
+      }
+    }
   }
 
   @override
@@ -294,10 +405,16 @@ class RokuReceiver extends CastReceiver {
         DateTime.now().difference(at) < const Duration(seconds: 15)) {
       final pos = (st['position'] as num?) ?? 0;
       final paused = st['paused'] == true || st['state'] == 'pause';
-      return RemoteStatus(paused, (pos * 10000000).round());
+      final state = st['state'];
+      return RemoteStatus(paused, (pos * 10000000).round(),
+          ended: state == 'finished' || state == 'stopped' || state == 'error',
+          error: state == 'error' ? '${st['error'] ?? 'Playback failed'}' : null);
     }
     try {
       final x = (await _dio.get('$host/query/media-player')).data as String;
+      if (_ecpState(x) == 'close') {
+        return const RemoteStatus(false, 0, ended: true);
+      }
       final ms = _ecpPositionMs(x);
       if (ms == null) return null;
       return RemoteStatus(_ecpState(x) == 'pause', ms * 10000);
@@ -354,7 +471,10 @@ class DlnaReceiver extends CastReceiver {
   Future<void> start(
       Session s, String itemId, String title, int startTicks) async {
     _offset = startTicks;
-    final url = castMp4Url(s, itemId, startTicks: startTicks);
+    final url = castMp4Url(s, itemId,
+        startTicks: startTicks,
+        audioIndex: audioIndex,
+        subtitleIndex: subtitleIndex);
     final didl = '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
         'xmlns:dc="http://purl.org/dc/elements/1.1/" '
         'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
@@ -397,7 +517,8 @@ class DlnaReceiver extends CastReceiver {
       secs = secs * 60 + v;
     }
     final st = _tag(state, 'CurrentTransportState') ?? '';
-    return RemoteStatus(st.startsWith('PAUSED'), _offset + secs * 10000000);
+    return RemoteStatus(st.startsWith('PAUSED'), _offset + secs * 10000000,
+        ended: st == 'STOPPED' || st == 'NO_MEDIA_PRESENT');
   }
 }
 
@@ -419,7 +540,8 @@ class ChromecastReceiver extends CastReceiver {
   int? _mediaId;
   bool _paused = false;
   int _posTicks = 0;
-  final _first = Completer<void>();
+  var _first = Completer<void>();
+  bool _idle = false;
 
   void _onMessage(Map<String, dynamic> m) {
     final type = m['type'];
@@ -429,6 +551,7 @@ class ChromecastReceiver extends CastReceiver {
         final st = list.first as Map;
         _mediaId = (st['mediaSessionId'] as num?)?.toInt();
         _paused = st['playerState'] == 'PAUSED';
+        _idle = st['playerState'] == 'IDLE';
         _posTicks = (((st['currentTime'] as num?) ?? 0) * 10000000).round();
         if (st['playerState'] == 'IDLE' && st['idleReason'] == 'ERROR') {
           if (!_first.isCompleted) _first.completeError('error');
@@ -444,6 +567,8 @@ class ChromecastReceiver extends CastReceiver {
   @override
   Future<void> start(
       Session s, String itemId, String title, int startTicks) async {
+    _first = Completer<void>();
+    _idle = false;
     final session = await gc.CastSessionManager()
         .startSession(device, const Duration(seconds: 8));
     _session = session;
@@ -469,7 +594,8 @@ class ChromecastReceiver extends CastReceiver {
         'autoplay': true,
         'currentTime': startTicks / 10000000,
         'media': {
-          'contentId': castHlsUrl(s, itemId),
+          'contentId': castHlsUrl(s, itemId,
+              audioIndex: audioIndex, subtitleIndex: subtitleIndex),
           'contentType': 'application/x-mpegURL',
           'streamType': 'BUFFERED',
           'metadata': {'metadataType': 0, 'title': title},
@@ -509,7 +635,7 @@ class ChromecastReceiver extends CastReceiver {
       'requestId': _req++,
       if (_mediaId != null) 'mediaSessionId': _mediaId,
     });
-    return RemoteStatus(_paused, _posTicks);
+    return RemoteStatus(_paused, _posTicks, ended: _idle);
   }
 
   @override

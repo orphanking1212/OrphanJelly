@@ -10,6 +10,9 @@ class DeviceIdentity {
   static String id = 'orphanjelly-unknown';
   static String name = 'OrphanJelly';
 
+  /// Android TV and Fire TV, which are driven by a remote.
+  static bool isTv = false;
+
   static String get authHeader =>
       'MediaBrowser Client="OrphanJelly", Device="$name", DeviceId="$id", Version="$kAppVersion"';
 
@@ -32,7 +35,10 @@ class DeviceIdentity {
       final info = DeviceInfoPlugin();
       String n = '';
       if (Platform.isAndroid) {
-        n = (await info.androidInfo).model;
+        final android = await info.androidInfo;
+        n = android.model;
+        isTv = android.systemFeatures.any((f) =>
+            f == 'android.software.leanback' || f == 'amazon.hardware.fire_tv');
       } else if (Platform.isIOS) {
         n = (await info.iosInfo).name;
       } else if (Platform.isWindows) {

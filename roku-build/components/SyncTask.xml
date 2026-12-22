@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="SyncTask" extends="Task">
+  <script type="text/brightscript" uri="SyncTask.brs" />
+  <interface>
+    <field id="host" type="string" />
+    <field id="port" type="integer" />
+    <field id="path" type="string" />
+    <field id="message" type="string" alwaysNotify="true" />
+    <field id="quit" type="boolean" />
+  </interface>
+</component>

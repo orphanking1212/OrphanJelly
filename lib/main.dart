@@ -22,6 +22,9 @@ import 'ui/login_page.dart';
 import 'ui/mobile_shell.dart';
 import 'ui/onboarding_page.dart';
 import 'ui/play_page.dart';
+import 'ui/player_host.dart';
+import 'ui/cast_sheet.dart';
+import 'core/api/active_cast.dart';
 import 'ui/profiles_page.dart';
 import 'ui/seerr_page.dart';
 import 'ui/settings_page.dart';
@@ -38,9 +41,10 @@ Future<void> main() async {
       _router.push('/play', extra: args);
     } else {
       await playing('Replace', 0);
-      _router.pushReplacement('/play', extra: args);
+      PlayerHost.replace(args);
     }
   };
+  PlayerHost.router = _router;
   runApp(const ProviderScope(child: OrphanJellyApp()));
   UpdateChecker.start(_router);
 }
@@ -80,10 +84,12 @@ final _router = GoRouter(
     ),
     GoRoute(
       path: '/play',
-      builder: (context, state) {
+      pageBuilder: (context, state) {
         final args = state.extra;
-        if (args is PlayArgs) return PlayPage(args: args);
-        return const HomePage();
+        return NoTransitionPage(
+          key: state.pageKey,
+          child: PlayerRoute(args: args is PlayArgs ? args : null),
+        );
       },
     ),
   ],
@@ -103,7 +109,13 @@ class OrphanJellyApp extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider).value ?? const AppSettings();
-    ref.listen(sessionProvider, (_, s) => RemoteControl.attach(s));
+    ref.listen(sessionProvider, (_, s) {
+      RemoteControl.attach(s);
+      if (s == null) {
+        PlayerHost.close();
+        ActiveCast.current.value?.release();
+      }
+    });
     final followsServer = AppThemeData.followsServerBranding(settings);
     final serverUrl = ref.watch(activeServerThemeUrlProvider);
     final serverTheme = followsServer
@@ -151,7 +163,17 @@ class OrphanJellyApp extends ConsumerWidget {
                 onBack: () {
                   if (_router.canPop()) _router.pop();
                 },
-                child: MobileShell(router: _router, child: child),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    MobileShell(router: _router, child: child),
+                    CastBar(router: _router),
+                    PlayerHostView(
+                      builder: (now) =>
+                          PlayPage(args: now.args, mini: now.mini),
+                    ),
+                  ],
+                ),
               ),
           ],
         );

@@ -278,6 +278,7 @@ class AppSettings {
   final bool autoplayNext;
   final bool resumePlayback;
   final bool startFullscreen;
+  final bool autoPip;
   final int subtitleSize;
   final String audioLanguage;
   final bool useServerTheme;
@@ -298,6 +299,7 @@ class AppSettings {
     this.autoplayNext = true,
     this.resumePlayback = true,
     this.startFullscreen = false,
+    this.autoPip = true,
     this.subtitleSize = 1,
     this.audioLanguage = '',
     this.useServerTheme = true,
@@ -328,6 +330,7 @@ class AppSettings {
     bool? autoplayNext,
     bool? resumePlayback,
     bool? startFullscreen,
+    bool? autoPip,
     int? subtitleSize,
     String? audioLanguage,
     bool? useServerTheme,
@@ -348,6 +351,7 @@ class AppSettings {
         autoplayNext: autoplayNext ?? this.autoplayNext,
         resumePlayback: resumePlayback ?? this.resumePlayback,
         startFullscreen: startFullscreen ?? this.startFullscreen,
+        autoPip: autoPip ?? this.autoPip,
         subtitleSize: subtitleSize ?? this.subtitleSize,
         audioLanguage: audioLanguage ?? this.audioLanguage,
         useServerTheme: useServerTheme ?? this.useServerTheme,
@@ -373,6 +377,7 @@ class AppSettings {
           autoplayNext == other.autoplayNext &&
           resumePlayback == other.resumePlayback &&
           startFullscreen == other.startFullscreen &&
+          autoPip == other.autoPip &&
           subtitleSize == other.subtitleSize &&
           audioLanguage == other.audioLanguage &&
           useServerTheme == other.useServerTheme &&
@@ -394,6 +399,7 @@ class AppSettings {
         autoplayNext,
         resumePlayback,
         startFullscreen,
+        autoPip,
         subtitleSize,
         audioLanguage,
         useServerTheme,

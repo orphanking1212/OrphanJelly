@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/models/server_profile.dart';
 import '../core/providers/app_providers.dart';
+import 'downloads_page.dart';
 
 class ProfilesPage extends ConsumerWidget {
   const ProfilesPage({super.key});
@@ -62,7 +63,19 @@ class ProfilesPage extends ConsumerWidget {
     final profiles = ref.watch(profilesProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('OrphanJelly - Servers')),
+      appBar: AppBar(
+        title: const Text('OrphanJelly - Servers'),
+        actions: [
+          // Downloads play without a server, so they open from here too.
+          TextButton.icon(
+            key: const Key('servers-downloads'),
+            icon: const Icon(Icons.download),
+            label: const Text('Downloads'),
+            onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const DownloadsPage())),
+          ),
+        ],
+      ),
       body: profiles.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('Error: $e')),

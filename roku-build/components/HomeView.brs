@@ -15,20 +15,24 @@ sub init()
   m.homePending = 0
   m.currentSection = 0
   m.inContent = false
+  m.allOpen = false
   m.reqSeq = 0
   m.sectionSeq = 0
   m.tasks = []
   m.sessionKey = ""
 
-  m.rows.itemSize = [920, 420]
-  m.rows.rowItemSize = [[220, 370], [220, 370], [220, 370]]
-  m.rows.rowItemSpacing = [[14, 0], [14, 0], [14, 0]]
-  m.rows.itemSpacing = [0, 18]
+  m.rows.itemSize = [1200, 304]
+  m.rows.rowItemSize = [[148, 268], [148, 268], [148, 268]]
+  m.rows.rowItemSpacing = [[6, 0], [6, 0], [6, 0]]
+  m.rows.rowLabelOffset = [[4, 10], [4, 10], [4, 10]]
+  m.rows.itemSpacing = [0, 0]
+  m.rows.drawFocusFeedback = false
   m.rows.showRowLabel = [true, true, true]
   m.rows.rowLabelFont = "font:SmallBoldSystemFont"
   m.rows.rowLabelColor = "0xFFFFFFFF"
-  m.rows.numRows = 1
-  m.rows.vertFocusAnimationStyle = "floatingFocus"
+  m.rows.numRows = 3
+  m.rows.variableWidthItems = [true, true, true]
+  m.rows.vertFocusAnimationStyle = "fixedFocus"
   m.rows.rowFocusAnimationStyle = "floatingFocus"
 
   m.nav.observeField("itemSelected", "onNavSelected")
@@ -88,7 +92,7 @@ sub buildDefaultEntries()
   m.entries = []
   e0 = {}
   e0.kind = "home"
-  e0.title = "Home"
+  e0.title = "Stream"
   m.entries.Push(e0)
   e1 = {}
   e1.kind = "favorites"
@@ -98,6 +102,9 @@ sub buildDefaultEntries()
   e2.kind = "search"
   e2.title = "Search"
   m.entries.Push(e2)
+  m.entries.Push({ "kind": "seerr", "title": "Movie Orphanage" })
+  m.entries.Push({ "kind": "sync", "title": "SyncPlay" })
+  m.entries.Push({ "kind": "universe", "title": "Multiverse" })
   e3 = {}
   e3.kind = "settings"
   e3.title = "Settings"
@@ -156,7 +163,7 @@ sub onViewsLoaded(task)
   end for
   for each e in oldEntries
     k = ojStr(ojField(e, "kind", ""))
-    if k = "search" or k = "settings" then newEntries.Push(e)
+    if k = "search" or k = "seerr" or k = "sync" or k = "universe" or k = "settings" then newEntries.Push(e)
   end for
   m.entries = newEntries
   newIndex = 0
@@ -175,6 +182,8 @@ sub refreshNav()
     child = root.createChild("ContentNode")
     child.title = ojStr(ojField(e, "title", ""))
   end for
+  m.nav.numColumns = m.entries.Count()
+  m.nav.itemSize = [Int(1200 / m.entries.Count()), 48]
   m.nav.content = root
   idx = ojClampInt(m.currentSection, 0, m.entries.Count() - 1)
   m.nav.jumpToItem = idx
@@ -191,6 +200,18 @@ sub onNavSelected()
     m.top.viewEvent = ev
     return
   end if
+  if kind = "universe" then
+    m.top.viewEvent = { "action": "universe" }
+    return
+  end if
+  if kind = "sync" then
+    m.top.viewEvent = { "action": "sync" }
+    return
+  end if
+  if kind = "seerr" then
+    m.top.viewEvent = { "action": "seerr" }
+    return
+  end if
   if kind = "settings" then
     ev = {}
     ev.action = "settings"
@@ -203,6 +224,7 @@ end sub
 
 sub loadSection(e)
   if m.sess = invalid then return
+  m.allOpen = false
   m.sectionSeq = m.sectionSeq + 1
   seq = m.sectionSeq
   kind = ojStr(ojField(e, "kind", ""))
@@ -210,7 +232,7 @@ sub loadSection(e)
   m.grid.visible = false
   m.status.text = "Loading..."
   if kind = "home" then
-    m.header.text = "Home"
+    m.header.text = "Stream"
     loadHome(seq)
   else if kind = "favorites" then
     m.header.text = "Favorites"
@@ -266,8 +288,8 @@ sub loadLibrary(libId, collectionType, seq)
   params.AddReplace("parentId", libId)
   params.AddReplace("sortBy", "SortName")
   params.AddReplace("sortOrder", "Ascending")
-  params.AddReplace("limit", 150)
-  params.AddReplace("fields", "PrimaryImageAspectRatio,Overview")
+  params.AddReplace("limit", 3000)
+  params.AddReplace("fields", "Genres")
   if collectionType = "movies" then
     params.AddReplace("recursive", "true")
     params.AddReplace("includeItemTypes", "Movie")
@@ -282,7 +304,9 @@ sub loadLibrary(libId, collectionType, seq)
     params.AddReplace("includeItemTypes", "Movie,Series,BoxSet")
   end if
   req = ojApiRequest(m.sess, "GET", "/Items", params, invalid)
-  startTask(req, "grid", seq)
+  req.timeout = 60000
+  m.libKind = collectionType
+  startTask(req, "lib", seq)
 end sub
 
 sub startTask(req, tag, seq)
@@ -321,6 +345,10 @@ sub onTaskDone(ev)
     onViewsLoaded(task)
   else if tag = "home_resume" or tag = "home_nextup" or tag = "home_latest" then
     onHomeRow(task, tag)
+  else if tag = "lib" then
+    onLibrary(task, seq)
+  else if tag = "boxgenre" then
+    onBoxGenre(task, rid, seq)
   else if tag = "grid" then
     onGridLoaded(task)
   end if
@@ -343,6 +371,8 @@ end sub
 
 sub buildHomeRows()
   root = CreateObject("roSGNode", "ContentNode")
+  sizes = []
+  heights = []
   rowDefs = []
   r = {}
   r.tag = "home_resume"
@@ -362,13 +392,36 @@ sub buildHomeRows()
     if items.Count() > 0 then
       row = root.createChild("ContentNode")
       row.title = ojStr(rd.title)
+      tall = 135
+      narrow = 240
       for each item in items
         c = row.createChild("ContentNode")
         fillItemNode(c, item)
+        shape = { "HDItemWidth": 148.0, "cardW": 140, "cardH": 210, "progress": 0.0 }
+        if item.Type = "Episode" then
+          shape.HDItemWidth = 248.0
+          shape.cardW = 240
+          shape.cardH = 135
+          c.posterUrl = ojImageUrl(m.sess, item.Id, 500)
+          c.title = ojStr(item.SeriesName)
+          c.description = ojItemSubtitle(item) + "  ·  " + ojStr(item.Name)
+        end if
+        if item.UserData <> invalid then
+          if item.UserData.PlayedPercentage <> invalid then shape.progress = item.UserData.PlayedPercentage
+        end if
+        c.addFields(shape)
+        if shape.cardH > tall then tall = shape.cardH
+        if shape.cardW < narrow then narrow = shape.cardW
       end for
+      sizes.Push([narrow + 8, tall + 58])
+      heights.Push(tall + 112)
       added = added + 1
     end if
   end for
+  if added > 0 then
+    m.rows.rowItemSize = sizes
+    m.rows.rowHeights = heights
+  end if
   if added = 0 then
     m.status.text = "Nothing here yet. Open a library from the menu or try Search."
     m.rows.visible = false
@@ -411,6 +464,10 @@ sub onGridLoaded(task)
     c = root.createChild("ContentNode")
     fillItemNode(c, item)
   end for
+  m.grid.translation = [190, 170]
+  m.grid.numColumns = 4
+  m.grid.itemSize = [220, 370]
+  m.grid.itemSpacing = [12, 12]
   m.grid.content = root
   if items.Count() = 0 then
     m.status.text = "No titles found here yet."
@@ -464,6 +521,10 @@ sub onRowSelected()
   if row = invalid then return
   item = row.getChild(ojInt(sel[1], 0))
   if item = invalid then return
+  if item.ojType = "All" then
+    showAll()
+    return
+  end if
   openDetails(item)
 end sub
 
@@ -496,6 +557,23 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
   k = LCase(ojStr(key))
+  if press and k = "down" and m.nav.hasFocus() then
+    focusContent()
+    return true
+  end if
+  if press and k = "up" and m.inContent = true then
+    m.inContent = false
+    m.nav.setFocus(true)
+    return true
+  end if
+  if press and k = "back" and m.allOpen = true then
+    m.allOpen = false
+    m.grid.visible = false
+    m.rows.visible = true
+    m.rows.setFocus(true)
+    m.inContent = true
+    return true
+  end if
   if press and k = "back" and m.inContent = true then
     m.inContent = false
     m.nav.setFocus(true)
@@ -503,3 +581,150 @@ function onKeyEvent(key as string, press as boolean) as boolean
   end if
   return false
 end function
+
+sub onLibrary(task, seq)
+  if task.ok <> true then
+    m.status.text = ojTaskError(task)
+    return
+  end if
+  m.libItems = ojParseItems(ojParseJson(task.response))
+  m.boxQueue = []
+  m.boxWait = {}
+  ' collections often carry no genre, so borrow the commonest one inside
+  if m.libKind = "boxsets" then
+    for each it in m.libItems
+      if it.Genres = invalid then
+        m.boxQueue.Push(it)
+      else if it.Genres.Count() = 0 then
+        m.boxQueue.Push(it)
+      end if
+    end for
+  end if
+  pumpBoxes(seq)
+end sub
+
+sub pumpBoxes(seq)
+  while m.boxQueue.Count() > 0 and m.boxWait.Count() < 4
+    box_ = m.boxQueue.Shift()
+    params = { "userId": ojStr(m.sess.userId), "parentId": box_.Id, "fields": "Genres" }
+    startTask(ojApiRequest(m.sess, "GET", "/Items", params, invalid), "boxgenre", seq)
+    m.boxWait["boxgenre|" + ojStr(seq) + "|" + ojStr(m.reqSeq)] = box_
+  end while
+  if m.boxWait.Count() = 0 then
+    buildGenreRows()
+  else
+    m.status.text = "Sorting collections by genre, " + ojStr(m.boxQueue.Count() + m.boxWait.Count()) + " left..."
+  end if
+end sub
+
+sub onBoxGenre(task, rid, seq)
+  target = m.boxWait[rid]
+  if target = invalid then return
+  m.boxWait.Delete(rid)
+  if task.ok = true then
+    counts = {}
+    best = ""
+    top = 0
+    for each child in ojParseItems(ojParseJson(task.response))
+      if child.Genres <> invalid then
+        for each g in child.Genres
+          n = 1
+          if counts[g] <> invalid then n = counts[g] + 1
+          counts[g] = n
+          if n > top then
+            top = n
+            best = g
+          end if
+        end for
+      end if
+    end for
+    if best <> "" then target.Genres = [best]
+  end if
+  pumpBoxes(seq)
+end sub
+
+function cardNode(row, item)
+  c = row.createChild("ContentNode")
+  fillItemNode(c, item)
+  c.addFields({ "HDItemWidth": 148.0, "cardW": 140, "cardH": 210 })
+  return c
+end function
+
+sub buildGenreRows()
+  m.status.text = ""
+  if m.libItems.Count() = 0 then
+    m.status.text = "No titles found here yet."
+    return
+  end if
+  groups = {}
+  groups.SetModeCaseSensitive()
+  for each it in m.libItems
+    g = "Other"
+    if it.Genres <> invalid then
+      if it.Genres.Count() > 0 then g = it.Genres[0]
+    end if
+    if not groups.DoesExist(g) then groups[g] = []
+    groups[g].Push(it)
+  end for
+  label = "All Collections"
+  if m.libKind = "movies" then label = "All Movies"
+  if m.libKind = "tvshows" then label = "All Shows"
+  root = CreateObject("roSGNode", "ContentNode")
+  row = root.createChild("ContentNode")
+  row.title = "Browse"
+  tile = row.createChild("ContentNode")
+  tile.title = label
+  tile.description = ojStr(m.libItems.Count()) + " titles"
+  tile.addFields({ "posterUrl": "", "ojType": "All", "HDItemWidth": 148.0, "cardW": 140, "cardH": 210 })
+  names = groups.Keys()
+  names.Sort()
+  for each g in names
+    row = root.createChild("ContentNode")
+    row.title = g
+    for each it in groups[g]
+      cardNode(row, it)
+    end for
+  end for
+  sizes = []
+  heights = []
+  gaps = []
+  offsets = []
+  labels = []
+  for i = 0 to root.getChildCount() - 1
+    sizes.Push([148, 268])
+    heights.Push(322)
+    gaps.Push([6, 0])
+    offsets.Push([4, 10])
+    labels.Push(true)
+  end for
+  m.rows.rowItemSize = sizes
+  m.rows.rowHeights = heights
+  m.rows.rowItemSpacing = gaps
+  m.rows.rowLabelOffset = offsets
+  m.rows.showRowLabel = labels
+  m.rows.content = root
+  m.grid.visible = false
+  m.rows.visible = true
+  focusContent()
+end sub
+
+' every title at once: two rows of seven
+sub showAll()
+  root = CreateObject("roSGNode", "ContentNode")
+  for each it in m.libItems
+    c = root.createChild("ContentNode")
+    fillItemNode(c, it)
+    c.addFields({ "cardW": 136, "cardH": 204 })
+  end for
+  m.grid.translation = [56, 164]
+  m.grid.numColumns = 7
+  m.grid.numRows = 2
+  m.grid.itemSize = [144, 260]
+  m.grid.itemSpacing = [26, 4]
+  m.grid.content = root
+  m.rows.visible = false
+  m.grid.visible = true
+  m.allOpen = true
+  m.grid.setFocus(true)
+  m.inContent = true
+end sub

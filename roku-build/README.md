@@ -20,9 +20,15 @@ Jellyfin cloud.
   children, play/resume, next-up for series, favorite toggle and
   watched/unwatched toggle.
 - HLS playback through Jellyfin's transcoder (H.264/AAC), resume from the saved
-  position, ±10 s / +30 s seeking, audio and subtitle track switching, progress
+  position, ±10 s / +30 s seeking, audio, subtitle, version and quality choice
+  before and during playback, an Info panel, progress
   reporting (`/Sessions/Playing`, `/Sessions/Playing/Progress`,
   `/Sessions/Playing/Stopped`) and automatic next episode for series.
+- Home tabs for Movie Orphanage (Seerr), SyncPlay and Multiverse, genre rows,
+  and four themes that match the main app.
+- Plays the original file when the Roku supports it, otherwise a converted stream.
+- Automatic recovery: a stream that fails or stalls for 45 seconds restarts
+  from the same place at the next lower quality, up to four times.
 - Receiver mode: playback started from the OrphanJelly app with on-screen
   controls and remote-control bridge support.
 
@@ -83,13 +89,15 @@ to remove the saved Seerr connection.
 | `*` | Show or hide controls |
 | Back | Close the track list or controls, then stop playback |
 
-The Video, Audio and Subtitles buttons appear only when there is more than one
-choice. Skip buttons fade after 8 seconds and return while the controls are open.
+The button row holds Restart, -10s, Play/Pause, +30s, Next (episodes), Audio,
+Subtitles, Video (version and quality) and Info. Skip buttons fade after 8
+seconds and return while the controls are open.
 
-Track switching and auto-next episode are available for playback started
-from the Roku channel itself (client mode). Playback started by the OrphanJelly
-app (receiver mode) uses the stream selected by the sender; the Roku remote
-still controls pause, seek, stop and the overlay.
+On a details page, Video, Audio and Subtitles can be chosen before pressing
+Play. For an episode in a series list, press `*` to open its own page first.
+
+Track switching and Info also work for playback started by the OrphanJelly app
+(receiver mode). Next episode is only available for playback started on the TV.
 
 ## Direct connection from OrphanJelly (no casting)
 
@@ -103,6 +111,7 @@ The Flutter app's Cast button lists Rokus discovered with SSDP
      ?url=<encoded Jellyfin HLS URL>
      &title=<encoded title>
      &start=<start seconds>
+     &ojUser=<Jellyfin user id>
      &ojControl=http://<controller-lan-ip>:<ephemeral-port>
    ```
 
@@ -110,6 +119,9 @@ The Flutter app's Cast button lists Rokus discovered with SSDP
    if the channel is already running) and starts playback in receiver mode. The
    server URL, API key, item/media-source/play-session ids are recovered from
    the stream URL so the Roku can report progress to Jellyfin.
+
+   Before launching, the app wakes a TV in standby and checks that the
+   OrphanJelly channel is installed. A failed launch is tried once more.
 
 2. **Starts a local HTTP bridge** in the Flutter app (`dart:io` `HttpServer`,
    bound to `0.0.0.0` on an ephemeral port). The channel polls it and posts its
@@ -119,7 +131,7 @@ The Flutter app's Cast button lists Rokus discovered with SSDP
      `{"commands":[{"seq":123,"cmd":"pause|resume|seek|stop","at":<seconds>}]}`.
      Commands are drained by sequence number; the queue is capped at 100 entries.
    - `POST /status` receives JSON such as
-     `{"position":123.4,"duration":3600,"paused":false,"state":"play|pause|buffer|finished|stopped","title":"..."}`
+     `{"position":123.4,"duration":3600,"paused":false,"state":"play|pause|buffer|finished|stopped|error","title":"...","error":"..."}`
      roughly every 0.7 s and on player state changes.
 
    The Flutter app passes its LAN IP (preferring an interface on the same /24 as
@@ -129,9 +141,9 @@ The Flutter app's Cast button lists Rokus discovered with SSDP
    `roInputEvent`) and reads position/paused from
    `GET /query/media-player`.
 
-   Closing the cast sheet closes the HTTP server but deliberately leaves the
-   video playing on the Roku. The Roku remote remains usable; picking a new
-   device or item launches fresh playback.
+   Closing the cast sheet keeps the connection. A bar in the app shows what is
+   playing and opens the controls again. If the Roku stops answering or gives
+   up on a video, the controls offer to resume from the last known position.
 
 ### Protocol notes
 
@@ -165,6 +177,7 @@ The Flutter app's Cast button lists Rokus discovered with SSDP
 - `source/oj_util.brs` – JSON/field/string/URL/time helpers.
 - `source/oj_api.brs` – Jellyfin and Seerr API helpers, session/Seerr storage,
   HTTP wrapper and stream URL/report payload builders.
+- `images/` – shading behind the player controls.
 - `components/Main.*` – scene/view router.
 - `components/LoginView.*`, `HomeView.*`, `SearchView.*`, `DetailsView.*`,
   `SettingsView.*` – UI views.

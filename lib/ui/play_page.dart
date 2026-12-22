@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'gamepad.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'fullscreen.dart';
@@ -16,13 +15,19 @@ import '../core/providers/settings_provider.dart';
 import 'cast_sheet.dart';
 import 'sync_sheet.dart';
 import 'pip.dart';
+import 'pip_controls.dart';
+import 'player_host.dart';
+import '../core/api/device_identity.dart';
 import '../core/downloads.dart';
 import '../core/api/remote_control.dart';
 import '../core/api/sync_play.dart';
 
 class PlayPage extends ConsumerStatefulWidget {
   final PlayArgs args;
-  const PlayPage({super.key, required this.args});
+
+  /// Shown as the small player while the rest of the app is used.
+  final bool mini;
+  const PlayPage({super.key, required this.args, this.mini = false});
 
   @override
   ConsumerState<PlayPage> createState() => _PlayPageState();
@@ -37,6 +42,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   AppSettings _settings = const AppSettings();
   bool _initialTrackApplied = false;
   bool _userPickedAudio = false;
+  final _focus = FocusNode();
+  late final MediaApi _api = ref.read(mediaApiProvider);
   Timer? _progressTimer;
   Timer? _hideTimer;
 
@@ -78,9 +85,14 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     SyncPlay.player = _onGroup;
     _player = Player();
     _video = VideoController(_player);
-    Pip.init(onClosed: _player.pause).then((_) {
+    PlayerHost.onBack = _back;
+    _fullscreen = PlayerHost.keepFullscreen;
+    PlayerHost.keepFullscreen = false;
+    _api; // needed by dispose, when ref is gone
+    Pip.init(onClosed: _player.pause, onAction: _onPipAction).then((_) {
       if (mounted) setState(() {});
     });
+    _subs.add(_player.stream.playing.listen((_) => _syncPip()));
     _subs.add(_player.stream.position.listen((p) {
       if (p > Duration.zero) _lastPos = p;
     }));
@@ -250,7 +262,10 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       }).catchError((Object e) {
         debugPrint('[JL] no skip segments: $e');
       });
-      if (isMobile || settings.startFullscreen) await _enterFullscreen();
+      _syncPip();
+      if ((isMobile || settings.startFullscreen) && !widget.mini) {
+        await _enterFullscreen();
+      }
       _progressTimer =
           Timer.periodic(const Duration(seconds: 10), (_) => _progress());
     } catch (e) {
@@ -286,8 +301,12 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   /// takes priority; otherwise, with autoplay enabled, episodes advance to the
   /// next episode in the series, or the player closes.
   Future<void> _onCompleted() async {
-    if (SyncPlay.active) return;
     if (_closing) return;
+    if (SyncPlay.active) {
+      // The server moves everyone on together, and ignores repeats.
+      if (SyncPlay.hasNext) await SyncPlay.next();
+      return;
+    }
     final duration = _player.state.duration;
     if (duration > Duration.zero) _lastPos = duration;
     final item = _item;
@@ -297,14 +316,9 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       _closing = true;
       _progressTimer?.cancel();
       _hideTimer?.cancel();
-      if (_fullscreen) {
-        try {
-          setFullscreen(false);
-        } catch (_) {}
-        _fullscreen = false;
-      }
       await _reportStopQuiet();
       if (!mounted) return false;
+      _handOver();
       ref.invalidate(resumeProvider);
       ref.invalidate(nextUpProvider);
       ref.invalidate(itemProvider);
@@ -322,7 +336,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
         return;
       }
       if (await leavePlayer()) {
-        context.pushReplacement('/play', extra: queued);
+        PlayerHost.replace(queued);
       }
       return;
     }
@@ -340,9 +354,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
               ? '$series · S${next.parentIndexNumber ?? 0}'
                   'E${next.indexNumber ?? 0} · ${next.name}'
               : next.name;
-          context.pushReplacement(
-            '/play',
-            extra: PlayArgs(itemId: next.id, title: title, startTicks: 0),
+          PlayerHost.replace(
+            PlayArgs(itemId: next.id, title: title, startTicks: 0),
           );
           return;
         }
@@ -487,13 +500,91 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     ref.invalidate(nextUpProvider);
     ref.invalidate(itemProvider);
     ref.invalidate(episodesProvider);
-    context.pop();
+    PlayerHost.close();
+  }
+
+  /// Leaves the window as it is for whatever plays next.
+  void _handOver() {
+    PlayerHost.keepFullscreen = _fullscreen;
+    _fullscreen = false;
+  }
+
+  bool get _autoPip =>
+      ref.read(settingsProvider).value?.autoPip ?? _settings.autoPip;
+
+  void _syncPip() {
+    if (!mounted) return;
+    Pip.update(
+      playing: _player.state.playing,
+      auto: _autoPip && !DeviceIdentity.isTv && !_closing,
+    );
+  }
+
+  void _onPipAction(String action) {
+    switch (action) {
+      case 'play' || 'pause':
+        if (_player.state.playing != (action == 'play')) _togglePlay();
+      case 'rewind':
+        _seekBy(-_settings.seekStep);
+      case 'forward':
+        _seekBy(_settings.seekStep);
+    }
+  }
+
+  /// Back closes an open menu, then shrinks or closes the player.
+  void _back() {
+    if (!mounted) return;
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    } else if (_autoPip && !DeviceIdentity.isTv) {
+      _minimize();
+    } else {
+      _close();
+    }
+  }
+
+  void _minimize() {
+    if (!_started || _error != null || _closing) {
+      _close();
+      return;
+    }
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    _hideTimer?.cancel();
+    if (_fullscreen) {
+      setFullscreen(false);
+      _fullscreen = false;
+    }
+    PlayerHost.minimize();
+  }
+
+  @override
+  void didUpdateWidget(PlayPage old) {
+    super.didUpdateWidget(old);
+    if (!old.mini || widget.mini) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _focus.requestFocus();
+      if (isMobile) _enterFullscreen();
+      _showControls();
+    });
   }
 
   @override
   void dispose() {
     Gamepad.handlers.remove(_onPad);
-    Pip.exit();
+    if (PlayerHost.onBack == _back) PlayerHost.onBack = null;
+    if (PlayerHost.state.value == null) {
+      Pip.exit();
+      Pip.update(playing: false, auto: false);
+    }
+    // Closed from outside, e.g. by logging out: still tell the server.
+    final s = _session, d = _decision, item = _item;
+    if (!_closing && _started && s != null && d != null && item != null) {
+      _closing = true;
+      _api.reportStop(s, item.id, d, _ticks()).catchError((_) {});
+    }
+    _focus.dispose();
     _stall?.cancel();
     if (SyncPlay.player == _onGroup) SyncPlay.player = null;
     if (RemoteControl.player == _onRemote) RemoteControl.player = null;
@@ -512,6 +603,17 @@ class _PlayPageState extends ConsumerState<PlayPage> {
 
   // ------------------------------------------------------------ controls
   bool _onPad(PadButton b) {
+    if (widget.mini) {
+      if (b == PadButton.start) {
+        PlayerHost.expand();
+        return true;
+      }
+      if (b == PadButton.x) {
+        _togglePlay();
+        return true;
+      }
+      return false;
+    }
     // Leave menus and dialogs to normal focus navigation.
     if (ModalRoute.of(context)?.isCurrent == false) return false;
     switch (b) {
@@ -523,11 +625,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
         }
         _togglePlay();
       case PadButton.b:
-        if (isMobile || !_fullscreen) {
-          _close();
-          return true;
-        }
         _onEscape();
+        return true;
       case PadButton.x:
         _toggleMute();
       case PadButton.start:
@@ -564,6 +663,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
         _closing = true;
         _progressTimer?.cancel();
         await _reportStopQuiet();
+        _handOver();
     }
   }
 
@@ -739,7 +839,11 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   }
 
   Future<void> _onEscape() async {
-    if (_fullscreen) await _toggleFullscreen();
+    if (_fullscreen && !isMobile) {
+      await _toggleFullscreen();
+    } else {
+      _back();
+    }
   }
 
   void _showControls() {
@@ -1003,7 +1107,9 @@ class _PlayPageState extends ConsumerState<PlayPage> {
               session: s,
               itemId: widget.args.itemId,
               title: widget.args.title,
-              startTicks: ticks);
+              startTicks: ticks,
+              audioIndex: _audioIndex,
+              subtitleIndex: _subIndex >= 0 ? _subIndex : null);
           if (started && mounted) _close();
         },
       );
@@ -1121,7 +1227,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
           IconButton(
             icon: const Icon(Icons.arrow_back),
             tooltip: 'Back',
-            onPressed: _close,
+            onPressed: _back,
           ),
           Expanded(
             child: Text(
@@ -1141,10 +1247,15 @@ class _PlayPageState extends ConsumerState<PlayPage> {
             tooltip: 'Download',
             onPressed: _download,
           ),
+          IconButton(
+            icon: const Icon(Icons.picture_in_picture_alt),
+            tooltip: 'Mini player',
+            onPressed: _minimize,
+          ),
           if (Pip.supported)
             IconButton(
-              icon: const Icon(Icons.picture_in_picture_alt),
-              tooltip: 'Picture in picture',
+              icon: const Icon(Icons.open_in_new),
+              tooltip: 'Picture in picture over other apps',
               onPressed: Pip.enter,
             ),
           if (isMobile) ...[
@@ -1401,52 +1512,40 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+  Widget build(BuildContext context) {
+    ref.listen(settingsProvider, (_, __) => _syncPip());
+    return ValueListenableBuilder<bool>(
         valueListenable: Pip.active,
-        builder: (context, small, _) => small ? _pipView() : _playerUi(context),
+        builder: (context, small, _) => small
+            ? _pipView()
+            : widget.mini
+                ? _smallPlayer(PlayerHost.expand)
+                : _playerUi(context),
+      );
+  }
+
+  /// Phones: video only, the system draws the buttons over it.
+  Widget _pipView() => isMobile ? _bareVideo(false) : _smallPlayer(Pip.exit);
+
+  Widget _bareVideo(bool pauseInBackground) => Video(
+        controller: _video,
+        controls: NoVideoControls,
+        fill: Colors.black,
+        pauseUponEnteringBackgroundMode: pauseInBackground,
       );
 
-  /// Video only. Phones use the system's own window buttons.
-  Widget _pipView() => Scaffold(
-        backgroundColor: Colors.black,
-        body: Stack(
-          children: [
-            Positioned.fill(
-              child: Video(
-                controller: _video,
-                controls: NoVideoControls,
-                fill: Colors.black,
-                pauseUponEnteringBackgroundMode: false,
-              ),
-            ),
-            if (!isMobile)
-              Positioned(
-                top: 4,
-                right: 4,
-                child: Row(children: [
-                  IconButton.filledTonal(
-                    icon: const Icon(Icons.play_arrow),
-                    tooltip: 'Play or pause',
-                    onPressed: _togglePlay,
-                  ),
-                  IconButton.filledTonal(
-                    icon: const Icon(Icons.open_in_full),
-                    tooltip: 'Back to full player',
-                    onPressed: Pip.exit,
-                  ),
-                ]),
-              ),
-          ],
-        ),
+  Widget _smallPlayer(VoidCallback onExpand) => PipControls(
+        player: _player,
+        video: _bareVideo(true),
+        seekStep: _settings.seekStep,
+        onToggle: _togglePlay,
+        onSeek: _seekBy,
+        onExpand: onExpand,
+        onClose: _close,
       );
 
   Widget _playerUi(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) _close();
-      },
-      child: CallbackShortcuts(
+    return CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.space): _togglePlay,
           const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
@@ -1460,8 +1559,12 @@ class _PlayPageState extends ConsumerState<PlayPage> {
           const SingleActivator(LogicalKeyboardKey.keyF): _toggleFullscreen,
           const SingleActivator(LogicalKeyboardKey.keyM): _toggleMute,
           const SingleActivator(LogicalKeyboardKey.escape): _onEscape,
+          const SingleActivator(LogicalKeyboardKey.goBack): _back,
+          const SingleActivator(LogicalKeyboardKey.browserBack): _back,
+          const SingleActivator(LogicalKeyboardKey.gameButtonB): _back,
         },
         child: Focus(
+          focusNode: _focus,
           autofocus: true,
           child: Scaffold(
             backgroundColor: Colors.black,
@@ -1591,7 +1694,6 @@ class _PlayPageState extends ConsumerState<PlayPage> {
             ),
           ),
         ),
-      ),
     );
   }
 }
