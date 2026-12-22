@@ -120,7 +120,9 @@ enum HardwareDecodeMode {
   });
 
   final String mpvValue;
-  String get platformValue =>
+  String get platformValue => Platform.isAndroid
+      ? 'auto-safe'
+      :
       this == vaapiCopy && !Platform.isLinux ? 'auto-copy' : mpvValue;
   final String label;
   final String description;
@@ -143,6 +145,16 @@ enum HardwareDecodeMode {
 /// light sharpening. Voice mode (0-2): mpv audio chain (EQ lifting speech,
 /// then compressor + limiter).
 Map<String, String> videoProps(int level) {
+  if (Platform.isAndroid) {
+    // lighter video path for phones and TV sticks
+    return {
+      'scale': 'bilinear',
+      'cscale': 'bilinear',
+      'deband': 'no',
+      'vf': '',
+      'glsl-shaders': '',
+    };
+  }
   final v = level.clamp(0, 3).toInt();
   final home = Platform.environment['HOME'] ?? '';
   final fsrcnnx = '$home/.config/mpv/shaders/FSRCNNX_x2_8-0-4-1.glsl';
