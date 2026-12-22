@@ -50,6 +50,9 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   String? _mpvAudio; // last chosen mpv audio track id (direct play)
   String? _mpvSub; // last chosen subtitle key (direct play)
   List<({String type, Duration start, Duration end})> _segments = const [];
+  Timer? _skipTimer;
+  Duration? _skipStart;
+  bool _skipFaded = false;
   bool _forceTranscode = false;
   bool _started = false;
   bool _switching = false;
@@ -499,6 +502,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     for (final s in _subs) {
       s.cancel();
     }
+    _skipTimer?.cancel();
     _player.dispose();
     if (_fullscreen) {
       setFullscreen(false);
@@ -512,8 +516,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     if (ModalRoute.of(context)?.isCurrent == false) return false;
     switch (b) {
       case PadButton.a:
-        final skip = _skipAt(_player.state.position);
-        if (skip != null) {
+        final skip = _trackSkip(_player.state.position);
+        if (skip != null && (!_skipFaded || _controlsVisible)) {
           _skip(skip.end);
           return true;
         }
@@ -624,6 +628,22 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       if (p >= m.start && p < m.end - const Duration(seconds: 2)) return m;
     }
     return null;
+  }
+
+  /// The segment at [p], starting the 8 second fade when a new one begins.
+  ({String type, Duration start, Duration end})? _trackSkip(Duration p) {
+    final m = _skipAt(p);
+    if (m?.start != _skipStart) {
+      _skipStart = m?.start;
+      _skipFaded = false;
+      _skipTimer?.cancel();
+      if (m != null) {
+        _skipTimer = Timer(const Duration(seconds: 8), () {
+          if (mounted) setState(() => _skipFaded = true);
+        });
+      }
+    }
+    return m;
   }
 
   Future<void> _skip(Duration to) async {
@@ -1523,11 +1543,24 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                     child: StreamBuilder<Duration>(
                       stream: _player.stream.position,
                       builder: (context, pos) {
-                        final m = _skipAt(pos.data ?? Duration.zero);
+                        final m = _trackSkip(pos.data ?? Duration.zero);
                         if (m == null) return const SizedBox.shrink();
-                        return FilledButton(
-                          onPressed: () => _skip(m.end),
-                          child: Text('Skip ${m.type}'),
+                        // Faded buttons return while the controls are open.
+                        final shown = !_skipFaded || _controlsVisible;
+                        return AnimatedOpacity(
+                          opacity: shown ? 1 : 0,
+                          duration: const Duration(milliseconds: 600),
+                          child: IgnorePointer(
+                            ignoring: !shown,
+                            child: ExcludeFocus(
+                              excluding: !shown,
+                              child: FilledButton.icon(
+                                onPressed: () => _skip(m.end),
+                                icon: const Icon(Icons.skip_next),
+                                label: Text('Skip ${m.type}'),
+                              ),
+                            ),
+                          ),
                         );
                       },
                     ),

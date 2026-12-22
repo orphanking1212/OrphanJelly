@@ -76,15 +76,17 @@ to remove the saved Seerr connection.
 
 | Key | Action |
 | --- | --- |
-| OK / Play / Select | Pause / resume |
-| Left / Replay | Seek back 10 seconds |
-| Right / Fast Forward | Seek forward 30 seconds |
-| Up | Next audio track |
-| Down | Next subtitle track (or Off) |
-| Info / Options / `*` | Show or hide the info overlay |
-| Back | Stop playback and return to the previous screen |
+| OK | Skip intro/outro/recap when the button is showing, otherwise pause / resume |
+| Left / Right | Seek back 10 s / forward 30 s |
+| Up / Down | Show controls, then move between Skip, the progress bar and the buttons |
+| Play | Pause / resume |
+| `*` | Show or hide controls |
+| Back | Close the track list or controls, then stop playback |
 
-Audio/subtitle cycling and auto-next episode are available for playback started
+The Video, Audio and Subtitles buttons appear only when there is more than one
+choice. Skip buttons fade after 8 seconds and return while the controls are open.
+
+Track switching and auto-next episode are available for playback started
 from the Roku channel itself (client mode). Playback started by the OrphanJelly
 app (receiver mode) uses the stream selected by the sender; the Roku remote
 still controls pause, seek, stop and the overlay.

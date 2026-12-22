@@ -269,7 +269,7 @@ class MediaApi {
     return [...titles, ...episodes.take(6)];
   }
 
-  /// Intro and outro ranges from the server, in the order given.
+  /// Intro, outro and recap ranges from the server, in the order given.
   Future<List<({String type, Duration start, Duration end})>> skipSegments(
       Session s, String itemId) async {
     final r = await _dio(s).get('/MediaSegments/$itemId');
@@ -277,7 +277,7 @@ class MediaApi {
         Duration(microseconds: (ticks as num).toInt() ~/ 10);
     return [
       for (final m in (r.data['Items'] as List))
-        if (m['Type'] == 'Intro' || m['Type'] == 'Outro')
+        if (const ['Intro', 'Outro', 'Recap'].contains(m['Type']))
           (
             type: '${m['Type']}',
             start: at(m['StartTicks']),

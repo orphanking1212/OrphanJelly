@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../theme/orphan_config.dart';
 
 /// Who this install is, as the Jellyfin server sees it. One shared id for
 /// every device would make phone, PC and TV look like a single client.
@@ -10,7 +11,7 @@ class DeviceIdentity {
   static String name = 'OrphanJelly';
 
   static String get authHeader =>
-      'MediaBrowser Client="OrphanJelly", Device="$name", DeviceId="$id", Version="0.3.0"';
+      'MediaBrowser Client="OrphanJelly", Device="$name", DeviceId="$id", Version="$kAppVersion"';
 
   static String _clean(String s) =>
       s.replaceAll(RegExp(r'[^\x20-\x7E]'), '').replaceAll(RegExp(r'["\\,]'), '').trim();

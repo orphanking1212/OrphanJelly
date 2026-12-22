@@ -12,6 +12,19 @@ NAME="$OUT/OrphanJelly-$TAG"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "Commit your changes first"; exit 1; }
 git pull --ff-only
 gh auth status
+if gh release view "$TAG" >/dev/null 2>&1; then
+  echo "$TAG is already released. Raise the version in pubspec.yaml first."; exit 1
+fi
+
+# Copy the pubspec version into the app and Roku manifest before building.
+IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
+CONFIG=lib/core/theme/orphan_config.dart
+MANIFEST=roku-build/manifest
+sed -i "s/^const kAppVersion = .*/const kAppVersion = '$VERSION';/" "$CONFIG"
+grep -qF "const kAppVersion = '$VERSION';" "$CONFIG" || { echo "Could not set kAppVersion"; exit 1; }
+sed -i -e "s/^major_version=.*/major_version=$MAJOR/" -e "s/^minor_version=.*/minor_version=$MINOR/" \
+  -e "s/^build_version=.*/build_version=${PATCH:-0}/" "$MANIFEST"
+git diff --quiet -- "$CONFIG" "$MANIFEST" || git commit -m "Set version $VERSION" "$CONFIG" "$MANIFEST"
 
 mkdir -p "$OUT"
 flutter pub get
