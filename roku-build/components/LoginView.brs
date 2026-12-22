@@ -1,5 +1,15 @@
 sub init()
-  m.nav = m.top.findNode("nav")
+  m.keyCatcher = m.top.findNode("keyCatcher")
+  m.menuFocus = m.top.findNode("menuFocus")
+  m.menuList = m.top.findNode("menuList")
+  m.menuLabels = []
+  if m.menuList <> invalid then
+    for i = 0 to m.menuList.getChildCount() - 1
+      lbl = m.menuList.getChild(i)
+      if lbl <> invalid then m.menuLabels.Push(lbl)
+    end for
+  end if
+  m.menuIndex = 0
   m.title = m.top.findNode("title")
   m.stepLabel = m.top.findNode("stepLabel")
   m.subtitle = m.top.findNode("subtitle")
@@ -37,7 +47,6 @@ sub init()
   m.seerrSessionCookie = ""
   m.seerrUserName = ""
 
-  m.nav.observeField("itemSelected", "onNavSelected")
   m.kbDone.observeField("buttonSelected", "onKbDone")
   m.kbCancel.observeField("buttonSelected", "onKbCancel")
   m.qcTimer.observeField("fire", "onQcTimer")
@@ -91,7 +100,29 @@ end sub
 sub gotoStep(targetStep, focusIndex)
   m.step = ojClampInt(targetStep, 1, 3)
   renderStep(focusIndex)
-  m.nav.setFocus(true)
+  focusMenu()
+end sub
+
+sub focusMenu()
+  if m.keyCatcher <> invalid then m.keyCatcher.setFocus(true)
+end sub
+
+sub updateMenuFocus()
+  if m.menuFocus = invalid then return
+  if m.menuLabels.Count() = 0 or m.menuIndex < 0 then
+    m.menuFocus.visible = false
+    return
+  end if
+  m.menuFocus.visible = true
+  m.menuFocus.translation = [150, 252 + m.menuIndex * 52]
+  for i = 0 to m.menuLabels.Count() - 1
+    lbl = m.menuLabels[i]
+    if i = m.menuIndex then
+      lbl.color = "0xFFD54AFF"
+    else
+      lbl.color = "0xFFFFFFFF"
+    end if
+  end for
 end sub
 
 sub addRow(rows, actions, label, action)
@@ -179,19 +210,23 @@ sub renderStep(focusIndex)
     m.hint.text = "OK: select    Back: skip and finish"
   end if
 
-  root = CreateObject("roSGNode", "ContentNode")
-  for each rowLabel in rows
-    child = root.createChild("ContentNode")
-    child.title = rowLabel
-  end for
   m.actions = actions
-  m.nav.content = root
-  idx = ojClampInt(focusIndex, 0, rows.Count() - 1)
-  m.nav.jumpToItem = idx
+  for i = 0 to m.menuLabels.Count() - 1
+    lbl = m.menuLabels[i]
+    if i < rows.Count() then
+      lbl.visible = true
+      lbl.text = ojStr(rows[i])
+    else
+      lbl.visible = false
+      lbl.text = ""
+    end if
+  end for
+  m.menuIndex = ojClampInt(focusIndex, 0, rows.Count() - 1)
+  updateMenuFocus()
 end sub
 
-sub onNavSelected()
-  idx = ojInt(m.nav.itemSelected, -1)
+sub onNavSelected(idx)
+  if idx = invalid then idx = m.menuIndex
   if idx < 0 or idx >= m.actions.Count() then return
   action = ojStr(m.actions[idx])
   if m.busy then
@@ -274,7 +309,7 @@ sub closeKeyboard(applyText)
   m.kbPanel.visible = false
   if applyText then applyFieldText(target, txt)
   renderStep(rowIndex)
-  m.nav.setFocus(true)
+  focusMenu()
 end sub
 
 sub applyFieldText(target, txt)
@@ -729,6 +764,18 @@ function onKeyEvent(key as string, press as boolean) as boolean
       end if
     end if
     return false
+  end if
+  if k = "up" then
+    if m.menuIndex > 0 then m.menuIndex = m.menuIndex - 1
+    updateMenuFocus()
+    return true
+  else if k = "down" then
+    if m.menuIndex < m.actions.Count() - 1 then m.menuIndex = m.menuIndex + 1
+    updateMenuFocus()
+    return true
+  else if k = "ok" then
+    onNavSelected(m.menuIndex)
+    return true
   end if
   if k <> "back" then return false
   if m.busy then return true
