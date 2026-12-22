@@ -8,6 +8,7 @@
     <field id="viewEvent" type="assocarray" alwaysNotify="true" />
   </interface>
   <children>
+    <Group id="mainGroup">
     <Rectangle width="1280" height="720" color="0x0B1020FF" />
     <Rectangle translation="[100,40]" width="1080" height="640" color="0x14213CFF" />
     <Label id="title" translation="[150,72]" width="980" height="54" text="OrphanJelly" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
@@ -27,6 +28,8 @@
     <Label id="hint" translation="[150,640]" width="980" height="26" font="font:SmallSystemFont" color="0x8FA0C4FF" />
     <Timer id="qcTimer" repeat="true" duration="3" />
     <Timer id="focusTimer" repeat="false" duration="0.3" />
+    <Timer id="kbFocusTimer" repeat="false" duration="0.15" />
+    </Group>
     <Group id="keyboardPanel" visible="false">
       <Rectangle translation="[0,0]" width="1280" height="720" color="0x0B1020FF" />
       <Rectangle translation="[70,20]" width="1140" height="680" color="0x14213CFF" />
