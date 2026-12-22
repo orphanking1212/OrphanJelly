@@ -1034,7 +1034,11 @@ class _PlayPageState extends ConsumerState<PlayPage> {
               child: Text('$_modeLabel$_enhLabel',
                   style: Theme.of(context).textTheme.bodySmall),
             ),
-          if (!isMobile) ..._menuButtons(),
+          if (isMobile) ...[
+            _qualityButton(),
+            _enhanceButton(),
+            _audioButton(),
+          ] else ..._menuButtons(),
         ],
       ),
     );
@@ -1044,21 +1048,25 @@ class _PlayPageState extends ConsumerState<PlayPage> {
           _castButton(),
           _qualityButton(),
           _enhanceButton(),
-          Builder(
-            builder: (c) => IconButton(
-              icon: const Icon(Icons.audiotrack),
-              tooltip: 'Audio track',
-              onPressed: () => _pickAudio(c),
-            ),
-          ),
-          Builder(
-            builder: (c) => IconButton(
-              icon: const Icon(Icons.subtitles),
-              tooltip: 'Subtitles',
-              onPressed: () => _pickSubtitle(c),
-            ),
-          ),
+          _audioButton(),
+          _subtitleButton(),
       ];
+
+  Widget _audioButton() => Builder(
+        builder: (c) => IconButton(
+          icon: const Icon(Icons.audiotrack),
+          tooltip: 'Audio track',
+          onPressed: () => _pickAudio(c),
+        ),
+      );
+
+  Widget _subtitleButton() => Builder(
+        builder: (c) => IconButton(
+          icon: const Icon(Icons.subtitles),
+          tooltip: 'Subtitles',
+          onPressed: () => _pickSubtitle(c),
+        ),
+      );
 
   Widget _centerButtons() {
     return Theme(
@@ -1146,8 +1154,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
               },
             ),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: _menuButtons(),
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [_castButton(), _subtitleButton(), const SizedBox(width: 8)],
             ),
           ],
         ),
@@ -1361,9 +1369,11 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                       ),
                     ),
                   ),
-                  Positioned(
-                    right: 24,
-                    bottom: 140,
+                  AnimatedPositioned(
+                    duration: const Duration(milliseconds: 200),
+                    right: 16,
+                    bottom: MediaQuery.paddingOf(context).bottom +
+                        (_controlsVisible ? (isMobile ? 108 : 88) : 16),
                     child: StreamBuilder<Duration>(
                       stream: _player.stream.position,
                       builder: (context, pos) {
