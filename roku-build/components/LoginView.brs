@@ -89,14 +89,14 @@ sub onActivate()
   m.kbTarget = ""
   m.step = 1
   gotoStep(1, 0)
-  m.status.text = "v1.2.3 - Select Server URL to enter your Jellyfin address, then choose Connect."
-  m.hint.text = "v1.2.3 rootFocus=" + ojStr(m.top.hasFocus())
+  m.status.text = "v1.2.4 - Select Server URL to enter your Jellyfin address, then choose Connect."
+  m.hint.text = "v1.2.4 rootFocus=" + ojStr(m.top.hasFocus())
   m.focusTimer.control = "start"
 end sub
 
 sub onFocusTimer()
   focusMenu()
-  m.hint.text = "v1.2.3 retryFocus=" + ojStr(m.top.hasFocus())
+  m.hint.text = "v1.2.4 retryFocus=" + ojStr(m.top.hasFocus())
 end sub
 
 sub focusMenu()
@@ -239,65 +239,71 @@ end sub
 
 sub onNavSelected(idx)
   if idx = invalid then idx = m.menuIndex
+  idx = ojInt(idx, -1)
   if idx < 0 or idx >= m.actions.Count() then return
-  action = ojStr(m.actions[idx])
   if m.busy then
     m.status.text = "Please wait for the current request to finish..."
     return
   end if
 
-  m.title.text = "CLICK: " + action + " #" + ojStr(idx)
-  m.status.text = "Selected action: " + action + " (actions=" + ojStr(m.actions.Count()) + ")"
-  if action = "edit_server" then
-    m.subtitle.text = "EDIT_SERVER branch entered"
-    m.kbActive = true
-    m.kbTarget = "server"
-    m.kbRowIndex = idx
-    m.kbTitle.text = "Jellyfin server URL"
-    m.kbMessage.text = "Enter the full address, for example http://192.168.1.10:8096"
-    m.kb.text = ojStr(m.server)
-    m.kbPanel.visible = true
-    m.subtitle.text = "PANEL visible=" + ojStr(m.kbPanel.visible)
-    m.kb.setFocus(true)
-  else if action = "server_connect" then
-    connectServer()
-  else if action = "edit_username" then
-    openTextField("username", "Jellyfin username", m.username, false, "Enter your Jellyfin username", idx)
-  else if action = "edit_password" then
-    openTextField("password", "Jellyfin password", m.password, true, "Enter your Jellyfin password", idx)
-  else if action = "login" then
-    signIn()
-  else if action = "quick_connect" then
-    startQuickConnect()
-  else if action = "change_server" then
-    cancelQuickConnect()
-    gotoStep(1, 0)
-    m.status.text = "Update the server URL if needed, then choose Connect."
-  else if action = "edit_seerr_url" then
-    initial = m.seerrUrl
-    if initial = "" then initial = "http://"
-    openTextField("seerr_url", "Seerr server URL", initial, false, "Enter your Overseerr, Jellyseerr or Seerr address", idx)
-  else if action = "cycle_method" then
-    if m.seerrMethod = "jellyfin" then
-      m.seerrMethod = "local"
-    else if m.seerrMethod = "local" then
-      m.seerrMethod = "apikey"
-    else
-      m.seerrMethod = "jellyfin"
+  m.title.text = "ROW step=" + ojStr(m.step) + " idx=" + ojStr(idx)
+  m.status.text = "Selected row " + ojStr(idx)
+
+  if m.step = 1 then
+    if idx = 0 then
+      openTextField("server", "Jellyfin server URL", m.server, false, "Enter the full address, for example http://192.168.1.10:8096", idx)
+    else if idx = 1 then
+      connectServer()
     end if
-    if m.seerrMethod = "jellyfin" and m.seerrUser = "" then m.seerrUser = m.username
-    renderStep(idx)
-    m.status.text = "Seerr sign-in method: " + seerrMethodLabel(m.seerrMethod)
-  else if action = "edit_seerr_key" then
-    openTextField("seerr_key", "Seerr API key", m.seerrApiKey, true, "Enter your Seerr API key", idx)
-  else if action = "edit_seerr_user" then
-    openTextField("seerr_user", "Seerr username or email", m.seerrUser, false, "Enter your Jellyfin username or Seerr email", idx)
-  else if action = "edit_seerr_pass" then
-    openTextField("seerr_pass", "Seerr password", m.seerrPass, true, "Enter your Seerr or Jellyfin password", idx)
-  else if action = "seerr_connect" then
-    connectSeerr()
-  else if action = "finish" then
-    finishLogin()
+  else if m.step = 2 then
+    if idx = 0 then
+      openTextField("username", "Jellyfin username", m.username, false, "Enter your Jellyfin username", idx)
+    else if idx = 1 then
+      openTextField("password", "Jellyfin password", m.password, true, "Enter your Jellyfin password", idx)
+    else if idx = 2 then
+      signIn()
+    else if idx = 3 then
+      startQuickConnect()
+    else if idx = 4 then
+      cancelQuickConnect()
+      gotoStep(1, 0)
+      m.status.text = "Update the server URL if needed, then choose Connect."
+    end if
+  else
+    if idx = 0 then
+      initial = m.seerrUrl
+      if initial = "" then initial = "http://"
+      openTextField("seerr_url", "Seerr server URL", initial, false, "Enter your Overseerr, Jellyseerr or Seerr address", idx)
+    else if idx = 1 then
+      if m.seerrMethod = "jellyfin" then
+        m.seerrMethod = "local"
+      else if m.seerrMethod = "local" then
+        m.seerrMethod = "apikey"
+      else
+        m.seerrMethod = "jellyfin"
+      end if
+      if m.seerrMethod = "jellyfin" and m.seerrUser = "" then m.seerrUser = m.username
+      renderStep(idx)
+      m.status.text = "Seerr sign-in method: " + seerrMethodLabel(m.seerrMethod)
+    else if m.seerrMethod = "apikey" then
+      if idx = 2 then
+        openTextField("seerr_key", "Seerr API key", m.seerrApiKey, true, "Enter your Seerr API key", idx)
+      else if idx = 3 then
+        connectSeerr()
+      else if idx = 4 then
+        finishLogin()
+      end if
+    else
+      if idx = 2 then
+        openTextField("seerr_user", "Seerr username or email", m.seerrUser, false, "Enter your Jellyfin username or Seerr email", idx)
+      else if idx = 3 then
+        openTextField("seerr_pass", "Seerr password", m.seerrPass, true, "Enter your Seerr or Jellyfin password", idx)
+      else if idx = 4 then
+        connectSeerr()
+      else if idx = 5 then
+        finishLogin()
+      end if
+    end if
   end if
 end sub
 
@@ -309,8 +315,10 @@ sub openTextField(target, title, initial, secure, message, rowIndex)
   m.kbRowIndex = rowIndex
   m.kbTitle.text = title
   m.kbMessage.text = message
-  teb = m.kb.textEditBox
-  if teb <> invalid then teb.secureMode = secure
+  if secure then
+    teb = m.kb.textEditBox
+    if teb <> invalid then teb.secureMode = true
+  end if
   m.kb.text = ojStr(initial)
   m.kbPanel.visible = true
   m.kb.setFocus(true)
