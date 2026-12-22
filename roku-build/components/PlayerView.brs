@@ -3,13 +3,19 @@ sub init()
   m.video.setCertificatesFile("common:/certs/ca-bundle.crt")
   m.video.initClientCertificates()
 
-  m.topBar = m.top.findNode("topBar")
-  m.overlayTitle = m.top.findNode("overlayTitle")
-  m.overlayToast = m.top.findNode("overlayToast")
-  m.overlayMessage = m.top.findNode("overlayMessage")
-  m.bottomBar = m.top.findNode("bottomBar")
-  m.overlayPos = m.top.findNode("overlayPos")
-  m.overlayHelp = m.top.findNode("overlayHelp")
+  for each id in ["controls", "overlayTitle", "overlayToast", "overlayMessage", "overlayPos", "overlayLeft", "fill", "knob", "buttonRow", "skipGroup", "skipBg", "skipLabel", "skipFade", "skipTimer", "menu"]
+    m[id] = m.top.findNode(id)
+  end for
+  m.skipTimer.observeField("fire", "onSkipTimer")
+  m.sources = []
+  m.segments = []
+  m.buttons = []
+  m.buttonPos = 1
+  m.focusArea = "bar"
+  m.menuKind = ""
+  m.menuItems = []
+  m.menuPos = 0
+  resetSkip()
   m.keyCatcher = m.top.findNode("keyCatcher")
   m.tickTimer = m.top.findNode("tickTimer")
   m.hideTimer = m.top.findNode("hideTimer")
@@ -71,7 +77,11 @@ sub resetForNewPlayback()
   end if
   m.video.control = "stop"
   m.video.visible = true
-  setOverlayVisible(false)
+  hideOverlay()
+  closeMenu()
+  resetSkip()
+  m.sources = []
+  m.segments = []
   m.overlayMessage.visible = false
   m.overlayToast.visible = false
   m.overlayVisible = false
@@ -149,6 +159,7 @@ sub onActivate()
     m.hideTimer.control = "start"
     startVideo(url, title, startSec)
     setupPoller()
+    fetchSegments()
     showOverlay()
   end if
 end sub
@@ -220,6 +231,10 @@ sub onTaskDone(ev)
   token = -1
   if parts.Count() > 1 then token = ojInt(parts[1], -1)
   if token <> m.playToken then return
+  if tag = "segments" then
+    handleSegmentsTask(task)
+    return
+  end if
   if tag = "item" then
     handleItemTask(task)
   else if tag = "next" then
@@ -265,9 +280,33 @@ sub handleItemTask(task)
   m.title = displayTitle
   m.overlayTitle.text = displayTitle
 
-  ms = ojItemMediaSource(data)
+  m.sources = []
+  list = ojField(data, "MediaSources", invalid)
+  if list <> invalid and type(list) = "roArray" then m.sources = list
+  applySource(ojItemMediaSource(data), data)
+  m.playSessionId = ojRandomHex(16)
+
+  m.reportInfo = {}
+  m.reportInfo.server = ojStr(ojField(m.sess, "server", ""))
+  m.reportInfo.token = ojStr(ojField(m.sess, "token", ""))
+  m.reportInfo.itemId = m.itemId
+  m.reportInfo.mediaSourceId = m.selectedSourceId
+  m.reportInfo.playSessionId = m.playSessionId
+  m.reportEnabled = reportInfoValid(m.reportInfo)
+
+  url = ojPlaybackUrl(m.sess, m.itemId, m.selectedSourceId, m.playSessionId, m.audioIndex, m.subtitleIndex)
+  startSec = ojTicksToSeconds(m.pendingStartTicks)
+  startVideo(url, displayTitle, startSec)
+  setupPoller()
+  m.segments = []
+  resetSkip()
+  fetchSegments()
+  showOverlay()
+end sub
+
+sub applySource(ms, data)
   m.mediaSource = ms
-  sourceId = iid
+  sourceId = m.itemId
   streams = []
   defaultAudio = -1
   defaultSub = -1
@@ -317,21 +356,6 @@ sub handleItemTask(task)
   m.selectedSourceId = sourceId
   m.audioChoicePos = findAudioPos(m.audioIndex)
   m.subtitleChoicePos = findSubtitlePos(m.subtitleIndex)
-  m.playSessionId = ojRandomHex(16)
-
-  m.reportInfo = {}
-  m.reportInfo.server = ojStr(ojField(m.sess, "server", ""))
-  m.reportInfo.token = ojStr(ojField(m.sess, "token", ""))
-  m.reportInfo.itemId = m.itemId
-  m.reportInfo.mediaSourceId = sourceId
-  m.reportInfo.playSessionId = m.playSessionId
-  m.reportEnabled = reportInfoValid(m.reportInfo)
-
-  url = ojPlaybackUrl(m.sess, m.itemId, sourceId, m.playSessionId, m.audioIndex, m.subtitleIndex)
-  startSec = ojTicksToSeconds(m.pendingStartTicks)
-  startVideo(url, displayTitle, startSec)
-  setupPoller()
-  showOverlay()
 end sub
 
 function findAudioPos(index)
@@ -446,11 +470,14 @@ sub onVideoState()
   else if st = "error" then
     showMessage("Playback failed. Press Back to return.")
   end if
+  if m.overlayVisible then buildButtons()
   updateOverlay()
+  updateSkip()
   updatePollerStatus()
 end sub
 
 sub handleFinished()
+  resetSkip()
   sendReport("stopped")
   if m.mode = "client" and m.currentItem <> invalid and ojItemType(m.currentItem) = "Episode" then
     seriesId = ojStr(ojField(m.currentItem, "SeriesId", ""))
@@ -534,6 +561,7 @@ sub onTick()
     m.toastUntilTick = 0
   end if
   updateOverlay()
+  updateSkip()
   updatePollerStatus()
   if ojStr(m.video.state) = "playing" and (m.tickCount - m.lastProgressTick) >= 10 then
     m.lastProgressTick = m.tickCount
@@ -573,41 +601,70 @@ function currentStatusJson()
   return FormatJson(s)
 end function
 
-sub setOverlayVisible(v)
-  m.topBar.visible = v
-  m.overlayTitle.visible = v
-  m.bottomBar.visible = v
-  m.overlayPos.visible = v
-  m.overlayHelp.visible = v
-  if not v then m.overlayToast.visible = false
-end sub
-
 sub showOverlay()
+  if not m.overlayVisible then
+    m.focusArea = "bar"
+    m.buttonPos = 1
+  end if
   m.overlayVisible = true
-  setOverlayVisible(true)
-  m.overlayPos.visible = true
-  m.overlayHelp.visible = true
+  m.controls.visible = true
   m.hideTimer.control = "stop"
   m.hideTimer.control = "start"
+  buildButtons()
   updateOverlay()
+  updateSkip()
 end sub
 
 sub hideOverlay()
   m.overlayVisible = false
-  setOverlayVisible(false)
+  m.controls.visible = false
+  m.focusArea = "bar"
   m.hideTimer.control = "stop"
-end sub
-
-sub toggleOverlay()
-  if m.overlayVisible then
-    hideOverlay()
-  else
-    showOverlay()
-  end if
+  updateSkip()
 end sub
 
 sub onHideTimer()
+  if ojStr(m.video.state) = "paused" or m.menuKind <> "" then return
   hideOverlay()
+end sub
+
+sub buildButtons()
+  playText = "Pause"
+  if ojStr(m.video.state) = "paused" then playText = "Play"
+  defs = [{ id: "back", text: "-10s" }, { id: "play", text: playText }, { id: "fwd", text: "+30s" }]
+  if m.mode = "client" then
+    ' Track buttons only appear when there is something to switch to.
+    if m.sources.Count() > 1 then defs.Push({ id: "version", text: "Video" })
+    if m.audioStreams.Count() > 1 then defs.Push({ id: "audio", text: "Audio" })
+    if m.subtitleChoices.Count() > 1 then defs.Push({ id: "subs", text: "Subtitles" })
+  end if
+  m.buttons = defs
+  if m.buttonPos >= defs.Count() then m.buttonPos = 1
+  m.buttonRow.removeChildrenIndex(m.buttonRow.getChildCount(), 0)
+  for i = 0 to defs.Count() - 1
+    focused = (m.focusArea = "buttons" and i = m.buttonPos)
+    addBox(m.buttonRow, i * 190, 0, 170, 52, defs[i].text, focused)
+  end for
+end sub
+
+sub addBox(parent, x, y, w, h, text, focused)
+  card = parent.createChild("Rectangle")
+  card.translation = [x, y]
+  card.width = w
+  card.height = h
+  card.color = "0x2A3350FF"
+  label = card.createChild("Label")
+  label.width = w
+  label.height = h
+  label.horizAlign = "center"
+  label.vertAlign = "center"
+  label.font = "font:SmallBoldSystemFont"
+  label.color = "0xFFFFFFFF"
+  label.text = text
+  if focused then
+    card.color = "0xFFFFFFFF"
+    label.color = "0x101828FF"
+  end if
 end sub
 
 sub updateOverlay()
@@ -620,18 +677,179 @@ sub updateOverlay()
     text = text + "  ·  Paused"
   else if st = "buffering" or st = "loading" then
     text = text + "  ·  Buffering"
-  else if st = "finished" then
-    text = text + "  ·  Finished"
   end if
   m.overlayPos.text = text
+  ratio = 0.0
+  left = ""
+  if dur > 0 then
+    ratio = cur / dur
+    if ratio > 1 then ratio = 1.0
+    left = "-" + ojFormatTime(dur - cur)
+  end if
+  m.overlayLeft.text = left
+  m.fill.width = 1200 * ratio
+  size = 18
+  if m.focusArea = "bar" then size = 24
+  m.knob.width = size
+  m.knob.height = size
+  m.knob.translation = [40 + 1200 * ratio - size / 2, 549 - size / 2]
   if m.overlayTitle.text <> m.title then m.overlayTitle.text = m.title
 end sub
 
 sub showToast(text)
-  showOverlay()
   m.overlayToast.text = text
   m.overlayToast.visible = true
   m.toastUntilTick = m.tickCount + 3
+end sub
+
+' ---- track menu
+sub openMenu(kind)
+  m.menuKind = kind
+  m.menuItems = []
+  m.menuPos = 0
+  if kind = "audio" then
+    for each st in m.audioStreams
+      m.menuItems.Push(ojStreamLabel(st))
+    end for
+    m.menuPos = m.audioChoicePos
+  else if kind = "subs" then
+    for each ch in m.subtitleChoices
+      m.menuItems.Push(ch.label)
+    end for
+    m.menuPos = m.subtitleChoicePos
+  else
+    for i = 0 to m.sources.Count() - 1
+      m.menuItems.Push(ojStr(ojField(m.sources[i], "Name", "Version " + ojStr(i + 1))))
+      if ojStr(ojField(m.sources[i], "Id", "")) = m.selectedSourceId then m.menuPos = i
+    end for
+  end if
+  if m.menuPos < 0 then m.menuPos = 0
+  m.hideTimer.control = "stop"
+  drawMenu()
+end sub
+
+sub drawMenu()
+  m.menu.removeChildrenIndex(m.menu.getChildCount(), 0)
+  first = m.menuPos - 3
+  if first > m.menuItems.Count() - 7 then first = m.menuItems.Count() - 7
+  if first < 0 then first = 0
+  last = first + 6
+  if last > m.menuItems.Count() - 1 then last = m.menuItems.Count() - 1
+  for i = first to last
+    addBox(m.menu, 0, (i - first) * 54, 480, 52, m.menuItems[i], i = m.menuPos)
+  end for
+  m.menu.visible = true
+end sub
+
+sub closeMenu()
+  m.menuKind = ""
+  m.menu.visible = false
+end sub
+
+sub chooseMenuItem()
+  kind = m.menuKind
+  i = m.menuPos
+  label = m.menuItems[i]
+  closeMenu()
+  if kind = "audio" then
+    m.audioChoicePos = i
+    m.audioIndex = ojInt(ojField(m.audioStreams[i], "Index", -1), -1)
+  else if kind = "subs" then
+    m.subtitleChoicePos = i
+    m.subtitleIndex = ojInt(ojField(m.subtitleChoices[i], "index", -1), -1)
+  else
+    applySource(m.sources[i], m.currentItem)
+    if m.reportInfo <> invalid then m.reportInfo.mediaSourceId = m.selectedSourceId
+  end if
+  restartWithTracks()
+  showToast(label)
+end sub
+
+' ---- skip intro / outro / recap
+sub fetchSegments()
+  if not m.reportEnabled then return
+  req = ojRequestTo(m.reportInfo.server, m.reportInfo.token, "GET", "/MediaSegments/" + m.reportInfo.itemId, invalid, invalid)
+  startTask(req, "segments")
+end sub
+
+sub handleSegmentsTask(task)
+  if task.ok <> true then return
+  items = ojParseItems(ojParseJson(task.response))
+  m.segments = []
+  for each it in items
+    kind = ojStr(ojField(it, "Type", ""))
+    if kind = "Intro" or kind = "Outro" or kind = "Recap" then
+      startSec = ojTicksToSeconds(ojField(it, "StartTicks", 0&))
+      endSec = ojTicksToSeconds(ojField(it, "EndTicks", 0&))
+      m.segments.Push({ kind: kind, startSec: startSec, endSec: endSec })
+    end if
+  end for
+end sub
+
+sub resetSkip()
+  m.skipTimer.control = "stop"
+  m.skipFade.control = "stop"
+  m.skipIndex = -1
+  m.skipExpired = false
+  m.skipGroup.visible = false
+end sub
+
+sub updateSkip()
+  st = ojStr(m.video.state)
+  if st <> "playing" and st <> "paused" then return
+  cur = currentPositionSeconds()
+  found = -1
+  for i = 0 to m.segments.Count() - 1
+    if cur >= m.segments[i].startSec and cur < m.segments[i].endSec - 2 then found = i
+  end for
+  if found < 0 then
+    if m.skipIndex >= 0 then resetSkip()
+    if m.focusArea = "skip" then m.focusArea = "bar"
+    return
+  end if
+  if found <> m.skipIndex then
+    resetSkip()
+    m.skipIndex = found
+    m.skipLabel.text = "Skip " + m.segments[found].kind
+    m.skipGroup.opacity = 1.0
+    m.skipGroup.visible = true
+    m.skipTimer.control = "start"
+  else if m.skipExpired then
+    ' After fading it comes back only while the controls are open.
+    m.skipFade.control = "stop"
+    m.skipGroup.opacity = 1.0
+    m.skipGroup.visible = m.overlayVisible
+  end if
+  if m.overlayVisible then
+    m.skipGroup.translation = [1020, 440]
+  else
+    m.skipGroup.translation = [1020, 600]
+  end if
+  ' White when OK will press it, dark when the focus is elsewhere.
+  if not m.overlayVisible or m.focusArea = "skip" then
+    m.skipBg.color = "0xFFFFFFFF"
+    m.skipLabel.color = "0x101828FF"
+  else
+    m.skipBg.color = "0x2A3350FF"
+    m.skipLabel.color = "0xFFFFFFFF"
+  end if
+end sub
+
+sub onSkipTimer()
+  m.skipExpired = true
+  if not m.overlayVisible then m.skipFade.control = "start"
+end sub
+
+function skipAvailable()
+  if m.skipIndex < 0 or not m.skipGroup.visible then return false
+  return m.overlayVisible or not m.skipExpired
+end function
+
+sub doSkip()
+  target = m.segments[m.skipIndex].endSec
+  resetSkip()
+  m.focusArea = "bar"
+  doSeekTo(target)
 end sub
 
 sub showMessage(text)
@@ -665,36 +883,6 @@ sub doSeekTo(target)
   if t < 0 then t = 0
   m.video.seek = t
   showOverlay()
-end sub
-
-sub cycleAudio()
-  if m.mode <> "client" or m.audioStreams.Count() = 0 then
-    showToast("Audio selection is not available for this stream.")
-    return
-  end if
-  idx = m.audioChoicePos + 1
-  if idx >= m.audioStreams.Count() or idx < 0 then idx = 0
-  m.audioChoicePos = idx
-  st = m.audioStreams[idx]
-  m.audioIndex = ojInt(ojField(st, "Index", -1), -1)
-  label = ojStreamLabel(st)
-  restartWithTracks()
-  showToast("Audio: " + label)
-end sub
-
-sub cycleSubtitle()
-  if m.mode <> "client" or m.subtitleChoices.Count() = 0 then
-    showToast("Subtitle selection is not available for this stream.")
-    return
-  end if
-  idx = m.subtitleChoicePos + 1
-  if idx >= m.subtitleChoices.Count() or idx < 0 then idx = 0
-  m.subtitleChoicePos = idx
-  ch = m.subtitleChoices[idx]
-  m.subtitleIndex = ojInt(ojField(ch, "index", -1), -1)
-  label = ojStr(ch.label)
-  restartWithTracks()
-  showToast("Subtitles: " + label)
 end sub
 
 sub restartWithTracks()
@@ -745,6 +933,15 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if k = "back" then return true
   end if
   if k = "back" then
+    if m.menuKind <> "" then
+      closeMenu()
+      showOverlay()
+      return true
+    end if
+    if m.overlayVisible and ojStr(m.video.state) = "playing" then
+      hideOverlay()
+      return true
+    end if
     stopAndExit()
     return true
   end if
@@ -755,24 +952,86 @@ function onKeyEvent(key as string, press as boolean) as boolean
     end if
     return false
   end if
-  if k = "ok" or k = "select" or k = "play" then
-    togglePause()
-    return true
-  else if k = "left" or k = "replay" or k = "instantreplay" then
-    seekRelative(-10)
-    return true
-  else if k = "right" or k = "forward" or k = "fastforward" then
-    seekRelative(30)
-    return true
-  else if k = "up" then
-    cycleAudio()
-    return true
-  else if k = "down" then
-    cycleSubtitle()
-    return true
-  else if k = "info" or k = "options" or k = "*" then
-    toggleOverlay()
+  if m.menuKind <> "" then
+    if k = "up" and m.menuPos > 0 then
+      m.menuPos = m.menuPos - 1
+      drawMenu()
+    else if k = "down" and m.menuPos < m.menuItems.Count() - 1 then
+      m.menuPos = m.menuPos + 1
+      drawMenu()
+    else if k = "ok" then
+      chooseMenuItem()
+    else if k = "left" then
+      closeMenu()
+      showOverlay()
+    end if
     return true
   end if
-  return false
+  if k = "play" then
+    togglePause()
+  else if k = "replay" or k = "instantreplay" or k = "rewind" then
+    seekRelative(-10)
+  else if k = "fastforward" then
+    seekRelative(30)
+  else if not m.overlayVisible then
+    if k = "ok" and skipAvailable() then
+      doSkip()
+    else if k = "ok" then
+      togglePause()
+    else if k = "left" then
+      seekRelative(-10)
+    else if k = "right" then
+      seekRelative(30)
+    else if k = "up" or k = "down" or k = "options" then
+      showOverlay()
+    else
+      return false
+    end if
+  else
+    if k = "options" then
+      hideOverlay()
+      return true
+    else if k = "up" then
+      if m.focusArea = "buttons" then
+        m.focusArea = "bar"
+      else if skipAvailable() then
+        m.focusArea = "skip"
+      end if
+    else if k = "down" then
+      if m.focusArea = "skip" then
+        m.focusArea = "bar"
+      else
+        m.focusArea = "buttons"
+      end if
+    else if k = "left" or k = "right" then
+      if m.focusArea = "buttons" then
+        if k = "left" and m.buttonPos > 0 then m.buttonPos = m.buttonPos - 1
+        if k = "right" and m.buttonPos < m.buttons.Count() - 1 then m.buttonPos = m.buttonPos + 1
+      else if m.focusArea = "bar" then
+        if k = "left" then seekRelative(-10) else seekRelative(30)
+      end if
+    else if k = "ok" then
+      if m.focusArea = "skip" then
+        doSkip()
+      else if m.focusArea = "bar" then
+        togglePause()
+      else
+        id = m.buttons[m.buttonPos].id
+        if id = "back" then
+          seekRelative(-10)
+        else if id = "play" then
+          togglePause()
+        else if id = "fwd" then
+          seekRelative(30)
+        else
+          openMenu(id)
+          return true
+        end if
+      end if
+    else
+      return false
+    end if
+    showOverlay()
+  end if
+  return true
 end function
