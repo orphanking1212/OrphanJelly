@@ -1,5 +1,6 @@
 sub init()
   m.top.focusable = true
+  m.mainGroup = m.top.findNode("mainGroup")
   m.menuFocus = m.top.findNode("menuFocus")
   m.menuList = m.top.findNode("menuList")
   m.menuLabels = []
@@ -18,6 +19,7 @@ sub init()
   m.hint = m.top.findNode("hint")
   m.qcTimer = m.top.findNode("qcTimer")
   m.focusTimer = m.top.findNode("focusTimer")
+  m.kbFocusTimer = m.top.findNode("kbFocusTimer")
   m.kbPanel = m.top.findNode("keyboardPanel")
   m.kb = m.top.findNode("kb")
   m.kbTitle = m.top.findNode("kbTitle")
@@ -50,6 +52,7 @@ sub init()
   m.kbDone.observeField("buttonSelected", "onKbDone")
   m.kbCancel.observeField("buttonSelected", "onKbCancel")
   m.focusTimer.observeField("fire", "onFocusTimer")
+  m.kbFocusTimer.observeField("fire", "onKbFocusTimer")
   m.qcTimer.observeField("fire", "onQcTimer")
   m.top.observeField("activate", "onActivate")
 end sub
@@ -86,17 +89,24 @@ sub onActivate()
   m.qcChecking = false
   m.kbActive = false
   m.kbPanel.visible = false
+  if m.mainGroup <> invalid then m.mainGroup.visible = true
+  m.top.focusable = true
   m.kbTarget = ""
   m.step = 1
   gotoStep(1, 0)
-  m.status.text = "v1.2.4 - Select Server URL to enter your Jellyfin address, then choose Connect."
-  m.hint.text = "v1.2.4 rootFocus=" + ojStr(m.top.hasFocus())
+  m.status.text = "v1.2.5 - Select Server URL to enter your Jellyfin address, then choose Connect."
+  m.hint.text = "v1.2.5 rootFocus=" + ojStr(m.top.hasFocus())
   m.focusTimer.control = "start"
 end sub
 
 sub onFocusTimer()
   focusMenu()
-  m.hint.text = "v1.2.4 retryFocus=" + ojStr(m.top.hasFocus())
+  m.hint.text = "v1.2.5 retryFocus=" + ojStr(m.top.hasFocus())
+end sub
+
+sub onKbFocusTimer()
+  if not m.kbActive then return
+  if m.kb <> invalid then m.kb.setFocus(true)
 end sub
 
 sub focusMenu()
@@ -320,9 +330,10 @@ sub openTextField(target, title, initial, secure, message, rowIndex)
     if teb <> invalid then teb.secureMode = true
   end if
   m.kb.text = ojStr(initial)
+  m.top.focusable = false
+  if m.mainGroup <> invalid then m.mainGroup.visible = false
   m.kbPanel.visible = true
-  m.kb.setFocus(true)
-  m.title.text = "PANEL visible=" + ojStr(m.kbPanel.visible) + " kbFocus=" + ojStr(m.kb.hasFocus())
+  m.kbFocusTimer.control = "start"
   m.status.text = "Keyboard open for " + ojStr(target) + ". Use arrows to type; Down at bottom row for Done."
 end sub
 
@@ -343,6 +354,8 @@ sub closeKeyboard(applyText)
   m.kbTarget = ""
   m.kbRowIndex = 0
   m.kbPanel.visible = false
+  if m.mainGroup <> invalid then m.mainGroup.visible = true
+  m.top.focusable = true
   if applyText then applyFieldText(target, txt)
   renderStep(rowIndex)
   focusMenu()
