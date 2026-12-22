@@ -10,7 +10,7 @@ class DeviceIdentity {
   static String name = 'OrphanJelly';
 
   static String get authHeader =>
-      'MediaBrowser Client="OrphanJelly", Device="$name", DeviceId="$id", Version="1.0.0"';
+      'MediaBrowser Client="OrphanJelly", Device="$name", DeviceId="$id", Version="0.2.0"';
 
   static String _clean(String s) =>
       s.replaceAll(RegExp(r'[^\x20-\x7E]'), '').replaceAll(RegExp(r'["\\,]'), '').trim();
