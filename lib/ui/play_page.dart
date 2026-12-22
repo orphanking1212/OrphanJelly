@@ -46,6 +46,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   int _subIndex = -1; // server subtitle stream, -1 = off (while transcoding)
   String? _mpvAudio; // last chosen mpv audio track id (direct play)
   String? _mpvSub; // last chosen subtitle key (direct play)
+  List<({String type, Duration start, Duration end})> _segments = const [];
   bool _forceTranscode = false;
   bool _started = false;
   bool _switching = false;
@@ -235,6 +236,11 @@ class _PlayPageState extends ConsumerState<PlayPage> {
         if (match != null) _audioIndex = match.index;
       }
       await _open(Duration(microseconds: widget.args.startTicks ~/ 10));
+      ref.read(mediaApiProvider).skipSegments(s, _item!.id).then((v) {
+        if (mounted) setState(() => _segments = v);
+      }).catchError((Object e) {
+        debugPrint('[JL] no skip segments: $e');
+      });
       if (isMobile || settings.startFullscreen) await _enterFullscreen();
       _progressTimer =
           Timer.periodic(const Duration(seconds: 10), (_) => _progress());
@@ -499,6 +505,11 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     if (ModalRoute.of(context)?.isCurrent == false) return false;
     switch (b) {
       case PadButton.a:
+        final skip = _skipAt(_player.state.position);
+        if (skip != null) {
+          _skip(skip.end);
+          return true;
+        }
         _togglePlay();
       case PadButton.b:
         if (isMobile || !_fullscreen) {
@@ -599,6 +610,68 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       await _player.playOrPause();
     } catch (_) {}
     _showControls();
+  }
+
+  ({String type, Duration start, Duration end})? _skipAt(Duration p) {
+    for (final m in _segments) {
+      if (p >= m.start && p < m.end - const Duration(seconds: 2)) return m;
+    }
+    return null;
+  }
+
+  Future<void> _skip(Duration to) async {
+    try {
+      await _userSeek(to);
+    } catch (e) {
+      _snack('Skip failed: $e');
+    }
+  }
+
+  Future<void> _findSubtitles() async {
+    final item = _item;
+    final s = _session;
+    if (item == null || s == null) return;
+    final api = ref.read(mediaApiProvider);
+    try {
+      _snack('Searching for subtitles...');
+      final found = await api.searchSubtitles(s, item.id, 'eng');
+      if (!mounted) return;
+      if (found.isEmpty) {
+        _snack('No subtitles found');
+        return;
+      }
+      final id = await showModalBottomSheet<String>(
+        context: context,
+        builder: (c) => ListView(
+          children: [
+            for (final f in found)
+              ListTile(
+                title: Text('${f['Name']}'),
+                subtitle: Text('${f['ProviderName']}'),
+                onTap: () => Navigator.pop(c, '${f['Id']}'),
+              ),
+          ],
+        ),
+      );
+      if (id == null || !mounted) return;
+      final had = item.subtitleStreams.length;
+      await api.downloadSubtitle(s, item.id, id);
+      _snack('Downloading subtitle...');
+      // The server refreshes the item in the background.
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        if (!mounted || _closing) return;
+        final fresh = await api.item(s, item.id);
+        if (fresh.subtitleStreams.length > had) {
+          setState(() => _item = fresh);
+          _snack('Subtitle added. Pick it from the subtitle menu.');
+          return;
+        }
+      }
+      _snack('Downloaded. Reopen the video if it is not listed yet.');
+    } catch (e) {
+      _snack('Subtitle search failed: $e');
+    }
   }
 
   Future<void> _seekBy(int seconds) async {
@@ -766,6 +839,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
 
     if (_transcoding) {
       final choice = await _menuAt<int>(ctx, [
+        const PopupMenuItem<int>(
+            value: -2, child: Text('Find subtitles online...')),
         CheckedPopupMenuItem<int>(
           value: -1,
           checked: _subIndex == -1,
@@ -778,6 +853,10 @@ class _PlayPageState extends ConsumerState<PlayPage> {
             child: Text('${sub.title} (burned in)'),
           ),
       ]);
+      if (choice == -2) {
+        _findSubtitles();
+        return;
+      }
       if (choice != null) {
         _subIndex = choice;
         _reload();
@@ -788,6 +867,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     final embedded =
         _player.state.tracks.subtitle.where((t) => _realTrack(t.id)).toList();
     final choice = await _menuAt<String>(ctx, [
+      const PopupMenuItem<String>(
+          value: 'find', child: Text('Find subtitles online...')),
       CheckedPopupMenuItem<String>(
         value: 'off',
         checked: _mpvSub == 'off',
@@ -807,6 +888,10 @@ class _PlayPageState extends ConsumerState<PlayPage> {
         ),
     ]);
     if (choice == null) return;
+    if (choice == 'find') {
+      _findSubtitles();
+      return;
+    }
 
     try {
       if (choice == 'off') {
@@ -1274,6 +1359,21 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                           ),
                         ),
                       ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 24,
+                    bottom: 140,
+                    child: StreamBuilder<Duration>(
+                      stream: _player.stream.position,
+                      builder: (context, pos) {
+                        final m = _skipAt(pos.data ?? Duration.zero);
+                        if (m == null) return const SizedBox.shrink();
+                        return FilledButton(
+                          onPressed: () => _skip(m.end),
+                          child: Text('Skip ${m.type}'),
+                        );
+                      },
                     ),
                   ),
                   if (_error != null)
