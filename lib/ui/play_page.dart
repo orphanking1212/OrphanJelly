@@ -990,8 +990,9 @@ class _PlayPageState extends ConsumerState<PlayPage> {
 
   Widget _qualityButton() {
     return PopupMenuButton<int>(
-      icon: const Icon(Icons.high_quality),
-      tooltip: 'Quality',
+      icon: Text(_decision == null ? '…' : (_transcoding ? 'TC' : 'DP'),
+          style: const TextStyle(fontWeight: FontWeight.bold)),
+      tooltip: 'Quality (DP = direct play, TC = transcoding)',
       onSelected: (v) {
         _bitrate = v;
         _forceTranscode = false;
@@ -1025,8 +1026,67 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     _snack(Downloads.find(item.id)?.error ?? 'Download finished');
   }
 
+  Future<List<(String, String)>> _infoRows() async {
+    // mpv properties; anything unavailable on this platform is left out
+    Future<String?> prop(String key) async {
+      final v = await _getProp(key);
+      return v.isEmpty || v == 'null' || v.startsWith('<error') ? null : v;
+    }
+
+    String? rate(String? raw, int factor) {
+      final n = double.tryParse(raw ?? '');
+      return n == null ? null : '${(n * factor / 1000000).toStringAsFixed(1)} Mbps';
+    }
+
+    final audio = _player.state.track.audio;
+    final sub = _player.state.track.subtitle;
+    final w = _player.state.width, h = _player.state.height;
+    final rows = <(String, String?)>[
+      ('Mode', _modeLabel),
+      ('Filters', _enhLabel.replaceFirst('  ·  ', '')),
+      ('Resolution', w == null || h == null ? null : '$w × $h'),
+      ('Video codec', await prop('video-codec')),
+      ('Audio codec', await prop('audio-codec-name')),
+      ('Video bitrate', rate(await prop('video-bitrate'), 1)),
+      ('Audio bitrate', rate(await prop('audio-bitrate'), 1)),
+      ('Network speed', rate(await prop('cache-speed'), 8)),
+      ('Buffered', await prop('demuxer-cache-duration')),
+      ('Audio track', [audio.title, audio.language].nonNulls.join(' · ')),
+      ('Subtitles', [sub.title, sub.language].nonNulls.join(' · ')),
+    ];
+    return [
+      for (final r in rows)
+        if (r.$2 != null && r.$2!.isNotEmpty) (r.$1, r.$2!),
+    ];
+  }
+
+  void _showInfo() {
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Playback info'),
+        content: StreamBuilder<List<(String, String)>>(
+          stream: Stream.periodic(const Duration(seconds: 1))
+              .asyncMap((_) => _infoRows()),
+          builder: (context, snap) => SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final r in snap.data ?? const <(String, String)>[])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Text('${r.$1}: ${r.$2}'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _topBar() {
-    final narrow = MediaQuery.sizeOf(context).width < 640;
     return Container(
       decoration: const BoxDecoration(
         gradient: LinearGradient(
@@ -1051,12 +1111,11 @@ class _PlayPageState extends ConsumerState<PlayPage> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
-          if (_modeLabel.isNotEmpty && !narrow)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Text('$_modeLabel$_enhLabel',
-                  style: Theme.of(context).textTheme.bodySmall),
-            ),
+          IconButton(
+            icon: const Icon(Icons.info_outline),
+            tooltip: 'Playback info',
+            onPressed: _showInfo,
+          ),
           IconButton(
             icon: const Icon(Icons.download),
             tooltip: 'Download',

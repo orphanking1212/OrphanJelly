@@ -25,7 +25,7 @@ bool _isVideoLibrary(Map<String, dynamic> l) {
   return t == 'movies' || t == 'tvshows';
 }
 
-enum _HomeMenuAction { settings, universe, refresh, logout }
+enum _HomeMenuAction { downloads, group, settings, universe, refresh, logout }
 
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
@@ -196,38 +196,36 @@ class _HomePageState extends ConsumerState<HomePage>
               ],
             ),
             actions: [
-              IconButton(
-                key: const Key('home-downloads'),
-                tooltip: 'Downloads',
-                icon: const Icon(Icons.download),
-                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                    builder: (_) => const DownloadsPage())),
-              ),
-              IconButton(
-                key: const Key('home-group'),
-                tooltip: 'Watch together',
-                icon: const Icon(Icons.groups),
-                onPressed: () =>
-                    showSyncSheet(context, userName: session.userName),
-              ),
-              if (narrow)
-                PopupMenuButton<_HomeMenuAction>(
-                  key: const Key('home-menu'),
-                  tooltip: 'Menu',
-                  icon: const Icon(Icons.more_vert),
-                  onSelected: (action) {
-                    switch (action) {
-                      case _HomeMenuAction.settings:
-                        context.push('/settings');
-                      case _HomeMenuAction.universe:
-                        context.push('/universe');
-                      case _HomeMenuAction.refresh:
-                        _refresh();
-                      case _HomeMenuAction.logout:
-                        _logout();
-                    }
-                  },
-                  itemBuilder: (_) => [
+              PopupMenuButton<_HomeMenuAction>(
+                key: const Key('home-menu'),
+                tooltip: 'Menu',
+                icon: const Icon(Icons.more_vert),
+                onSelected: (action) {
+                  switch (action) {
+                    case _HomeMenuAction.downloads:
+                      Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => const DownloadsPage()));
+                    case _HomeMenuAction.group:
+                      showSyncSheet(context, userName: session.userName);
+                    case _HomeMenuAction.settings:
+                      context.push('/settings');
+                    case _HomeMenuAction.universe:
+                      context.push('/universe');
+                    case _HomeMenuAction.refresh:
+                      _refresh();
+                    case _HomeMenuAction.logout:
+                      _logout();
+                  }
+                },
+                itemBuilder: (_) => [
+                    const PopupMenuItem(
+                      value: _HomeMenuAction.downloads,
+                      child: _MenuRow(icon: Icons.download, label: 'Downloads'),
+                    ),
+                    const PopupMenuItem(
+                      value: _HomeMenuAction.group,
+                      child: _MenuRow(icon: Icons.groups, label: 'Watch together'),
+                    ),
                     const PopupMenuItem(
                       value: _HomeMenuAction.settings,
                       child: _MenuRow(icon: Icons.settings, label: 'Settings'),
@@ -243,28 +241,8 @@ class _HomePageState extends ConsumerState<HomePage>
                         label: 'Log out (${session.userName})',
                       ),
                     ),
-                  ],
-                )
-              else ...[
-                IconButton(
-                  key: const Key('home-settings'),
-                  tooltip: 'Settings',
-                  icon: const Icon(Icons.settings),
-                  onPressed: () => context.push('/settings'),
-                ),
-                IconButton(
-                  key: const Key('home-refresh'),
-                  tooltip: 'Refresh',
-                  icon: const Icon(Icons.refresh),
-                  onPressed: _refresh,
-                ),
-                IconButton(
-                  key: const Key('home-logout'),
-                  tooltip: 'Log out (${session.userName})',
-                  icon: const Icon(Icons.logout),
-                  onPressed: _logout,
-                ),
-              ],
+                ],
+              ),
             ],
           ),
         ),

@@ -244,9 +244,14 @@ class RokuReceiver extends CastReceiver {
       await _dio.post('$host/launch/dev', queryParameters: params);
     } catch (e) {
       await close();
+      if ('$e'.contains('403')) {
+        throw 'the Roku blocked the request: enable Settings > System > '
+            'Advanced system settings > Control by mobile apps';
+      }
       rethrow;
     }
-    for (var i = 0; i < 20; i++) {
+    // a server transcode can take well over 20 seconds to start
+    for (var i = 0; i < 60; i++) {
       await Future.delayed(const Duration(seconds: 1));
       final st = _lastStatus;
       if (st != null && st['state'] == 'play') return;
