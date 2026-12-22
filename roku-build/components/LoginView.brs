@@ -7,6 +7,7 @@ sub init()
   m.status = m.top.findNode("status")
   m.hint = m.top.findNode("hint")
   m.qcTimer = m.top.findNode("qcTimer")
+  m.focusTimer = m.top.findNode("focusTimer")
   m.kbPanel = m.top.findNode("keyboardPanel")
   m.kb = m.top.findNode("kb")
   m.kbTitle = m.top.findNode("kbTitle")
@@ -39,6 +40,7 @@ sub init()
   m.nav.observeField("itemSelected", "onNavSelected")
   m.kbDone.observeField("buttonSelected", "onKbDone")
   m.kbCancel.observeField("buttonSelected", "onKbCancel")
+  m.focusTimer.observeField("fire", "onFocusTimer")
   m.qcTimer.observeField("fire", "onQcTimer")
   m.top.observeField("activate", "onActivate")
 end sub
@@ -78,7 +80,15 @@ sub onActivate()
   m.kbTarget = ""
   m.step = 1
   gotoStep(1, 0)
-  m.status.text = "v1.2.0 - Select Server URL to enter your Jellyfin address, then choose Connect."
+  m.status.text = "v1.2.1 - Select Server URL to enter your Jellyfin address, then choose Connect."
+  m.hint.text = "v1.2.1 navFocus=" + ojStr(m.nav.hasFocus())
+  m.focusTimer.control = "start"
+end sub
+
+sub onFocusTimer()
+  if m.kbActive then return
+  m.nav.setFocus(true)
+  m.hint.text = "v1.2.1 retryFocus=" + ojStr(m.nav.hasFocus())
 end sub
 
 sub cancelQuickConnect()
@@ -198,7 +208,8 @@ sub onNavSelected()
     return
   end if
 
-  m.status.text = "Selected action: " + action
+  m.title.text = "CLICK: " + action + " #" + ojStr(idx)
+  m.status.text = "Selected action: " + action + " (actions=" + ojStr(m.actions.Count()) + ")"
   if action = "edit_server" then
     openTextField("server", "Jellyfin server URL", m.server, false, "Enter the full address, for example http://192.168.1.10:8096", idx)
   else if action = "server_connect" then
@@ -244,6 +255,7 @@ sub onNavSelected()
 end sub
 
 sub openTextField(target, title, initial, secure, message, rowIndex)
+  m.title.text = "OPENING: " + ojStr(target)
   m.status.text = "Opening keyboard for " + ojStr(target) + "..."
   m.kbActive = true
   m.kbTarget = target
@@ -255,6 +267,7 @@ sub openTextField(target, title, initial, secure, message, rowIndex)
   m.kb.text = ojStr(initial)
   m.kbPanel.visible = true
   m.kb.setFocus(true)
+  m.title.text = "PANEL visible=" + ojStr(m.kbPanel.visible) + " kbFocus=" + ojStr(m.kb.hasFocus())
   m.status.text = "Keyboard open for " + ojStr(target) + ". Use arrows to type; Down at bottom row for Done."
 end sub
 
