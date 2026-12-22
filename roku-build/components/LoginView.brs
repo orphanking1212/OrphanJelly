@@ -98,14 +98,14 @@ sub onActivate()
   m.kbTarget = ""
   m.step = 1
   gotoStep(1, 0)
-  m.status.text = "v1.8.9 - Select Server URL to enter your Jellyfin address, then choose Connect."
-  m.hint.text = "v1.8.9 rootFocus=" + ojStr(m.top.hasFocus())
+  m.status.text = "v1.9.10 - Select Server URL to enter your Jellyfin address, then choose Connect."
+  m.hint.text = "v1.9.10 rootFocus=" + ojStr(m.top.hasFocus())
   m.focusTimer.control = "start"
 end sub
 
 sub onFocusTimer()
   focusMenu()
-  m.hint.text = "v1.8.9 retryFocus=" + ojStr(m.top.hasFocus())
+  m.hint.text = "v1.9.10 retryFocus=" + ojStr(m.top.hasFocus())
 end sub
 
 sub onKbFocusTimer()
@@ -324,7 +324,10 @@ end sub
 sub openTextField(target, title, initial, secure, message, rowIndex)
   m.title.text = "OPENING: " + ojStr(target)
   m.status.text = "Opening keyboard for " + ojStr(target) + "..."
-  dlg = CreateObject("roSGNode", "KeyboardDialog")
+  dlg = CreateObject("roSGNode", "StandardKeyboardDialog")
+  if dlg = invalid then
+    dlg = CreateObject("roSGNode", "KeyboardDialog")
+  end if
   if dlg = invalid then
     m.status.text = "Text entry is not available on this Roku device."
     return
@@ -332,13 +335,20 @@ sub openTextField(target, title, initial, secure, message, rowIndex)
   dlg.title = title
   dlg.text = ojStr(initial)
   dlg.buttons = ["OK", "Cancel"]
+  if dlg.hasField("message") then
+    if message <> "" then dlg.message = [message]
+  end if
+  if dlg.hasField("keyboardDomain") then
+    if secure then
+      dlg.keyboardDomain = "password"
+    else
+      dlg.keyboardDomain = "generic"
+    end if
+  end if
   dlg.observeField("buttonSelected", "onKeyboardSelected")
   if secure then
-    kb = dlg.keyboard
-    if kb <> invalid then
-      teb = kb.textEditBox
-      if teb <> invalid then teb.secureMode = true
-    end if
+    teb = dlg.textEditBox
+    if teb <> invalid then teb.secureMode = true
   end if
   scene = m.top.getScene()
   if scene = invalid then
