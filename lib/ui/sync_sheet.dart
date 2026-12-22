@@ -3,7 +3,7 @@ import '../core/api/sync_play.dart';
 
 /// Start, join or leave a group, and pick what the group watches.
 Future<void> showSyncSheet(BuildContext context,
-        {required String itemId,
+        {String itemId = '',
         required String userName,
         int startTicks = 0}) =>
     showModalBottomSheet<void>(
@@ -53,6 +53,7 @@ class _SyncSheetState extends State<_SyncSheet> {
                       style: Theme.of(context).textTheme.titleLarge),
                   if (_error != null) Text(_error!),
                   if (name != null) ...[
+                    if (widget.itemId.isNotEmpty)
                     ListTile(
                       leading: const Icon(Icons.play_arrow),
                       title: const Text('Play this for the group'),

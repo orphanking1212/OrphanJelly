@@ -11,6 +11,7 @@ import 'core/providers/settings_provider.dart';
 import 'core/theme/app_backdrop.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/server_theme.dart';
+import 'core/update_checker.dart';
 import 'ui/boot_page.dart';
 import 'ui/connect_page.dart';
 import 'ui/controller_navigation.dart';
@@ -41,6 +42,7 @@ Future<void> main() async {
     }
   };
   runApp(const ProviderScope(child: OrphanJellyApp()));
+  UpdateChecker.start(_router);
 }
 
 final _router = GoRouter(
