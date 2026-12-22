@@ -14,7 +14,15 @@
     <Label id="stepLabel" translation="[150,128]" width="980" height="30" text="Step 1 of 3" font="font:SmallBoldSystemFont" color="0xFFD54AFF" />
     <Label id="subtitle" translation="[150,160]" width="980" height="38" text="Connect to your Jellyfin server" font="font:MediumSystemFont" color="0xD8E0F2FF" />
     <Label id="serverInfo" translation="[150,204]" width="980" height="32" text="" font="font:SmallSystemFont" color="0x8FA0C4FF" />
-    <LabelList id="nav" translation="[150,252]" width="980" height="300" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" color="0xFFFFFFFF" focusedColor="0xFFD54AFF" itemSize="[980,48]" itemSpacing="[0,4]" />
+    <Rectangle id="menuFocus" translation="[150,252]" width="980" height="48" color="0x263559FF" visible="false" />
+    <Group id="menuList" translation="[150,252]">
+      <Label id="menuLabel0" translation="[10,2]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
+      <Label id="menuLabel1" translation="[10,54]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
+      <Label id="menuLabel2" translation="[10,106]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
+      <Label id="menuLabel3" translation="[10,158]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
+      <Label id="menuLabel4" translation="[10,210]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
+      <Label id="menuLabel5" translation="[10,262]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
+    </Group>
     <Label id="status" translation="[150,566]" width="980" height="72" font="font:SmallSystemFont" color="0xFFD54AFF" wrap="true" />
     <Label id="hint" translation="[150,640]" width="980" height="26" font="font:SmallSystemFont" color="0x8FA0C4FF" />
     <Timer id="qcTimer" repeat="true" duration="3" />
