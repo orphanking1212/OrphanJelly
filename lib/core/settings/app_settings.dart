@@ -120,7 +120,7 @@ enum HardwareDecodeMode {
   });
 
   final String mpvValue;
-  String get platformValue => Platform.isAndroid
+  String get platformValue => Platform.isAndroid || Platform.isIOS
       ? 'auto-safe'
       :
       this == vaapiCopy && !Platform.isLinux ? 'auto-copy' : mpvValue;
@@ -145,12 +145,17 @@ enum HardwareDecodeMode {
 /// light sharpening. Voice mode (0-2): mpv audio chain (EQ lifting speech,
 /// then compressor + limiter).
 Map<String, String> videoProps(int level) {
-  if (Platform.isAndroid) {
-    // lighter video path for phones and TV sticks
+  if (Platform.isAndroid || Platform.isIOS) {
+    // Phones, tablets and TV sticks: GPU-only polish. No CPU `vf` chain and
+    // no user shaders, which are too heavy for mobile hardware.
+    final m = level.clamp(0, 3).toInt();
     return {
       'scale': 'bilinear',
       'cscale': 'bilinear',
-      'deband': 'no',
+      'deband': m == 0 ? 'no' : 'yes',
+      'deband-iterations': '1',
+      'contrast': const ['0', '0', '2', '4'][m],
+      'saturation': const ['0', '0', '4', '6'][m],
       'vf': '',
       'glsl-shaders': '',
     };
