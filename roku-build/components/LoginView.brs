@@ -18,6 +18,7 @@ sub init()
   m.qcChecking = false
   m.dlg = invalid
   m.dlgTarget = ""
+  m.dlgText = ""
   m.dlgRowIndex = 0
   m.tasks = []
   m.reqSeq = 0
@@ -232,52 +233,32 @@ sub onNavSelected()
 end sub
 
 sub openTextField(target, title, initial, secure, message, rowIndex)
-  dlg = CreateObject("roSGNode", "StandardKeyboardDialog")
-  isStandard = true
-  if dlg = invalid then
-    isStandard = false
-    dlg = CreateObject("roSGNode", "KeyboardDialog")
-  end if
+  dlg = CreateObject("roSGNode", "KeyboardDialog")
   if dlg = invalid then
     m.status.text = "Text entry is not available on this Roku device."
     return
   end if
 
   dlg.title = title
-  if isStandard then
-    if message <> "" then dlg.message = [message]
-    dlg.keyboardDomain = "generic"
-    if target = "password" or target = "seerr_pass" or target = "seerr_key" then
-      dlg.keyboardDomain = "password"
-    else if target = "server" or target = "seerr_url" or target = "username" or target = "seerr_user" then
-      dlg.keyboardDomain = "alphanumeric"
-    end if
-  else
-    if message <> "" then dlg.message = message
-  end if
+  if message <> "" then dlg.message = message
   dlg.buttons = ["OK", "Cancel"]
   dlg.text = ojStr(initial)
 
   if secure then
-    if isStandard then
-      if dlg.hasField("textEditBox") then
-        teb = dlg.textEditBox
-        if teb <> invalid and teb.hasField("secureMode") then teb.secureMode = true
-      end if
-    else
-      if dlg.hasField("keyboard") then
-        kb = dlg.keyboard
-        if kb <> invalid then
-          teb = kb.textEditBox
-          if teb <> invalid then teb.secureMode = true
-        end if
+    if dlg.hasField("keyboard") then
+      kb = dlg.keyboard
+      if kb <> invalid then
+        teb = kb.textEditBox
+        if teb <> invalid then teb.secureMode = true
       end if
     end if
   end if
 
   dlg.observeField("buttonSelected", "onKeyboardSelected")
+  dlg.observeField("text", "onKeyboardText")
   m.dlg = dlg
   m.dlgTarget = target
+  m.dlgText = ojStr(initial)
   m.dlgRowIndex = rowIndex
   scene = m.top.getScene()
   if scene = invalid then
@@ -289,11 +270,17 @@ sub openTextField(target, title, initial, secure, message, rowIndex)
   scene.dialog = dlg
 end sub
 
+sub onKeyboardText(ev)
+  if m.dlg = invalid then return
+  data = ev.getData()
+  if data <> invalid then m.dlgText = ojRawStr(data)
+end sub
+
 sub onKeyboardSelected()
   dlg = m.dlg
   if dlg = invalid then return
   btn = ojInt(dlg.buttonSelected, 1)
-  txt = ojRawStr(dlg.text)
+  txt = m.dlgText
   target = m.dlgTarget
   rowIndex = m.dlgRowIndex
 
@@ -302,6 +289,7 @@ sub onKeyboardSelected()
   if scene <> invalid then scene.dialog = invalid
   m.dlg = invalid
   m.dlgTarget = ""
+  m.dlgText = ""
 
   if btn = 0 then applyFieldText(target, txt)
   renderStep(rowIndex)
