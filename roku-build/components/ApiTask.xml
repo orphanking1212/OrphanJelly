@@ -15,6 +15,8 @@
     <field id="ok" type="boolean" />
     <field id="status" type="integer" />
     <field id="response" type="string" />
+    <field id="responseHeaders" type="assocarray" />
+    <field id="setCookie" type="string" />
     <field id="error" type="string" />
   </interface>
 </component>

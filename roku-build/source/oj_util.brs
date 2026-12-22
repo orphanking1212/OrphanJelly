@@ -332,6 +332,8 @@ function ojNormalizeServer(url)
     u = "http://" + u
   end if
   while Len(u) > 1 and ojEndsWith(u, "/")
+    low2 = LCase(u)
+    if low2 = "http://" or low2 = "https://" then exit while
     u = Mid(u, 0, Len(u) - 1)
   end while
   return u

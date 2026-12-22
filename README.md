@@ -38,8 +38,9 @@ for the full flow and protocol.
 
 ## Roku channel
 
-The full channel lives in [`roku-build/`](roku-build). It supports Jellyfin
-login and Quick Connect, libraries, home rows, search, details, playback,
-resume, favorites/watched, audio/subtitle tracks, progress reporting and next
-episode. Build and sideload instructions are in
+The full channel lives in [`roku-build/`](roku-build). It supports a three-step
+setup (Jellyfin server connect, Jellyfin login or Quick Connect, optional
+Overseerr/Jellyseerr/Seerr login), libraries, home rows, search, details,
+playback, resume, favorites/watched, audio/subtitle tracks, progress reporting
+and next episode. Build and sideload instructions are in
 [`roku-build/README.md`](roku-build/README.md#sideloading).

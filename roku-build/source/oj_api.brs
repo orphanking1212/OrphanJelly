@@ -16,7 +16,7 @@ function ojParseJson(text)
 end function
 
 function ojHttpRequest(method, url, headers, body, timeout)
-  result = { status: 0, body: "", error: "" }
+  result = { status: 0, body: "", error: "", headers: {} }
   u = ojTrim(ojStr(url))
   if u = "" then
     result.error = "No URL for request"
@@ -73,6 +73,10 @@ function ojHttpRequest(method, url, headers, body, timeout)
   responseBody = event.GetString()
   if responseBody = invalid then responseBody = ""
   result.body = responseBody
+  resHeaders = event.GetResponseHeaders()
+  if resHeaders <> invalid and type(resHeaders) = "roAssociativeArray" then
+    result.headers = resHeaders
+  end if
   if code = 0 then
     reason = event.GetFailureReason()
     if reason = invalid or reason = "" then reason = "Network error"
@@ -191,6 +195,7 @@ function ojLoadSession()
   sess.userId = ojTrim(ojStr(sec.Read("userId")))
   sess.userName = ojTrim(ojStr(sec.Read("userName")))
   sess.serverName = ojTrim(ojStr(sec.Read("serverName")))
+  sess.lastUser = ojTrim(ojStr(sec.Read("lastUser")))
   sess.deviceId = ojDeviceId()
   return sess
 end function
@@ -202,13 +207,145 @@ function ojSaveSession(server, token, userId, userName, serverName)
   sec.Write("userId", ojStr(userId))
   sec.Write("userName", ojStr(userName))
   sec.Write("serverName", ojStr(serverName))
+  if ojTrim(ojStr(userName)) <> "" then sec.Write("lastUser", ojTrim(ojStr(userName)))
   sec.Flush()
 end function
 
-function ojSaveServer(server)
+function ojSaveServer(server, serverName)
   sec = CreateObject("roRegistrySection", "OrphanJelly")
   sec.Write("server", ojNormalizeServer(server))
+  if serverName <> invalid then sec.Write("serverName", ojStr(serverName))
   sec.Flush()
+end function
+
+function ojLoadSeerr()
+  sec = CreateObject("roRegistrySection", "OrphanJelly")
+  s = {}
+  s.url = ojNormalizeServer(ojStr(sec.Read("seerrUrl")))
+  s.apiKey = ojTrim(ojStr(sec.Read("seerrApiKey")))
+  s.sessionCookie = ojTrim(ojStr(sec.Read("seerrSessionCookie")))
+  s.userName = ojTrim(ojStr(sec.Read("seerrUserName")))
+  s.connected = s.url <> "" and (s.apiKey <> "" or s.sessionCookie <> "")
+  return s
+end function
+
+function ojSaveSeerr(url, apiKey, sessionCookie, userName)
+  sec = CreateObject("roRegistrySection", "OrphanJelly")
+  sec.Write("seerrUrl", ojNormalizeServer(url))
+  sec.Write("seerrApiKey", ojStr(apiKey))
+  sec.Write("seerrSessionCookie", ojStr(sessionCookie))
+  sec.Write("seerrUserName", ojStr(userName))
+  sec.Flush()
+end function
+
+function ojClearSeerr()
+  sec = CreateObject("roRegistrySection", "OrphanJelly")
+  sec.Write("seerrUrl", "")
+  sec.Write("seerrApiKey", "")
+  sec.Write("seerrSessionCookie", "")
+  sec.Write("seerrUserName", "")
+  sec.Flush()
+end function
+
+function ojSeerrHeaders(seerr, includeJson)
+  h = {}
+  h.AddReplace("Accept", "application/json")
+  if includeJson then h.AddReplace("Content-Type", "application/json")
+  cookie = ojTrim(ojStr(ojField(seerr, "sessionCookie", "")))
+  key = ojTrim(ojStr(ojField(seerr, "apiKey", "")))
+  if cookie <> "" then
+    h.AddReplace("Cookie", cookie)
+  else if key <> "" then
+    h.AddReplace("X-Api-Key", key)
+  end if
+  return h
+end function
+
+function ojSeerrRequest(seerr, method, path, params, body, timeout)
+  if seerr = invalid then return ojRequest(method, "", {}, body, timeout)
+  url = ojMakeUrl(ojField(seerr, "url", ""), path, params)
+  headers = ojSeerrHeaders(seerr, body <> invalid)
+  return ojRequest(method, url, headers, body, timeout)
+end function
+
+function ojSeerrAuthRequest(baseUrl, method, identifier, password)
+  seerr = {}
+  seerr.url = ojNormalizeServer(baseUrl)
+  if method = "local" then
+    body = {}
+    body.AddReplace("email", ojStr(identifier))
+    body.AddReplace("password", ojStr(password))
+    return ojSeerrRequest(seerr, "POST", "/api/v1/auth/local", invalid, body, 15000)
+  end if
+  body = {}
+  body.AddReplace("username", ojStr(identifier))
+  body.AddReplace("email", ojStr(identifier))
+  body.AddReplace("password", ojStr(password))
+  return ojSeerrRequest(seerr, "POST", "/api/v1/auth/jellyfin", invalid, body, 15000)
+end function
+
+function ojCookieValueFromHeader(raw, cookieName)
+  s = ojStr(raw)
+  name = ojStr(cookieName)
+  target = LCase(name) + "="
+  low = LCase(s)
+  idx = ojIndexOf(low, target)
+  while idx >= 0
+    okStart = true
+    if idx > 0 then
+      prev = Mid(s, idx - 1, 1)
+      if prev <> " " and prev <> Chr(10) and prev <> Chr(13) and prev <> "," and prev <> ";" then
+        okStart = false
+      end if
+    end if
+    if okStart then
+      rest = Mid(s, idx, Len(s) - idx)
+      endIdx = Len(rest)
+      for each sep in [";", ",", Chr(13), Chr(10)]
+        p = ojIndexOf(rest, sep)
+        if p >= 0 and p < endIdx then endIdx = p
+      end for
+      pair = ojTrim(Mid(rest, 0, endIdx))
+      if Len(pair) > Len(name) + 1 then return pair
+    end if
+    idx = ojIndexOfFrom(low, target, idx + 1)
+  end while
+  return ""
+end function
+
+function ojExtractSetCookie(headers, cookieName)
+  if headers = invalid then return ""
+  if type(headers) <> "roAssociativeArray" then return ""
+  for each k in headers
+    if LCase(ojStr(k)) = "set-cookie" then
+      v = headers[k]
+      vt = type(v)
+      if vt = "roArray" then
+        for each part in v
+          c = ojCookieValueFromHeader(ojStr(part), cookieName)
+          if c <> "" then return c
+        end for
+      else if vt = "roAssociativeArray" then
+        for each kk in v
+          c = ojCookieValueFromHeader(ojStr(v[kk]), cookieName)
+          if c <> "" then return c
+        end for
+      else
+        c = ojCookieValueFromHeader(ojStr(v), cookieName)
+        if c <> "" then return c
+      end if
+    end if
+  end for
+  return ""
+end function
+
+function ojSeerrConnected(seerr)
+  if seerr = invalid then return false
+  url = ojTrim(ojStr(ojField(seerr, "url", "")))
+  if url = "" then return false
+  cookie = ojTrim(ojStr(ojField(seerr, "sessionCookie", "")))
+  key = ojTrim(ojStr(ojField(seerr, "apiKey", "")))
+  return cookie <> "" or key <> ""
 end function
 
 function ojClearSession()
