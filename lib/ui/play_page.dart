@@ -15,6 +15,8 @@ import '../core/providers/media_providers.dart';
 import '../core/providers/settings_provider.dart';
 import 'cast_sheet.dart';
 import 'sync_sheet.dart';
+import 'pip.dart';
+import '../core/downloads.dart';
 import '../core/api/remote_control.dart';
 import '../core/api/sync_play.dart';
 
@@ -73,6 +75,9 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     SyncPlay.player = _onGroup;
     _player = Player();
     _video = VideoController(_player);
+    Pip.init(onClosed: _player.pause).then((_) {
+      if (mounted) setState(() {});
+    });
     _subs.add(_player.stream.position.listen((p) {
       if (p > Duration.zero) _lastPos = p;
     }));
@@ -485,6 +490,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   @override
   void dispose() {
     Gamepad.handlers.remove(_onPad);
+    Pip.exit();
     _stall?.cancel();
     if (SyncPlay.player == _onGroup) SyncPlay.player = null;
     if (RemoteControl.player == _onRemote) RemoteControl.player = null;
@@ -1003,6 +1009,22 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   }
 
   // ------------------------------------------------------------------ UI
+  Future<void> _download() async {
+    final s = _session;
+    final item = _item;
+    if (s == null || item == null) return;
+    await Downloads.load();
+    final old = Downloads.find(item.id);
+    if (old != null && old.error == null) {
+      _snack(old.progress == 1 ? 'Already downloaded' : 'Already downloading');
+      return;
+    }
+    _snack('Download started');
+    await Downloads.start(s, item);
+    if (!mounted) return;
+    _snack(Downloads.find(item.id)?.error ?? 'Download finished');
+  }
+
   Widget _topBar() {
     final narrow = MediaQuery.sizeOf(context).width < 640;
     return Container(
@@ -1034,6 +1056,17 @@ class _PlayPageState extends ConsumerState<PlayPage> {
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Text('$_modeLabel$_enhLabel',
                   style: Theme.of(context).textTheme.bodySmall),
+            ),
+          IconButton(
+            icon: const Icon(Icons.download),
+            tooltip: 'Download',
+            onPressed: _download,
+          ),
+          if (Pip.supported)
+            IconButton(
+              icon: const Icon(Icons.picture_in_picture_alt),
+              tooltip: 'Picture in picture',
+              onPressed: Pip.enter,
             ),
           if (isMobile) ...[
             _qualityButton(),
@@ -1289,7 +1322,46 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<bool>(
+        valueListenable: Pip.active,
+        builder: (context, small, _) => small ? _pipView() : _playerUi(context),
+      );
+
+  /// Video only. Phones use the system's own window buttons.
+  Widget _pipView() => Scaffold(
+        backgroundColor: Colors.black,
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: Video(
+                controller: _video,
+                controls: NoVideoControls,
+                fill: Colors.black,
+                pauseUponEnteringBackgroundMode: false,
+              ),
+            ),
+            if (!isMobile)
+              Positioned(
+                top: 4,
+                right: 4,
+                child: Row(children: [
+                  IconButton.filledTonal(
+                    icon: const Icon(Icons.play_arrow),
+                    tooltip: 'Play or pause',
+                    onPressed: _togglePlay,
+                  ),
+                  IconButton.filledTonal(
+                    icon: const Icon(Icons.open_in_full),
+                    tooltip: 'Back to full player',
+                    onPressed: Pip.exit,
+                  ),
+                ]),
+              ),
+          ],
+        ),
+      );
+
+  Widget _playerUi(BuildContext context) {
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
