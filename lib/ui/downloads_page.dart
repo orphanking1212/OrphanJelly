@@ -1,10 +1,11 @@
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
-import 'package:media_kit/media_kit.dart';
-import 'package:media_kit_video/media_kit_video.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/api/media_api.dart';
 import '../core/downloads.dart';
+import 'local_player.dart';
+import 'player_host.dart';
+import 'widgets.dart';
 
 class DownloadButton extends StatefulWidget {
   final MediaItem item;
@@ -62,8 +63,9 @@ class _DownloadsPageState extends State<DownloadsPage> {
   Future<void> _play(Download d) async {
     final file = await Downloads.file(d.id);
     if (!mounted) return;
+    PlayerHost.close();
     await Navigator.of(context).push(MaterialPageRoute(
-        builder: (_) => _LocalPlayer(path: file.path, title: d.title)));
+        builder: (_) => LocalPlayer(path: file.path, download: d)));
   }
 
   @override
@@ -108,7 +110,10 @@ class _DownloadsPageState extends State<DownloadsPage> {
           if (d.error != null)
             Text(d.error!, maxLines: 2)
           else if (d.progress < 1)
-            LinearProgressIndicator(value: d.progress),
+            LinearProgressIndicator(value: d.progress)
+          else if (d.positionMs > 0)
+            Text('Resume at ${formatTicks(d.positionMs * 10000)}',
+                style: Theme.of(context).textTheme.bodySmall),
           if (d.progress == 1 || d.error != null)
             IconButton(
               tooltip: 'Delete',
@@ -116,72 +121,5 @@ class _DownloadsPageState extends State<DownloadsPage> {
               onPressed: () => Downloads.remove(d.id),
             ),
         ],
-      );
-}
-
-class _LocalPlayer extends StatefulWidget {
-  final String path, title;
-  const _LocalPlayer({required this.path, required this.title});
-
-  @override
-  State<_LocalPlayer> createState() => _LocalPlayerState();
-}
-
-class _LocalPlayerState extends State<_LocalPlayer> {
-  final _player = Player();
-  late final _video = VideoController(_player);
-
-  @override
-  void initState() {
-    super.initState();
-    _player.open(Media(widget.path));
-  }
-
-  @override
-  void dispose() {
-    _player.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(title: Text(widget.title)),
-        body: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                  child: Video(controller: _video, controls: NoVideoControls)),
-              StreamBuilder<Duration>(
-                stream: _player.stream.position,
-                builder: (context, snap) {
-                  final total = _player.state.duration.inMilliseconds.toDouble();
-                  final max = total > 0 ? total : 1.0;
-                  final now = (snap.data?.inMilliseconds.toDouble() ?? 0)
-                      .clamp(0.0, max)
-                      .toDouble();
-                  return Row(
-                    children: [
-                      IconButton(
-                        autofocus: true,
-                        icon: const Icon(Icons.play_arrow),
-                        tooltip: 'Play or pause',
-                        onPressed: _player.playOrPause,
-                      ),
-                      Expanded(
-                        child: Slider(
-                          value: now,
-                          max: max,
-                          onChanged: (x) => _player
-                              .seek(Duration(milliseconds: x.round())),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
       );
 }

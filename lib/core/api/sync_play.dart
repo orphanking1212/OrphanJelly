@@ -18,6 +18,9 @@ class SyncPlay {
 
   static Session? _session;
   static String _entry = ''; // the group's current playlist entry
+
+  /// Whether the group's queue holds something after the current entry.
+  static bool hasNext = false;
   static Duration _offset = Duration.zero; // server clock minus ours
   static Timer? _due;
 
@@ -29,6 +32,7 @@ class SyncPlay {
   static void _reset() {
     _due?.cancel();
     _entry = '';
+    hasNext = false;
     group.value = null;
   }
 
@@ -68,12 +72,43 @@ class SyncPlay {
     } catch (_) {}
   }
 
-  static Future<void> playItem(String itemId, int ticks) =>
+  /// Starts an item for the group. With [followOn], an episode brings the
+  /// rest of its series along so the group carries on by itself.
+  static Future<void> playItem(String itemId, int ticks,
+          {bool followOn = true}) async =>
       _post('SetNewQueue', {
-        'PlayingQueue': [itemId],
+        'PlayingQueue': followOn ? await _withFollowing(itemId) : [itemId],
         'PlayingItemPosition': 0,
         'StartPositionTicks': ticks,
       });
+
+  static Future<List<String>> _withFollowing(String itemId) async {
+    final user = _session?.userId;
+    try {
+      final item = (await _dio()
+              .get('/Items/$itemId', queryParameters: {'userId': user}))
+          .data;
+      final series = item['SeriesId'];
+      if (item['Type'] != 'Episode' || series == null) return [itemId];
+      final list = (await _dio().get('/Shows/$series/Episodes',
+              queryParameters: {'userId': user, 'isMissing': false}))
+          .data['Items'] as List;
+      return episodesFrom(itemId, list.cast<Map<String, dynamic>>());
+    } catch (_) {
+      return [itemId];
+    }
+  }
+
+  /// [itemId] and up to 50 episodes after it, in viewing order.
+  static List<String> episodesFrom(
+      String itemId, List<Map<String, dynamic>> episodes) {
+    final at = episodes.indexWhere((e) => e['Id'] == itemId);
+    if (at < 0) return [itemId];
+    return [for (final e in episodes.skip(at).take(51)) e['Id'] as String];
+  }
+
+  static Future<void> next() =>
+      _quiet('NextItem', {'PlaylistItemId': _entry});
 
   // Requests: the server answers every member with a timed command.
   static Future<void> pause() => _quiet('Pause');
@@ -129,6 +164,7 @@ class SyncPlay {
         final list = d['Playlist'] as List;
         final i = (d['PlayingItemIndex'] as num).toInt();
         if (i < 0 || i >= list.length) return;
+        hasNext = i + 1 < list.length;
         final entry = list[i]['PlaylistItemId'] as String;
         if (entry == _entry) return;
         _entry = entry;

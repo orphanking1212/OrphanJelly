@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers/settings_provider.dart';
@@ -146,6 +147,17 @@ class PlaybackSettingsView extends ConsumerWidget {
               value: st.startFullscreen,
               onChanged: (v) =>
                   saveSetting(context, notifier.setStartFullscreen(v)),
+            ),
+            SettingsSwitchTile(
+              key: const Key('setting-auto-pip'),
+              icon: Icons.picture_in_picture_alt,
+              title: 'Automatic picture in picture',
+              subtitle: Platform.isAndroid
+                  ? 'Keep watching in a small window when you press Back or '
+                      'leave the app.'
+                  : 'Keep watching in a small window when you press Back.',
+              value: st.autoPip,
+              onChanged: (v) => saveSetting(context, notifier.setAutoPip(v)),
             ),
           ],
         ),

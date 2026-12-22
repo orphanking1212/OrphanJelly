@@ -21,6 +21,7 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
   static const autoplayNextKey = 'autoplay_next';
   static const resumePlaybackKey = 'resume_playback';
   static const startFullscreenKey = 'start_fullscreen';
+  static const autoPipKey = 'auto_pip';
   static const subtitleSizeKey = 'subtitle_size';
   static const audioLanguageKey = 'audio_language';
   static const useServerThemeKey = 'use_server_theme';
@@ -41,6 +42,7 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
     autoplayNextKey,
     resumePlaybackKey,
     startFullscreenKey,
+    autoPipKey,
     subtitleSizeKey,
     audioLanguageKey,
     useServerThemeKey,
@@ -98,6 +100,7 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
       resumePlayback: _read<bool>(prefs, resumePlaybackKey, d.resumePlayback),
       startFullscreen:
           _read<bool>(prefs, startFullscreenKey, d.startFullscreen),
+      autoPip: _read<bool>(prefs, autoPipKey, d.autoPip),
       subtitleSize: _read<int>(prefs, subtitleSizeKey, d.subtitleSize)
           .clamp(0, kSubtitleSizeLabels.length - 1)
           .toInt(),
@@ -130,6 +133,7 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
       prefs.setBool(autoplayNextKey, settings.autoplayNext),
       prefs.setBool(resumePlaybackKey, settings.resumePlayback),
       prefs.setBool(startFullscreenKey, settings.startFullscreen),
+      prefs.setBool(autoPipKey, settings.autoPip),
       prefs.setInt(subtitleSizeKey, settings.subtitleSize),
       prefs.setString(audioLanguageKey, settings.audioLanguage),
       prefs.setBool(useServerThemeKey, settings.useServerTheme),

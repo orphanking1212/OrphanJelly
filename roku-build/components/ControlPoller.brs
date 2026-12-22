@@ -6,7 +6,7 @@ sub runPoller()
   base = ojTrim(ojStr(m.top.controlUrl))
   if base = "" then return
   while ojEndsWith(base, "/")
-    base = Mid(base, 0, Len(base) - 1)
+    base = ojMid(base, 0, Len(base) - 1)
   end while
   since = ojInt(m.top.since, 0)
   if since < 0 then since = 0

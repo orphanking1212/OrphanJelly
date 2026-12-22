@@ -8,12 +8,18 @@
     <field id="viewEvent" type="assocarray" alwaysNotify="true" />
   </interface>
   <children>
-    <Rectangle width="1280" height="720" color="0x0B1020FF" />
-    <Label id="title" translation="[60,34]" width="1160" height="62" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
-    <Label id="meta" translation="[60,98]" width="1160" height="34" font="font:SmallBoldSystemFont" color="0xB8C4DEFF" />
-    <Label id="overview" translation="[60,136]" width="1160" height="96" font="font:SmallSystemFont" color="0xD8E0F2FF" wrap="true" />
-    <Label id="status" translation="[60,238]" width="1160" height="30" font="font:SmallSystemFont" color="0xFFD54AFF" />
-    <LabelList id="list" translation="[60,274]" width="1160" height="380" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" color="0xFFFFFFFF" focusedColor="0xFFD54AFF" itemSize="[1160,50]" itemSpacing="[0,6]" />
-    <Label id="hint" translation="[60,684]" width="1160" height="28" font="font:SmallSystemFont" color="0x8FA0C4FF" text="OK: select    Back: home" />
+    <Rectangle width="1280" height="720" color="0x111014FF" />
+    <Poster id="themeBg" width="1280" height="720" />
+    <Poster id="backdrop" width="1280" height="720" loadDisplayMode="scaleToZoom" />
+    <Rectangle id="shade" width="1280" height="720" color="0x111014CC" />
+    <Poster id="art" translation="[60,40]" width="260" height="390" loadDisplayMode="scaleToFit" />
+    <Label id="title" translation="[440,40]" width="780" height="56" font="font:LargeBoldSystemFont" color="0xE9D5FFFF" />
+    <Label id="meta" translation="[440,100]" width="780" height="30" font="font:SmallBoldSystemFont" color="0xB5B0C4FF" />
+    <Label id="overview" translation="[440,176]" width="780" height="104" font="font:SmallSystemFont" color="0xF2EFF8FF" wrap="true" />
+    <Label id="status" translation="[440,356]" width="780" height="28" font="font:SmallSystemFont" color="0xB9A7FFFF" />
+    <Group id="chips" translation="[440,136]" />
+    <Label id="cast" translation="[440,286]" width="780" height="64" wrap="true" maxLines="2" font="font:SmallestSystemFont" color="0xB5B0C4FF" />
+    <MarkupList id="list" itemComponentName="OjRow" translation="[60,394]" numRows="3" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" color="0xFFFFFFFF" focusedColor="0xB9A7FFFF" itemSize="[1160,90]" itemSpacing="[0,6]" />
+    <Label id="hint" visible="false" translation="[60,684]" width="1160" height="28" font="font:SmallSystemFont" color="0x918CA3FF" text="OK: select    Back: home" />
   </children>
 </component>

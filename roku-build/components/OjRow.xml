@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="OjRow" extends="Group">
+  <script type="text/brightscript" uri="OjRow.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
+  <interface>
+    <field id="itemContent" type="node" onChange="onContent" />
+  </interface>
+  <children>
+    <Poster id="thumb" translation="[10,4]" width="146" height="82" loadDisplayMode="scaleToZoom" />
+    <Label id="name" width="970" height="30" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+    <Label id="sub" translation="[172,32]" width="970" height="22" font="font:SmallestSystemFont" color="0xB5B0C4FF" />
+    <Label id="desc" translation="[172,56]" width="970" height="30" font="font:SmallestSystemFont" color="0xF2EFF8FF" />
+  </children>
+</component>

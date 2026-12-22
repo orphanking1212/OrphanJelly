@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/api/sync_play.dart';
+import '../core/providers/settings_provider.dart';
 
 /// Start, join or leave a group, and pick what the group watches.
 Future<void> showSyncSheet(BuildContext context,
@@ -13,17 +15,17 @@ Future<void> showSyncSheet(BuildContext context,
       builder: (_) => _SyncSheet(itemId, userName, startTicks),
     );
 
-class _SyncSheet extends StatefulWidget {
+class _SyncSheet extends ConsumerStatefulWidget {
   final String itemId;
   final String userName;
   final int startTicks;
   const _SyncSheet(this.itemId, this.userName, this.startTicks);
 
   @override
-  State<_SyncSheet> createState() => _SyncSheetState();
+  ConsumerState<_SyncSheet> createState() => _SyncSheetState();
 }
 
-class _SyncSheetState extends State<_SyncSheet> {
+class _SyncSheetState extends ConsumerState<_SyncSheet> {
   late Future<List<Map<String, dynamic>>> _groups = SyncPlay.groups();
   String? _error;
 
@@ -59,7 +61,12 @@ class _SyncSheetState extends State<_SyncSheet> {
                       title: const Text('Play this for the group'),
                       onTap: () {
                         Navigator.pop(context);
-                        SyncPlay.playItem(widget.itemId, widget.startTicks)
+                        SyncPlay.playItem(widget.itemId, widget.startTicks,
+                                followOn: ref
+                                        .read(settingsProvider)
+                                        .value
+                                        ?.autoplayNext ??
+                                    true)
                             .catchError((_) {});
                       },
                     ),

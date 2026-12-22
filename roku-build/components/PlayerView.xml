@@ -6,29 +6,38 @@
   <interface>
     <field id="activate" type="assocarray" alwaysNotify="true" />
     <field id="remoteCommand" type="assocarray" alwaysNotify="true" />
+    <field id="inSync" type="boolean" />
+    <field id="noSocket" type="boolean" />
+    <field id="entryId" type="string" />
+    <field id="syncCommand" type="assocarray" alwaysNotify="true" />
+    <field id="syncRequest" type="assocarray" alwaysNotify="true" />
     <field id="viewEvent" type="assocarray" alwaysNotify="true" />
   </interface>
   <children>
     <Rectangle width="1280" height="720" color="0x000000FF" />
     <Video id="video" translation="[0,0]" width="1280" height="720" />
     <Group id="controls" visible="false">
-      <Rectangle translation="[0,0]" width="1280" height="96" color="0x000000B4" />
-      <Label id="overlayTitle" translation="[40,26]" width="1200" height="48" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
-      <Rectangle translation="[0,520]" width="1280" height="200" color="0x000000C8" />
-      <Rectangle id="track" translation="[40,546]" width="1200" height="6" color="0xFFFFFF50" />
-      <Rectangle id="fill" translation="[40,546]" width="0" height="6" color="0x7C9CFFFF" />
-      <Rectangle id="knob" translation="[32,540]" width="18" height="18" color="0xFFFFFFFF" />
-      <Label id="overlayPos" translation="[40,568]" width="600" height="34" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
-      <Label id="overlayLeft" translation="[640,568]" width="600" height="34" horizAlign="right" font="font:SmallBoldSystemFont" color="0xB8C4DEFF" />
-      <Group id="buttonRow" translation="[40,624]" />
+      <Poster uri="pkg:/images/fade_top.png" translation="[0,0]" width="1280" height="190" />
+      <Poster uri="pkg:/images/fade_bottom.png" translation="[0,400]" width="1280" height="320" />
+      <Label id="overlayTitle" translation="[40,28]" width="860" height="46" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+      <Label id="overlaySub" translation="[40,78]" width="860" height="32" font="font:SmallSystemFont" color="0xD8E0F2FF" />
+      <Label id="overlayClock" translation="[920,30]" width="320" height="38" horizAlign="right" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
+      <Label id="overlayEnds" translation="[920,78]" width="320" height="32" horizAlign="right" font="font:SmallSystemFont" color="0xD8E0F2FF" />
+      <Label id="overlayState" translation="[40,528]" width="600" height="30" font="font:SmallBoldSystemFont" color="0xFFD54AFF" />
+      <Label id="overlayPos" translation="[40,566]" width="100" height="32" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+      <Rectangle id="track" translation="[150,578]" width="980" height="6" color="0xFFFFFF50" />
+      <Rectangle id="fill" translation="[150,578]" width="0" height="6" color="0x7C9CFFFF" />
+      <Rectangle id="knob" translation="[142,572]" width="18" height="18" color="0xFFFFFFFF" />
+      <Label id="overlayLeft" translation="[1140,566]" width="100" height="32" horizAlign="right" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" />
+      <Group id="buttonRow" translation="[40,626]" />
     </Group>
-    <Label id="overlayToast" translation="[40,112]" width="1200" height="40" font="font:MediumBoldSystemFont" color="0xFFD54AFF" visible="false" />
-    <Label id="overlayMessage" translation="[40,326]" width="1200" height="68" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" visible="false" />
+    <Label id="overlayToast" translation="[40,126]" width="1200" height="40" font="font:MediumBoldSystemFont" color="0xFFD54AFF" visible="false" />
+    <Label id="overlayMessage" translation="[40,326]" width="1200" height="140" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" wrap="true" visible="false" />
     <Group id="skipGroup" translation="[1020,440]" visible="false">
       <Rectangle id="skipBg" width="220" height="56" color="0xFFFFFFFF" />
       <Label id="skipLabel" width="220" height="56" horizAlign="center" vertAlign="center" font="font:MediumBoldSystemFont" color="0x101828FF" />
     </Group>
-    <Group id="menu" translation="[760,120]" visible="false" />
+    <Group id="menu" translation="[780,0]" visible="false" />
     <Animation id="skipFade" duration="0.6">
       <FloatFieldInterpolator key="[0.0,1.0]" keyValue="[1.0,0.0]" fieldToInterp="skipGroup.opacity" />
     </Animation>

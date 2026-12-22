@@ -1,9 +1,13 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:go_router/go_router.dart';
+import '../core/api/active_cast.dart';
 import '../core/api/cast_api.dart';
 import '../core/api/cast_receivers.dart';
 import '../core/api/jellyfin_api.dart';
+import 'mobile_shell.dart';
+import 'player_host.dart';
 
 class _Started {
   bool value = false;
@@ -17,6 +21,8 @@ Future<bool> showCastSheet(
   required String itemId,
   required String title,
   int startTicks = 0,
+  int? audioIndex,
+  int? subtitleIndex,
 }) async {
   final started = _Started();
   await showModalBottomSheet<void>(
@@ -28,6 +34,8 @@ Future<bool> showCastSheet(
       itemId: itemId,
       title: title,
       startTicks: startTicks,
+      audioIndex: audioIndex,
+      subtitleIndex: subtitleIndex,
       started: started,
     ),
   );
@@ -39,12 +47,15 @@ class _CastSheet extends StatefulWidget {
   final String itemId;
   final String title;
   final int startTicks;
+  final int? audioIndex, subtitleIndex;
   final _Started started;
   const _CastSheet({
     required this.session,
     required this.itemId,
     required this.title,
     required this.startTicks,
+    required this.audioIndex,
+    required this.subtitleIndex,
     required this.started,
   });
 
@@ -57,24 +68,12 @@ class _CastSheetState extends State<_CastSheet> {
   List<CastReceiver>? _native;
   List<CastTarget>? _apps;
   String? _error;
-  CastReceiver? _rx;
-  CastTarget? _tx;
-  RemoteStatus? _status;
-  Timer? _poll;
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
     _load();
-  }
-
-  @override
-  void dispose() {
-    _poll?.cancel();
-    // Leave the video playing on the TV, just let go of the connection.
-    _rx?.close();
-    super.dispose();
   }
 
   void _load() {
@@ -101,10 +100,12 @@ class _CastSheetState extends State<_CastSheet> {
       _error = null;
     });
     try {
+      r.audioIndex = widget.audioIndex;
+      r.subtitleIndex = widget.subtitleIndex;
+      // Free the TV from an earlier cast before starting a new one.
+      ActiveCast.current.value?.release();
       await r.start(widget.session, widget.itemId, widget.title, widget.startTicks);
-      widget.started.value = true;
-      _rx = r;
-      _beginPolling();
+      _begun(rx: r);
     } catch (e) {
       if (mounted) setState(() => _error = '${r.name}: ${_why(e)}');
     }
@@ -119,16 +120,13 @@ class _CastSheetState extends State<_CastSheet> {
     try {
       await _api.play(widget.session, t.sessionId, widget.itemId, widget.startTicks);
       var playing = false;
-      for (var i = 0; i < 15 && !playing && mounted; i++) {
+      for (var i = 0; i < 15 && !playing; i++) {
         await Future.delayed(const Duration(seconds: 1));
         final c = await _api.state(widget.session, t.sessionId);
         playing = c?.hasItem ?? false;
       }
-      if (!mounted) return;
       if (playing) {
-        widget.started.value = true;
-        _tx = t;
-        _beginPolling();
+        _begun(tx: t);
       } else {
         _error = '${t.deviceName} got the request but did not start playing.';
       }
@@ -143,68 +141,39 @@ class _CastSheetState extends State<_CastSheet> {
       final code = e.response?.statusCode;
       return code != null ? 'request refused (HTTP $code).' : 'could not connect.';
     }
+    if (e is String) return '$e.';
     if (e is TimeoutException) return 'timed out waiting for the TV.';
     return 'did not accept the video ($e).';
   }
 
-  void _beginPolling() {
-    _poll = Timer.periodic(const Duration(seconds: 2), (_) => _refresh());
-    _refresh();
-  }
-
-  Future<void> _refresh() async {
-    try {
-      RemoteStatus? st;
-      if (_rx != null) {
-        st = await _rx!.status();
-      } else if (_tx != null) {
-        final c = await _api.state(widget.session, _tx!.sessionId);
-        if (c != null) st = RemoteStatus(c.paused, c.positionTicks);
-      }
-      if (mounted) setState(() => _status = st ?? _status);
-    } catch (_) {}
-  }
-
-  int get _pos => _status?.positionTicks ?? widget.startTicks;
-  bool get _paused => _status?.paused ?? false;
-  String get _deviceName => _rx?.name ?? _tx?.deviceName ?? '';
-
-  Future<void> _do(Future<void> Function() call) async {
-    try {
-      await call();
-    } catch (_) {}
-    await _refresh();
-  }
-
-  Future<void> _toggle() => _do(() => _rx != null
-      ? _rx!.togglePause(_paused)
-      : _api.command(widget.session, _tx!.sessionId, 'PlayPause'));
-
-  Future<void> _skip(int seconds) => _do(() => _rx != null
-      ? _rx!.skip(seconds, _pos)
-      : _api.seek(widget.session, _tx!.sessionId, _pos + seconds * 10000000));
-
-  Future<void> _stopCasting() async {
-    await _do(() => _rx != null
-        ? _rx!.stop()
-        : _api.command(widget.session, _tx!.sessionId, 'Stop'));
-    if (mounted) Navigator.of(context).pop();
-  }
-
-  String _clock(int ticks) {
-    final s = ticks ~/ 10000000;
-    final h = s ~/ 3600, m = (s % 3600) ~/ 60, sec = s % 60;
-    final mm = m.toString().padLeft(2, '0'), ss = sec.toString().padLeft(2, '0');
-    return h > 0 ? '$h:$mm:$ss' : '$m:$ss';
+  /// Also runs when the sheet was closed while the TV was still loading.
+  void _begun({CastReceiver? rx, CastTarget? tx}) {
+    widget.started.value = true;
+    ActiveCast(
+      session: widget.session,
+      itemId: widget.itemId,
+      title: widget.title,
+      positionTicks: widget.startTicks,
+      rx: rx,
+      tx: tx,
+    );
+    if (!mounted && PlayerHost.state.value?.args.itemId == widget.itemId) {
+      PlayerHost.close();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final casting = _rx != null || _tx != null;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        child: casting ? _controls(context) : _picker(context),
+        child: ValueListenableBuilder<ActiveCast?>(
+          valueListenable: ActiveCast.current,
+          builder: (context, cast, _) =>
+              cast != null && cast.itemId == widget.itemId && !_busy
+                  ? CastControls(cast: cast)
+                  : _picker(context),
+        ),
       ),
     );
   }
@@ -236,6 +205,11 @@ class _CastSheetState extends State<_CastSheet> {
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodySmall),
         const SizedBox(height: 8),
+        if (_busy)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: Text('Starting on the TV. This can take a minute…'),
+          ),
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -288,47 +262,171 @@ class _CastSheetState extends State<_CastSheet> {
       ],
     );
   }
+}
 
-  Widget _controls(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('Playing on $_deviceName',
-            style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: 4),
-        Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        const SizedBox(height: 12),
-        Text(_clock(_pos)),
-        const SizedBox(height: 12),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+String _clock(int ticks) {
+  final s = ticks ~/ 10000000;
+  final h = s ~/ 3600, m = (s % 3600) ~/ 60, sec = s % 60;
+  final mm = m.toString().padLeft(2, '0'), ss = sec.toString().padLeft(2, '0');
+  return h > 0 ? '$h:$mm:$ss' : '$m:$ss';
+}
+
+/// Controls for whatever is playing on another device.
+class CastControls extends StatelessWidget {
+  final ActiveCast cast;
+  const CastControls({super.key, required this.cast});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: cast,
+        builder: (context, _) => Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
-              iconSize: 36,
-              icon: const Icon(Icons.replay_10),
-              onPressed: () => _skip(-10),
-            ),
-            const SizedBox(width: 12),
-            IconButton.filledTonal(
-              iconSize: 44,
-              icon: Icon(_paused ? Icons.play_arrow : Icons.pause),
-              onPressed: _toggle,
-            ),
-            const SizedBox(width: 12),
-            IconButton(
-              iconSize: 36,
-              icon: const Icon(Icons.forward_10),
-              onPressed: () => _skip(10),
+            Text('Playing on ${cast.deviceName}',
+                style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 4),
+            Text(cast.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 12),
+            if (cast.problem != null || cast.lost)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(
+                  cast.problem ??
+                      'No answer from ${cast.deviceName}. Still trying…',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            Text(_clock(cast.positionTicks)),
+            const SizedBox(height: 12),
+            if (cast.busy)
+              const Padding(
+                padding: EdgeInsets.all(12),
+                child: CircularProgressIndicator(),
+              )
+            else
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    iconSize: 36,
+                    icon: const Icon(Icons.replay_10),
+                    tooltip: 'Back 10s',
+                    onPressed: () => cast.skip(-10),
+                  ),
+                  const SizedBox(width: 12),
+                  IconButton.filledTonal(
+                    iconSize: 44,
+                    icon: Icon(cast.paused ? Icons.play_arrow : Icons.pause),
+                    tooltip: cast.paused ? 'Play' : 'Pause',
+                    onPressed: cast.toggle,
+                  ),
+                  const SizedBox(width: 12),
+                  IconButton(
+                    iconSize: 36,
+                    icon: const Icon(Icons.forward_10),
+                    tooltip: 'Forward 10s',
+                    onPressed: () => cast.skip(10),
+                  ),
+                ],
+              ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                if (cast.canRestart && !cast.busy)
+                  FilledButton.icon(
+                    icon: const Icon(Icons.refresh),
+                    label: Text('Resume at ${_clock(cast.positionTicks)}'),
+                    onPressed: cast.restart,
+                  ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.stop),
+                  label: const Text('Stop casting'),
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    cast.stop();
+                  },
+                ),
+              ],
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.stop),
-          label: const Text('Stop casting'),
-          onPressed: _stopCasting,
+      );
+}
+
+/// A small bar over every page while something plays on another device.
+class CastBar extends StatelessWidget {
+  final GoRouter router;
+  const CastBar({super.key, required this.router});
+
+  void _open(ActiveCast cast) {
+    final context = router.routerDelegate.navigatorKey.currentContext;
+    if (context == null) return;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: SizedBox(
+            width: double.infinity,
+            child: CastControls(cast: cast),
+          ),
         ),
-      ],
+      ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<ActiveCast?>(
+        valueListenable: ActiveCast.current,
+        builder: (context, cast, _) {
+          if (cast == null) return const SizedBox.shrink();
+          final phone = MediaQuery.sizeOf(context).width < phoneWidth;
+          return Align(
+            alignment: Alignment.bottomLeft,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(12, 0, 12,
+                  MediaQuery.paddingOf(context).bottom + (phone ? 72 : 12)),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 380),
+                child: Material(
+                  elevation: 8,
+                  borderRadius: BorderRadius.circular(10),
+                  clipBehavior: Clip.antiAlias,
+                  color: Theme.of(context).colorScheme.surfaceContainerHigh,
+                  child: ListenableBuilder(
+                    listenable: cast,
+                    builder: (context, _) => ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.cast_connected),
+                      title: Text(cast.title,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(
+                        cast.problem != null
+                            ? 'Problem on ${cast.deviceName}. Tap for options'
+                            : cast.lost
+                                ? 'No answer from ${cast.deviceName}'
+                                : '${cast.deviceName} · '
+                                    '${_clock(cast.positionTicks)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      // No tooltip: this sits above the app's overlay.
+                      trailing: IconButton(
+                        icon: Icon(
+                            cast.paused ? Icons.play_arrow : Icons.pause),
+                        onPressed: cast.toggle,
+                      ),
+                      onTap: () => _open(cast),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
 }

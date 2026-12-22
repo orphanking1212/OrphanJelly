@@ -46,6 +46,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       _update(_current.copyWith(resumePlayback: v));
   Future<void> setStartFullscreen(bool v) =>
       _update(_current.copyWith(startFullscreen: v));
+  Future<void> setAutoPip(bool v) => _update(_current.copyWith(autoPip: v));
   Future<void> setSubtitleSize(int v) =>
       _update(_current.copyWith(subtitleSize: v));
   Future<void> setAudioLanguage(String v) =>

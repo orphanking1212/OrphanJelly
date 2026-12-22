@@ -104,10 +104,7 @@ sub onActivate()
   m.editShift = false
   m.step = 1
   gotoStep(1, 0)
-  m.status.text = "v2.1.12 - Enter your Jellyfin server address with the keypad."
-  m.hint.text = "v2.1.12 rootFocus=" + ojStr(m.top.hasFocus())
-  m.focusTimer.control = "start"
-  openTextField("server", "Server URL (keypad v2.1.12)", m.server, false, "Use arrows to move, OK to type. Choose Done to save.", 0)
+  m.status.text = "Select Server URL and press OK to type."
 end sub
 
 sub onFocusTimer()
@@ -130,7 +127,7 @@ sub updateMenuFocus()
   for i = 0 to m.menuLabels.Count() - 1
     lbl = m.menuLabels[i]
     if i = m.menuIndex then
-      lbl.color = "0xFFD54AFF"
+      lbl.color = "0xB9A7FFFF"
     else
       lbl.color = "0xFFFFFFFF"
     end if
@@ -173,7 +170,7 @@ function looksLikeServerUrl(url)
   if not ojStartsWith(low, "http://") and not ojStartsWith(low, "https://") then return false
   p = ojIndexOf(s, "://")
   if p < 0 then return false
-  rest = Mid(s, p + 3, Len(s) - p - 3)
+  rest = ojMid(s, p + 3, Len(s) - p - 3)
   if rest = "" then return false
   if ojIndexOf(rest, " ") >= 0 then return false
   return true
@@ -239,7 +236,7 @@ sub renderStep(focusIndex)
     lbl = m.menuLabels[i]
     if i < rows.Count() then
       lbl.visible = true
-      lbl.text = ojStr(rows[i])
+      lbl.text = rows[i]
     else
       lbl.visible = false
       lbl.text = ""
@@ -258,8 +255,6 @@ sub onNavSelected(idx)
     return
   end if
 
-  m.title.text = "ROW step=" + ojStr(m.step) + " idx=" + ojStr(idx)
-  m.status.text = "Selected row " + ojStr(idx)
 
   if m.step = 1 then
     if idx = 0 then
@@ -322,19 +317,42 @@ end sub
 sub openTextField(target, title, initial, secure, message, rowIndex)
   m.editActive = true
   m.editTarget = target
-  m.editText = ojStr(initial)
-  m.editRow = 0
-  m.editCol = 0
-  m.editShift = false
-  m.editSecure = secure
   m.editRowIndex = rowIndex
-  m.keyTitle.text = title
-  m.keyMessage.text = message
-  m.textPanel.visible = true
-  renderEditLabels()
-  renderEditValue()
-  updateEditFocus()
-  m.status.text = "Editing " + ojStr(target) + ". Use arrows and OK; choose Done to save."
+  m.status.text = "Opening keyboard..."
+  kb = CreateObject("roSGNode", "StandardKeyboardDialog")
+  if kb = invalid then
+    m.status.text = "This Roku cannot create the keyboard (needs Roku OS 10+)."
+    m.editActive = false
+    return
+  end if
+  kb.title = title
+  kb.message = [message]
+  kb.buttons = ["Done", "Cancel"]
+  tbox = kb.textEditBox
+  tbox.maxTextLength = 200
+  tbox.secureMode = secure
+  tbox.text = ojStr(initial)
+  tbox.cursorPosition = Len(tbox.text)
+  kb.observeField("buttonSelected", "onKbButton")
+  kb.observeField("wasClosed", "onKbClosed")
+  m.kb = kb
+  m.top.getScene().dialog = kb
+end sub
+
+sub onKbButton()
+  if m.kb = invalid then return
+  if m.kb.buttonSelected = 0 then
+    m.editText = m.kb.textEditBox.text
+    m.editApply = true
+  end if
+  m.kb.close = true
+end sub
+
+sub onKbClosed()
+  apply = (m.editApply = true)
+  m.editApply = false
+  m.kb = invalid
+  closeEdit(apply)
 end sub
 
 function keyCharsForRow(r)
@@ -394,7 +412,7 @@ sub updateEditFocus()
       lbl = m.keyLabels[r * 10 + c]
       if lbl <> invalid then
         if r = m.editRow and c = m.editCol then
-          lbl.color = "0xFFD54AFF"
+          lbl.color = "0xB9A7FFFF"
         else
           lbl.color = "0xFFFFFFFF"
         end if
@@ -884,19 +902,6 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
   k = LCase(ojStr(key))
-  if m.editActive then
-    if k = "back" then
-      closeEdit(false)
-      return true
-    else if k = "up" or k = "down" or k = "left" or k = "right" then
-      moveEditFocus(k)
-      return true
-    else if k = "ok" or k = "select" then
-      activateEditKey()
-      return true
-    end if
-    return false
-  end if
   if k = "up" then
     if m.menuIndex > 0 then m.menuIndex = m.menuIndex - 1
     updateMenuFocus()

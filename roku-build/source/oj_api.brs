@@ -22,8 +22,8 @@ function ojHttpRequest(method, url, headers, body, timeout)
     result.error = "No URL for request"
     return result
   end if
-  m = UCase(ojTrim(ojStr(method)))
-  if m = "" then m = "GET"
+  verb = UCase(ojTrim(ojStr(method)))
+  if verb = "" then verb = "GET"
   if timeout = invalid then timeout = 15000
   if timeout <= 0 then timeout = 15000
 
@@ -45,10 +45,10 @@ function ojHttpRequest(method, url, headers, body, timeout)
   payload = ""
   if body <> invalid then payload = ojStr(body)
   started = true
-  if m = "POST" or m = "PUT" then
+  if verb = "POST" or verb = "PUT" then
     started = xfer.AsyncPostFromString(payload)
   else
-    xfer.SetRequest(m)
+    xfer.SetRequest(verb)
     started = xfer.AsyncGetToString()
   end if
   if started = false then
@@ -110,10 +110,10 @@ function ojRandomHex(n)
   L = Len(seed)
   for i = 0 to n - 1
     idx = i - Int(i / L) * L
-    ch = Mid(seed, idx, 1)
+    ch = ojMid(seed, idx, 1)
     v = Asc(ch) + i * 7
     v = v - Int(v / 16) * 16
-    out = out + Mid(chars, v, 1)
+    out = out + ojMid(chars, v, 1)
   end for
   return out
 end function
@@ -164,8 +164,7 @@ function ojRequest(method, url, headers, body, timeout)
   req.headers = headers
   req.body = ""
   if body <> invalid then
-    bt = type(body)
-    if bt = "String" then
+    if ojIsString(body) then
       req.body = body
     else
       req.body = FormatJson(body)
@@ -293,19 +292,19 @@ function ojCookieValueFromHeader(raw, cookieName)
   while idx >= 0
     okStart = true
     if idx > 0 then
-      prev = Mid(s, idx - 1, 1)
+      prev = ojMid(s, idx - 1, 1)
       if prev <> " " and prev <> Chr(10) and prev <> Chr(13) and prev <> "," and prev <> ";" then
         okStart = false
       end if
     end if
     if okStart then
-      rest = Mid(s, idx, Len(s) - idx)
+      rest = ojMid(s, idx, Len(s) - idx)
       endIdx = Len(rest)
       for each sep in [";", ",", Chr(13), Chr(10)]
         p = ojIndexOf(rest, sep)
         if p >= 0 and p < endIdx then endIdx = p
       end for
-      pair = ojTrim(Mid(rest, 0, endIdx))
+      pair = ojTrim(ojMid(rest, 0, endIdx))
       if Len(pair) > Len(name) + 1 then return pair
     end if
     idx = ojIndexOfFrom(low, target, idx + 1)
@@ -405,13 +404,28 @@ function ojItemPoster(sess, item)
   return ojImageUrl(sess, id, 400)
 end function
 
-function ojPlaybackUrl(sess, itemId, sourceId, playSessionId, audioIndex, subtitleIndex)
+' Quality steps, best first. Each playback failure moves one step down. The
+' first lets the server pass H.264 video through untouched; the others always
+' re-encode, which also repairs files a Roku cannot play as they are.
+function ojQualityLevels()
+  return [
+    { label: "Best quality", bitrate: 0, height: 0 },
+    { label: "1080p · 10 Mbps", bitrate: 10000000, height: 1080 },
+    { label: "720p · 4 Mbps", bitrate: 4000000, height: 720 },
+    { label: "480p · 2 Mbps", bitrate: 2000000, height: 480 }
+  ]
+end function
+
+function ojPlaybackUrl(sess, itemId, sourceId, playSessionId, audioIndex, subtitleIndex, quality)
   if sess = invalid then return ""
   params = {}
   params.AddReplace("DeviceId", ojStr(ojField(sess, "deviceId", ojDeviceId())))
   params.AddReplace("MediaSourceId", ojStr(sourceId))
   params.AddReplace("VideoCodec", "h264")
   params.AddReplace("AudioCodec", "aac")
+  params.AddReplace("VideoBitrate", "12000000")
+  params.AddReplace("AudioBitrate", "192000")
+  if ojInt(subtitleIndex, -1) >= 0 then params.AddReplace("SubtitleMethod", "Encode")
   params.AddReplace("MaxStreamingBitrate", "20000000")
   params.AddReplace("TranscodingMaxAudioChannels", "2")
   params.AddReplace("h264-profile", "high,main,baseline,constrainedbaseline")
@@ -421,13 +435,91 @@ function ojPlaybackUrl(sess, itemId, sourceId, playSessionId, audioIndex, subtit
   params.AddReplace("SegmentContainer", "ts")
   params.AddReplace("MinSegments", "1")
   params.AddReplace("BreakOnNonKeyFrames", "true")
+  levels = ojQualityLevels()
+  level = levels[ojClampInt(quality, 0, levels.Count() - 1)]
+  if level.bitrate > 0 then
+    params.AddReplace("MaxStreamingBitrate", ojStr(level.bitrate))
+    params.AddReplace("VideoBitrate", ojStr(level.bitrate))
+    params.AddReplace("MaxHeight", ojStr(level.height))
+    params.AddReplace("AllowVideoStreamCopy", "false")
+    params.AddReplace("AllowAudioStreamCopy", "false")
+  end if
   if audioIndex <> invalid and ojInt(audioIndex, -1) >= 0 then
     params.AddReplace("AudioStreamIndex", ojInt(audioIndex, -1))
   end if
   if subtitleIndex <> invalid and ojInt(subtitleIndex, -1) >= 0 then
     params.AddReplace("SubtitleStreamIndex", ojInt(subtitleIndex, -1))
+    params.AddReplace("SubtitleMethod", "Encode")
   end if
   return ojMakeUrl(ojField(sess, "server", ""), "/Videos/" + ojStr(itemId) + "/master.m3u8", params)
+end function
+
+' Audio, subtitle and version choices of an item, for the player and for the
+' details page. sourceId may be "" for the first version.
+function ojTracks(item, sourceId)
+  out = { sources: [], source: invalid, sourceId: ojStr(ojField(item, "Id", "")), audio: [], subs: [], audioIndex: -1, subtitleIndex: -1 }
+  list = ojField(item, "MediaSources", invalid)
+  if list <> invalid and type(list) = "roArray" then out.sources = list
+  for each src in out.sources
+    if out.source = invalid or (sourceId <> "" and ojStr(ojField(src, "Id", "")) = sourceId) then out.source = src
+  end for
+  streams = invalid
+  defaultAudio = -1
+  defaultSub = -1
+  if out.source <> invalid then
+    sid = ojStr(ojField(out.source, "Id", ""))
+    if sid <> "" then out.sourceId = sid
+    streams = ojField(out.source, "MediaStreams", invalid)
+    defaultAudio = ojInt(ojField(out.source, "DefaultAudioStreamIndex", -1), -1)
+    defaultSub = ojInt(ojField(out.source, "DefaultSubtitleStreamIndex", -1), -1)
+  end if
+  if streams = invalid then streams = ojField(item, "MediaStreams", invalid)
+  for each st in ojStreamList(streams, "Audio")
+    out.audio.Push({ index: ojInt(ojField(st, "Index", -1), -1), label: ojStreamLabel(st) })
+  end for
+  out.subs.Push({ index: -1, label: "Off" })
+  for each st in ojStreamList(streams, "Subtitle")
+    out.subs.Push({ index: ojInt(ojField(st, "Index", -1), -1), label: ojStreamLabel(st) })
+  end for
+  if out.audio.Count() > 0 then
+    out.audioIndex = out.audio[0].index
+    if ojChoiceExists(out.audio, defaultAudio) then out.audioIndex = defaultAudio
+  end if
+  if ojChoiceExists(out.subs, defaultSub) then out.subtitleIndex = defaultSub
+  return out
+end function
+
+function ojChoiceExists(choices, index)
+  for each c in choices
+    if c.index = index then return true
+  end for
+  return false
+end function
+
+function ojChoiceLabel(choices, index)
+  for each c in choices
+    if c.index = index then return c.label
+  end for
+  return ""
+end function
+
+' The Video menu: other versions of the file first, then quality steps.
+function ojVideoChoices(tracks)
+  out = []
+  if tracks.sources.Count() > 1 then
+    for i = 0 to tracks.sources.Count() - 1
+      src = tracks.sources[i]
+      sid = ojStr(ojField(src, "Id", ""))
+      label = ojStr(ojField(src, "Name", ""))
+      if label = "" then label = "Version " + ojStr(i + 1)
+      out.Push({ kind: "source", id: sid, label: label })
+    end for
+  end if
+  levels = ojQualityLevels()
+  for i = 0 to levels.Count() - 1
+    out.Push({ kind: "quality", id: ojStr(i), label: levels[i].label })
+  end for
+  return out
 end function
 
 function ojPlaybackInfoFromUrl(url)
@@ -439,14 +531,17 @@ function ojPlaybackInfoFromUrl(url)
   info.token = tok
   info.mediaSourceId = ojQueryGet(q, "MediaSourceId")
   info.playSessionId = ojQueryGet(q, "PlaySessionId")
+  info.deviceId = ojQueryGet(q, "DeviceId")
+  info.audioIndex = ojInt(ojQueryGet(q, "AudioStreamIndex"), -1)
+  info.subtitleIndex = ojInt(ojQueryGet(q, "SubtitleStreamIndex"), -1)
   itemId = ""
   server = ojUrlOrigin(u)
   p = ojIndexOf(u, "/Videos/")
   if p >= 0 then
-    server = Mid(u, 0, p)
-    rest = Mid(u, p + 8, Len(u) - p - 8)
+    server = ojMid(u, 0, p)
+    rest = ojMid(u, p + 8, Len(u) - p - 8)
     slash = ojIndexOf(rest, "/")
-    if slash > 0 then itemId = Mid(rest, 0, slash)
+    if slash > 0 then itemId = ojMid(rest, 0, slash)
   end if
   info.server = server
   info.itemId = itemId
