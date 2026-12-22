@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'package:bonsoir/bonsoir.dart';
 // Only the parts of the cast package that still work with current Bonsoir.
 import 'package:cast/device.dart' as gc;
@@ -48,8 +50,33 @@ Dio _plain() => Dio(BaseOptions(
       responseType: ResponseType.plain,
     ));
 
+/// The player state attribute in ECP's /query/media-player XML.
+String? _ecpState(String xml) {
+  final attr = RegExp(r'\bstate="([^"]+)"').firstMatch(xml);
+  if (attr != null) return attr.group(1);
+  return _tag(xml, 'state');
+}
+
+/// The playback position in milliseconds from /query/media-player XML.
+/// Roku has returned `<position>1234 ms</position>` and `<position ms="...">`.
+int? _ecpPositionMs(String xml) {
+  final inner = RegExp(r'<position[^>]*>([^<]*)</position>', dotAll: true)
+      .firstMatch(xml);
+  if (inner != null) {
+    final d = RegExp(r'\d+').firstMatch(inner.group(1) ?? '');
+    if (d != null) return int.tryParse(d.group(0)!);
+  }
+  final attr = RegExp(r'<position[^>]*\bms="(\d+)"').firstMatch(xml);
+  if (attr != null) return int.tryParse(attr.group(1)!);
+  final plain = RegExp(r'\bposition="(\d+)').firstMatch(xml);
+  if (plain != null) return int.tryParse(plain.group(1)!);
+  return null;
+}
+
 // ================================================================== Roku
-/// Talks to our own receiver channel (roku/ folder), sideloaded as "dev".
+/// Talks to our OrphanJelly Roku channel (`roku-build/` folder), sideloaded
+/// as "dev". ECP launches the receiver, then the channel talks back to a small
+/// HTTP bridge hosted here so pause, seek and status work on every Roku OS.
 class RokuReceiver extends CastReceiver {
   final String host;
   @override
@@ -62,47 +89,228 @@ class RokuReceiver extends CastReceiver {
   String get kind => 'Roku';
 
   final _dio = _plain();
+  HttpServer? _server;
+  int _port = 0;
+  String? _lanIp;
+  int _seq = 0;
+  final List<Map<String, dynamic>> _commands = [];
+  Map<String, dynamic>? _lastStatus;
+  DateTime? _lastStatusAt;
+
+  bool get _bridgeRecent {
+    final at = _lastStatusAt;
+    return _lastStatus != null &&
+        at != null &&
+        DateTime.now().difference(at) < const Duration(seconds: 15);
+  }
 
   Future<void> _key(String k) => _dio.post('$host/keypress/$k');
   Future<void> _input(Map<String, String> q) =>
       _dio.post('$host/input', queryParameters: q);
 
+  Future<void> _ensureServer() async {
+    if (_server != null) return;
+    try {
+      final s = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+      _server = s;
+      _port = s.port;
+      s.listen(_handleRequest, onError: (_) {});
+      _lanIp = await _pickLanIp();
+    } catch (_) {
+      _server = null;
+      _port = 0;
+    }
+  }
+
+  /// Finds this machine's IP on the same network as the Roku.
+  Future<String?> _pickLanIp() async {
+    try {
+      final t = address.split('.');
+      final ifaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+        includeLinkLocal: false,
+      );
+      String? best;
+      var bestScore = -1;
+      for (final i in ifaces) {
+        for (final a in i.addresses) {
+          final ip = a.address;
+          if (ip.startsWith('169.254.')) continue;
+          final p = ip.split('.');
+          var score = 0;
+          if (t.length == 4 &&
+              p.length == 4 &&
+              t[0] == p[0] &&
+              t[1] == p[1] &&
+              t[2] == p[2]) {
+            score += 100;
+          }
+          if (ip.startsWith('192.168.')) {
+            score += 30;
+          } else if (ip.startsWith('10.')) {
+            score += 20;
+          } else if (p.length == 4 && p[0] == '172') {
+            final second = int.tryParse(p[1]) ?? 0;
+            if (second >= 16 && second <= 31) score += 20;
+          }
+          final n = i.name.toLowerCase();
+          if (n.startsWith('en') ||
+              n.startsWith('wl') ||
+              n.startsWith('eth')) {
+            score += 5;
+          }
+          if (score > bestScore) {
+            bestScore = score;
+            best = ip;
+          }
+        }
+      }
+      return best;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _handleRequest(HttpRequest req) async {
+    try {
+      final path = req.uri.path;
+      if (req.method == 'GET' && path == '/poll') {
+        final since =
+            int.tryParse(req.uri.queryParameters['since'] ?? '') ?? 0;
+        final cmds =
+            _commands.where((c) => (c['seq'] as int) > since).toList();
+        await _reply(req, 200, {'commands': cmds});
+      } else if (req.method == 'POST' && path == '/status') {
+        final raw = await utf8.decoder.bind(req).join();
+        try {
+          final decoded = jsonDecode(raw);
+          if (decoded is Map) {
+            _lastStatus = Map<String, dynamic>.from(decoded);
+            _lastStatusAt = DateTime.now();
+          }
+        } catch (_) {}
+        await _reply(req, 200, {'ok': true});
+      } else {
+        await _reply(req, 404, {'error': 'not found'});
+      }
+    } catch (_) {
+      try {
+        await _reply(req, 500, {'error': 'failed'});
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _reply(HttpRequest req, int status, Object body) async {
+    final res = req.response;
+    res.statusCode = status;
+    res.headers.contentType = ContentType.json;
+    res.write(jsonEncode(body));
+    await res.close();
+  }
+
+  bool _queue(String cmd, {int? at}) {
+    if (_server == null) return false;
+    _seq++;
+    _commands.add({
+      'seq': _seq,
+      'cmd': cmd,
+      if (at != null) 'at': at,
+    });
+    while (_commands.length > 100) {
+      _commands.removeAt(0);
+    }
+    return true;
+  }
+
   @override
   Future<void> start(
       Session s, String itemId, String title, int startTicks) async {
-    await _dio.post('$host/launch/dev', queryParameters: {
+    await _ensureServer();
+    _commands.clear();
+    _seq = 0;
+    _lastStatus = null;
+    _lastStatusAt = null;
+    final params = <String, String>{
       'url': castHlsUrl(s, itemId),
       'title': title,
       'start': '${startTicks ~/ 10000000}',
-    });
+    };
+    final ip = _lanIp;
+    if (_server != null && _port > 0 && ip != null && ip.isNotEmpty) {
+      params['ojControl'] = 'http://$ip:$_port';
+    }
+    try {
+      await _dio.post('$host/launch/dev', queryParameters: params);
+    } catch (e) {
+      await close();
+      rethrow;
+    }
     for (var i = 0; i < 20; i++) {
       await Future.delayed(const Duration(seconds: 1));
-      final x = (await _dio.get('$host/query/media-player')).data as String;
-      if (x.contains('state="play"')) return;
+      final st = _lastStatus;
+      if (st != null && st['state'] == 'play') return;
+      try {
+        final x = (await _dio.get('$host/query/media-player')).data as String;
+        if (_ecpState(x) == 'play') return;
+      } catch (_) {}
     }
+    await close();
     throw 'the Roku opened the receiver but playback never started';
   }
 
   @override
-  Future<void> togglePause(bool currentlyPaused) =>
-      _input({'cmd': currentlyPaused ? 'resume' : 'pause'});
-
-  @override
-  Future<void> skip(int seconds, int currentTicks) {
-    final to = currentTicks ~/ 10000000 + seconds;
-    return _input({'cmd': 'seek', 'at': '${to < 0 ? 0 : to}'});
+  Future<void> togglePause(bool currentlyPaused) async {
+    final cmd = currentlyPaused ? 'resume' : 'pause';
+    if (_bridgeRecent && _queue(cmd)) return;
+    await _input({'cmd': cmd});
   }
 
   @override
-  Future<void> stop() => _key('Home');
+  Future<void> skip(int seconds, int currentTicks) async {
+    final to = currentTicks ~/ 10000000 + seconds;
+    final at = to < 0 ? 0 : to;
+    if (_bridgeRecent && _queue('seek', at: at)) return;
+    await _input({'cmd': 'seek', 'at': '$at'});
+  }
+
+  @override
+  Future<void> stop() async {
+    if (_bridgeRecent && _queue('stop')) return;
+    await _key('Home');
+  }
 
   @override
   Future<RemoteStatus?> status() async {
-    final x = (await _dio.get('$host/query/media-player')).data as String;
-    final ms =
-        int.tryParse(RegExp(r'<position>(\d+)').firstMatch(x)?.group(1) ?? '');
-    if (ms == null) return null;
-    return RemoteStatus(x.contains('state="pause"'), ms * 10000);
+    final st = _lastStatus;
+    final at = _lastStatusAt;
+    if (st != null &&
+        at != null &&
+        DateTime.now().difference(at) < const Duration(seconds: 15)) {
+      final pos = (st['position'] as num?) ?? 0;
+      final paused = st['paused'] == true || st['state'] == 'pause';
+      return RemoteStatus(paused, (pos * 10000000).round());
+    }
+    try {
+      final x = (await _dio.get('$host/query/media-player')).data as String;
+      final ms = _ecpPositionMs(x);
+      if (ms == null) return null;
+      return RemoteStatus(_ecpState(x) == 'pause', ms * 10000);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    final s = _server;
+    _server = null;
+    _port = 0;
+    if (s != null) {
+      try {
+        await s.close(force: true);
+      } catch (_) {}
+    }
   }
 }
 

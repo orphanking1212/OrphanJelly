@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="OjPosterItem" extends="Group">
+  <script type="text/brightscript" uri="OjPosterItem.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
+  <interface>
+    <field id="width" type="float" />
+    <field id="height" type="float" />
+    <field id="index" type="integer" />
+    <field id="rowIndex" type="integer" />
+    <field id="rowHasFocus" type="boolean" />
+    <field id="rowListHasFocus" type="boolean" />
+    <field id="gridHasFocus" type="boolean" />
+    <field id="focusPercent" type="float" />
+    <field id="rowFocusPercent" type="float" />
+    <field id="itemHasFocus" type="boolean" onChange="onFocusChanged" />
+    <field id="itemContent" type="node" onChange="onContentChanged" />
+  </interface>
+  <children>
+    <Rectangle id="focusRing" width="198" height="288" translation="[6,-4]" color="0xFFD54AFF" visible="false" />
+    <Rectangle id="posterBg" width="190" height="280" translation="[10,0]" color="0x16213EFF" />
+    <Poster id="poster" width="190" height="280" translation="[10,0]" />
+    <Label id="title" width="208" height="48" translation="[6,288]" font="font:SmallSystemFont" color="0xFFFFFFFF" wrap="true" maxLines="2" vertAlign="top" />
+    <Label id="subtitle" width="208" height="24" translation="[6,338]" font="font:SmallSystemFont" color="0xB8C4DEFF" maxLines="1" />
+  </children>
+</component>

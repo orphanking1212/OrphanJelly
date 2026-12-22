@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="SettingsView" extends="Group">
+  <script type="text/brightscript" uri="SettingsView.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <interface>
+    <field id="activate" type="assocarray" alwaysNotify="true" />
+    <field id="viewEvent" type="assocarray" alwaysNotify="true" />
+  </interface>
+  <children>
+    <Rectangle width="1280" height="720" color="0x0B1020FF" />
+    <Label id="title" translation="[120,54]" width="1040" height="64" text="Settings" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+    <Label id="account" translation="[120,132]" width="1040" height="120" font="font:MediumSystemFont" color="0xD8E0F2FF" wrap="true" />
+    <Label id="about" translation="[120,262]" width="1040" height="170" font="font:SmallSystemFont" color="0xB8C4DEFF" wrap="true" />
+    <LabelList id="list" translation="[120,446]" width="1040" height="170" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" color="0xFFFFFFFF" focusedColor="0xFFD54AFF" itemSize="[1040,54]" itemSpacing="[0,8]" />
+    <Label id="hint" translation="[120,676]" width="1040" height="28" font="font:SmallSystemFont" color="0x8FA0C4FF" text="OK: select    Back: home" />
+  </children>
+</component>

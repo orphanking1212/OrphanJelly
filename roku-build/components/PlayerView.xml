@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="PlayerView" extends="Group">
+  <script type="text/brightscript" uri="PlayerView.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <interface>
+    <field id="activate" type="assocarray" alwaysNotify="true" />
+    <field id="remoteCommand" type="assocarray" alwaysNotify="true" />
+    <field id="viewEvent" type="assocarray" alwaysNotify="true" />
+  </interface>
+  <children>
+    <Rectangle width="1280" height="720" color="0x000000FF" />
+    <Video id="video" translation="[0,0]" width="1280" height="720" />
+    <Rectangle id="topBar" translation="[0,0]" width="1280" height="96" color="0x000000B4" visible="false" />
+    <Label id="overlayTitle" translation="[40,26]" width="1200" height="48" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" visible="false" />
+    <Label id="overlayToast" translation="[40,112]" width="1200" height="40" font="font:MediumBoldSystemFont" color="0xFFD54AFF" visible="false" />
+    <Label id="overlayMessage" translation="[40,326]" width="1200" height="68" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" visible="false" />
+    <Rectangle id="bottomBar" translation="[0,596]" width="1280" height="124" color="0x000000B4" visible="false" />
+    <Label id="overlayPos" translation="[40,610]" width="760" height="40" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" visible="false" />
+    <Label id="overlayHelp" translation="[40,654]" width="1200" height="34" font="font:SmallSystemFont" color="0xB8C4DEFF" text="OK / Play: pause or resume    Left: -10s    Right: +30s    Up: audio    Down: subtitles    Back: stop" visible="false" />
+    <Rectangle id="keyCatcher" translation="[0,0]" width="1280" height="720" color="0x00000000" focusable="true" />
+    <Timer id="tickTimer" repeat="true" duration="1" />
+    <Timer id="hideTimer" repeat="false" duration="4" />
+  </children>
+</component>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="LoginView" extends="Group">
+  <script type="text/brightscript" uri="LoginView.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <interface>
+    <field id="activate" type="assocarray" alwaysNotify="true" />
+    <field id="viewEvent" type="assocarray" alwaysNotify="true" />
+  </interface>
+  <children>
+    <Rectangle width="1280" height="720" color="0x0B1020FF" />
+    <Rectangle translation="[120,60]" width="1040" height="600" color="0x14213CFF" />
+    <Label id="title" translation="[170,95]" width="900" height="70" text="OrphanJelly" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+    <Label id="subtitle" translation="[170,165]" width="900" height="40" text="Connect to your Jellyfin server" font="font:MediumSystemFont" color="0xB8C4DEFF" />
+    <LabelList id="nav" translation="[170,225]" width="900" height="310" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" color="0xFFFFFFFF" focusedColor="0xFFD54AFF" itemSize="[900,54]" itemSpacing="[0,8]" />
+    <Label id="status" translation="[170,550]" width="900" height="80" font="font:SmallSystemFont" color="0xFFD54AFF" wrap="true" />
+    <Timer id="qcTimer" repeat="true" duration="3" />
+  </children>
+</component>

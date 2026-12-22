@@ -1,0 +1,162 @@
+# OrphanJelly for Roku
+
+A standalone Jellyfin client channel for Roku written in BrightScript, plus a
+local-network direct-connection mode so the OrphanJelly phone/desktop app can
+play to a Roku and control playback without relying on Google Cast or the
+Jellyfin cloud.
+
+## Features
+
+- Jellyfin sign-in with server URL, username/password or Quick Connect.
+- Automatic server discovery of libraries and session persistence between
+  launches (Roku registry section `OrphanJelly`).
+- Home rows: Continue Watching, Next Up, Recently Added.
+- Sidebar navigation: Home, Favorites, one entry per library (Movies, TV
+  Shows, Box Sets, mixed libraries), Search and Settings.
+- Search across movies, series, episodes and box sets.
+- Details screen with overview, metadata, seasons/episode list, Box Set
+  children, play/resume, next-up for series, favorite toggle and
+  watched/unwatched toggle.
+- HLS playback through Jellyfin's transcoder (H.264/AAC), resume from the saved
+  position, ±10 s / +30 s seeking, audio and subtitle track switching, progress
+  reporting (`/Sessions/Playing`, `/Sessions/Playing/Progress`,
+  `/Sessions/Playing/Stopped`) and automatic next episode for series.
+- Receiver mode: playback started from the OrphanJelly app with on-screen
+  controls and remote-control bridge support.
+
+## Requirements
+
+- A Jellyfin server reachable from the Roku over the local network.
+- The Roku on the same LAN as the server and the OrphanJelly controller app.
+- Roku **Developer mode** enabled to sideload the channel.
+
+## Sideloading
+
+1. On the Roku, enable Developer mode (Home → Settings → System → Advanced
+   system settings → Developer options → Enable developer mode) and note the
+   Roku's IP address and the developer password you set.
+2. Build a zip whose root contains `manifest`:
+
+   ```bash
+   cd roku-build
+   zip -r ../roku-build.zip . -x 'README.md'
+   ```
+
+3. Open the Roku developer page in a browser at `http://<roku-ip>` and sign in
+   as `rokudev` with your developer password. Upload `roku-build.zip` under
+   **Packager → Upload** (or use the Roku VSCode extension).
+4. Launch **OrphanJelly** from the Roku home screen.
+
+The channel appears as the developer app `dev` to ECP. After any change to
+`roku-build/`, re-zip and re-upload, or use the Roku VSCode extension's run
+command.
+
+## First run
+
+- Enter the Jellyfin server URL (for example `http://192.168.1.10:8096`), then
+  username and password, and choose **Sign In**.
+- Or choose **Quick Connect** and enter the displayed code at
+  `http://<server>/quickconnect` from a signed-in browser/device.
+- The session is stored on the Roku, so later launches go straight to Home.
+- Use **Settings → Sign Out** to clear the session.
+
+## Remote controls during playback
+
+| Key | Action |
+| --- | --- |
+| OK / Play / Select | Pause / resume |
+| Left / Replay | Seek back 10 seconds |
+| Right / Fast Forward | Seek forward 30 seconds |
+| Up | Next audio track |
+| Down | Next subtitle track (or Off) |
+| Info / Options / `*` | Show or hide the info overlay |
+| Back | Stop playback and return to the previous screen |
+
+Audio/subtitle cycling and auto-next episode are available for playback started
+from the Roku channel itself (client mode). Playback started by the OrphanJelly
+app (receiver mode) uses the stream selected by the sender; the Roku remote
+still controls pause, seek, stop and the overlay.
+
+## Direct connection from OrphanJelly (no casting)
+
+The Flutter app's Cast button lists Rokus discovered with SSDP
+(`roku:ecp`). When you pick a Roku, `RokuReceiver` does two things:
+
+1. **Launches the channel** over ECP:
+
+   ```http
+   POST http://<roku-ip>:8060/launch/dev
+     ?url=<encoded Jellyfin HLS URL>
+     &title=<encoded title>
+     &start=<start seconds>
+     &ojControl=http://<controller-lan-ip>:<ephemeral-port>
+   ```
+
+   The channel's `Main` receives these as launch arguments (or as an input event
+   if the channel is already running) and starts playback in receiver mode. The
+   server URL, API key, item/media-source/play-session ids are recovered from
+   the stream URL so the Roku can report progress to Jellyfin.
+
+2. **Starts a local HTTP bridge** in the Flutter app (`dart:io` `HttpServer`,
+   bound to `0.0.0.0` on an ephemeral port). The channel polls it and posts its
+   state back:
+
+   - `GET /poll?since=<seq>` returns
+     `{"commands":[{"seq":123,"cmd":"pause|resume|seek|stop","at":<seconds>}]}`.
+     Commands are drained by sequence number; the queue is capped at 100 entries.
+   - `POST /status` receives JSON such as
+     `{"position":123.4,"duration":3600,"paused":false,"state":"play|pause|buffer|finished|stopped","title":"..."}`
+     roughly every 0.7 s and on player state changes.
+
+   The Flutter app passes its LAN IP (preferring an interface on the same /24 as
+   the Roku) through `ojControl`. When a status message arrived in the last
+   15 seconds, pause/resume/seek/stop are sent through the bridge. Otherwise the
+   app falls back to ECP `POST /input?cmd=...` (delivered to the channel as an
+   `roInputEvent`) and reads position/paused from
+   `GET /query/media-player`.
+
+   Closing the cast sheet closes the HTTP server but deliberately leaves the
+   video playing on the Roku. The Roku remote remains usable; picking a new
+   device or item launches fresh playback.
+
+### Protocol notes
+
+- All positions on the bridge are in seconds (floats); Jellyfin API positions
+  are ticks (100-ns units) and are converted inside the channel.
+- The channel reports `state:"play"` only once the Roku `Video` node is actually
+  playing, so the Flutter app's "started" wait does not resolve during loading.
+- Receiver-mode playback progress is reported to Jellyfin using the token and
+  item identifiers embedded in the HLS URL.
+- No cloud service or port forwarding is used; both directions are plain HTTP
+  on the local network only.
+
+## Troubleshooting
+
+- **App cannot see the Roku:** make sure the Roku and phone/PC are on the same
+  subnet and that client isolation/AP isolation is off on the Wi-Fi router.
+  SSDP uses UDP 1900; ECP uses TCP 8060.
+- **Direct controls do nothing but playback starts:** the phone/PC firewall may
+  be blocking the ephemeral bridge port. Allow inbound connections for the
+  OrphanJelly app on private networks (or rely on the ECP input fallback, which
+  supports pause, resume, seek and stop but has slower status polling).
+- **Playback fails:** check that the Jellyfin server can transcode to H.264/AAC
+  and that the Roku can reach the server URL used in the stream.
+- **Quick Connect code not appearing:** Quick Connect must be enabled in the
+  Jellyfin server dashboard; otherwise use username/password sign-in.
+
+## Layout
+
+- `manifest` – channel manifest (`supports_input_launch=1`).
+- `source/main.brs` – BrightScript entry point and input-event loop.
+- `source/oj_util.brs` – JSON/field/string/URL/time helpers.
+- `source/oj_api.brs` – Jellyfin API, session storage, HTTP wrapper and stream
+  URL/report payload builders.
+- `components/Main.*` – scene/view router.
+- `components/LoginView.*`, `HomeView.*`, `SearchView.*`, `DetailsView.*`,
+  `SettingsView.*` – UI views.
+- `components/PlayerView.*` – playback, overlays, track switching, progress
+  reporting and remote-command handling.
+- `components/ControlPoller.*` – background task that talks to the Flutter
+  direct-control bridge.
+- `components/ApiTask.*` – background HTTP request task.
+- `components/OjPosterItem.*` – custom poster item for RowList/MarkupGrid.
