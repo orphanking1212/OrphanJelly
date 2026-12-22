@@ -1,15 +1,5 @@
 sub init()
-  m.keyCatcher = m.top.findNode("keyCatcher")
-  m.menuFocus = m.top.findNode("menuFocus")
-  m.menuList = m.top.findNode("menuList")
-  m.menuLabels = []
-  if m.menuList <> invalid then
-    for i = 0 to m.menuList.getChildCount() - 1
-      lbl = m.menuList.getChild(i)
-      if lbl <> invalid then m.menuLabels.Push(lbl)
-    end for
-  end if
-  m.menuIndex = 0
+  m.nav = m.top.findNode("nav")
   m.title = m.top.findNode("title")
   m.stepLabel = m.top.findNode("stepLabel")
   m.subtitle = m.top.findNode("subtitle")
@@ -17,13 +7,6 @@ sub init()
   m.status = m.top.findNode("status")
   m.hint = m.top.findNode("hint")
   m.qcTimer = m.top.findNode("qcTimer")
-  m.kbPanel = m.top.findNode("keyboardPanel")
-  m.kb = m.top.findNode("kb")
-  m.kbTitle = m.top.findNode("kbTitle")
-  m.kbMessage = m.top.findNode("kbMessage")
-  m.kbHint = m.top.findNode("kbHint")
-  m.kbDone = m.top.findNode("kbDone")
-  m.kbCancel = m.top.findNode("kbCancel")
 
   m.step = 1
   m.server = "http://"
@@ -33,9 +16,9 @@ sub init()
   m.busy = false
   m.qcSecret = ""
   m.qcChecking = false
-  m.kbActive = false
-  m.kbTarget = ""
-  m.kbRowIndex = 0
+  m.dlg = invalid
+  m.dlgTarget = ""
+  m.dlgRowIndex = 0
   m.tasks = []
   m.reqSeq = 0
   m.actions = []
@@ -47,8 +30,7 @@ sub init()
   m.seerrSessionCookie = ""
   m.seerrUserName = ""
 
-  m.kbDone.observeField("buttonSelected", "onKbDone")
-  m.kbCancel.observeField("buttonSelected", "onKbCancel")
+  m.nav.observeField("itemSelected", "onNavSelected")
   m.qcTimer.observeField("fire", "onQcTimer")
   m.top.observeField("activate", "onActivate")
 end sub
@@ -83,9 +65,6 @@ sub onActivate()
   cancelQuickConnect()
   m.busy = false
   m.qcChecking = false
-  m.kbActive = false
-  m.kbPanel.visible = false
-  m.kbTarget = ""
   m.step = 1
   gotoStep(1, 0)
   m.status.text = "Select Server URL to enter your Jellyfin address, then choose Connect."
@@ -100,29 +79,7 @@ end sub
 sub gotoStep(targetStep, focusIndex)
   m.step = ojClampInt(targetStep, 1, 3)
   renderStep(focusIndex)
-  focusMenu()
-end sub
-
-sub focusMenu()
-  if m.keyCatcher <> invalid then m.keyCatcher.setFocus(true)
-end sub
-
-sub updateMenuFocus()
-  if m.menuFocus = invalid then return
-  if m.menuLabels.Count() = 0 or m.menuIndex < 0 then
-    m.menuFocus.visible = false
-    return
-  end if
-  m.menuFocus.visible = true
-  m.menuFocus.translation = [150, 252 + m.menuIndex * 52]
-  for i = 0 to m.menuLabels.Count() - 1
-    lbl = m.menuLabels[i]
-    if i = m.menuIndex then
-      lbl.color = "0xFFD54AFF"
-    else
-      lbl.color = "0xFFFFFFFF"
-    end if
-  end for
+  m.nav.setFocus(true)
 end sub
 
 sub addRow(rows, actions, label, action)
@@ -210,23 +167,19 @@ sub renderStep(focusIndex)
     m.hint.text = "OK: select    Back: skip and finish"
   end if
 
-  m.actions = actions
-  for i = 0 to m.menuLabels.Count() - 1
-    lbl = m.menuLabels[i]
-    if i < rows.Count() then
-      lbl.visible = true
-      lbl.text = ojStr(rows[i])
-    else
-      lbl.visible = false
-      lbl.text = ""
-    end if
+  root = CreateObject("roSGNode", "ContentNode")
+  for each rowLabel in rows
+    child = root.createChild("ContentNode")
+    child.title = rowLabel
   end for
-  m.menuIndex = ojClampInt(focusIndex, 0, rows.Count() - 1)
-  updateMenuFocus()
+  m.actions = actions
+  m.nav.content = root
+  idx = ojClampInt(focusIndex, 0, rows.Count() - 1)
+  m.nav.jumpToItem = idx
 end sub
 
-sub onNavSelected(idx)
-  if idx = invalid then idx = m.menuIndex
+sub onNavSelected()
+  idx = ojInt(m.nav.itemSelected, -1)
   if idx < 0 or idx >= m.actions.Count() then return
   action = ojStr(m.actions[idx])
   if m.busy then
@@ -279,37 +232,53 @@ sub onNavSelected(idx)
 end sub
 
 sub openTextField(target, title, initial, secure, message, rowIndex)
-  m.kbActive = true
-  m.kbTarget = target
-  m.kbRowIndex = rowIndex
-  m.kbTitle.text = title
-  m.kbMessage.text = message
-  teb = m.kb.textEditBox
-  if teb <> invalid then teb.secureMode = secure
-  m.kb.text = ojStr(initial)
-  m.kbPanel.visible = true
-  m.kb.setFocus(true)
+  dlg = CreateObject("roSGNode", "KeyboardDialog")
+  if dlg = invalid then
+    m.status.text = "Text entry is not available on this Roku device."
+    return
+  end if
+
+  dlg.title = title
+  dlg.text = ojStr(initial)
+  dlg.buttons = ["OK", "Cancel"]
+  dlg.observeField("buttonSelected", "onKeyboardSelected")
+  if secure then
+    kb = dlg.keyboard
+    if kb <> invalid then
+      teb = kb.textEditBox
+      if teb <> invalid then teb.secureMode = true
+    end if
+  end if
+
+  scene = m.top.getScene()
+  if scene = invalid then
+    m.status.text = "Could not open text entry."
+    return
+  end if
+  m.dlg = dlg
+  m.dlgTarget = target
+  m.dlgRowIndex = rowIndex
+  scene.dialog = dlg
 end sub
 
-sub onKbDone()
-  closeKeyboard(true)
-end sub
+sub onKeyboardSelected()
+  dlg = m.dlg
+  if dlg = invalid then return
+  btn = ojInt(dlg.buttonSelected, 1)
+  txt = ojStr(dlg.text)
+  target = m.dlgTarget
+  rowIndex = m.dlgRowIndex
 
-sub onKbCancel()
-  closeKeyboard(false)
-end sub
+  dlg.close = true
+  scene = m.top.getScene()
+  if scene <> invalid then scene.dialog = invalid
+  m.dlg = invalid
+  m.dlgTarget = ""
+  m.dlgRowIndex = 0
 
-sub closeKeyboard(applyText)
-  if not m.kbActive then return
-  txt = ojStr(m.kb.text)
-  target = m.kbTarget
-  rowIndex = m.kbRowIndex
-  m.kbActive = false
-  m.kbTarget = ""
-  m.kbPanel.visible = false
-  if applyText then applyFieldText(target, txt)
+  if btn = 0 then applyFieldText(target, txt)
   renderStep(rowIndex)
-  focusMenu()
+  m.nav.setFocus(true)
 end sub
 
 sub applyFieldText(target, txt)
@@ -733,51 +702,8 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
   k = LCase(ojStr(key))
-  if m.kbActive then
-    if k = "back" then
-      closeKeyboard(false)
-      return true
-    end if
-    if k = "down" and m.kb.isInFocusChain() then
-      m.kbDone.setFocus(true)
-      return true
-    end if
-    if k = "up" and (m.kbDone.hasFocus() or m.kbCancel.hasFocus()) then
-      m.kb.setFocus(true)
-      return true
-    end if
-    if k = "left" and m.kbCancel.hasFocus() then
-      m.kbDone.setFocus(true)
-      return true
-    end if
-    if k = "right" and m.kbDone.hasFocus() then
-      m.kbCancel.setFocus(true)
-      return true
-    end if
-    if k = "ok" then
-      if m.kbDone.hasFocus() then
-        closeKeyboard(true)
-        return true
-      else if m.kbCancel.hasFocus() then
-        closeKeyboard(false)
-        return true
-      end if
-    end if
-    return false
-  end if
-  if k = "up" then
-    if m.menuIndex > 0 then m.menuIndex = m.menuIndex - 1
-    updateMenuFocus()
-    return true
-  else if k = "down" then
-    if m.menuIndex < m.actions.Count() - 1 then m.menuIndex = m.menuIndex + 1
-    updateMenuFocus()
-    return true
-  else if k = "ok" then
-    onNavSelected(m.menuIndex)
-    return true
-  end if
   if k <> "back" then return false
+  if m.dlg <> invalid then return false
   if m.busy then return true
   if m.step = 2 then
     cancelQuickConnect()
