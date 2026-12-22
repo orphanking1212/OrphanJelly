@@ -285,6 +285,8 @@ class AppSettings {
   final bool reduceMotion;
   final String seerrUrl;
   final String seerrApiKey;
+  final String seerrSessionCookie;
+  final String seerrUserName;
 
   const AppSettings({
     this.localBitrate = 0,
@@ -303,10 +305,18 @@ class AppSettings {
     this.reduceMotion = false,
     this.seerrUrl = '',
     this.seerrApiKey = '',
+    this.seerrSessionCookie = '',
+    this.seerrUserName = '',
   });
 
-  bool get hasSeerrConnection =>
-      seerrUrl.trim().isNotEmpty && seerrApiKey.trim().isNotEmpty;
+  /// A Seerr server address is enough to connect; signing in or supplying an
+  /// API key is optional and unlocks Discover and Requests.
+  bool get hasSeerrConnection => seerrUrl.trim().isNotEmpty;
+
+  bool get hasSeerrAuth =>
+      seerrApiKey.trim().isNotEmpty || seerrSessionCookie.trim().isNotEmpty;
+
+  bool get hasSeerrSession => seerrSessionCookie.trim().isNotEmpty;
 
   AppSettings copyWith({
     int? localBitrate,
@@ -325,6 +335,8 @@ class AppSettings {
     bool? reduceMotion,
     String? seerrUrl,
     String? seerrApiKey,
+    String? seerrSessionCookie,
+    String? seerrUserName,
   }) =>
       AppSettings(
         localBitrate: localBitrate ?? this.localBitrate,
@@ -343,6 +355,8 @@ class AppSettings {
         reduceMotion: reduceMotion ?? this.reduceMotion,
         seerrUrl: seerrUrl ?? this.seerrUrl,
         seerrApiKey: seerrApiKey ?? this.seerrApiKey,
+        seerrSessionCookie: seerrSessionCookie ?? this.seerrSessionCookie,
+        seerrUserName: seerrUserName ?? this.seerrUserName,
       );
 
   @override
@@ -365,7 +379,9 @@ class AppSettings {
           personalTheme == other.personalTheme &&
           reduceMotion == other.reduceMotion &&
           seerrUrl == other.seerrUrl &&
-          seerrApiKey == other.seerrApiKey;
+          seerrApiKey == other.seerrApiKey &&
+          seerrSessionCookie == other.seerrSessionCookie &&
+          seerrUserName == other.seerrUserName;
 
   @override
   int get hashCode => Object.hash(
@@ -385,5 +401,7 @@ class AppSettings {
         reduceMotion,
         seerrUrl,
         seerrApiKey,
+        seerrSessionCookie,
+        seerrUserName,
       );
 }

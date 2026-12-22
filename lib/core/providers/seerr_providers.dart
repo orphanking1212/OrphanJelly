@@ -5,13 +5,20 @@ import 'settings_provider.dart';
 
 final seerrApiProvider = Provider<SeerrApiClient>((ref) => SeerrApi());
 
-/// Active Seerr connection, or null when the URL or API key is missing.
+/// Active Seerr connection, or null when no server URL is configured.
+///
+/// A config can exist without authentication; callers check
+/// [SeerrConfig.isAuthenticated] before loading protected data.
 final seerrConfigProvider = Provider<SeerrConfig?>((ref) {
   final settings = ref.watch(settingsProvider).value;
   if (settings == null || !settings.hasSeerrConnection) return null;
   final url = normalizeSeerrUrl(settings.seerrUrl);
   if (url.isEmpty) return null;
-  return SeerrConfig(baseUrl: url, apiKey: settings.seerrApiKey.trim());
+  return SeerrConfig(
+    baseUrl: url,
+    apiKey: settings.seerrApiKey.trim(),
+    sessionCookie: settings.seerrSessionCookie.trim(),
+  );
 });
 
 final seerrStatusProvider =

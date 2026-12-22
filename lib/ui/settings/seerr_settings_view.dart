@@ -12,13 +12,16 @@ class SeerrSettingsView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsProvider).value ?? const AppSettings();
     final hasConnection = settings.hasSeerrConnection;
+    final authenticated = settings.hasSeerrAuth;
     final statusAsync = hasConnection ? ref.watch(seerrStatusProvider) : null;
     final statusText = !hasConnection
         ? 'Not configured'
         : statusAsync!.when(
             loading: () => 'Checking...',
             error: (e, _) => 'Not connected',
-            data: (status) => 'Connected · v${status.version}',
+            data: (status) => authenticated
+                ? 'Connected · v${status.version}'
+                : 'Reachable · sign in required',
           );
 
     return ListView(
@@ -45,8 +48,9 @@ class SeerrSettingsView extends ConsumerWidget {
         const SizedBox(height: 20),
         const SettingsNote(
           'The Discover and Requests tabs follow the app\'s active theme and '
-          'server branding. The API key is saved locally on this device and is '
-          'only sent to the Seerr server you enter here.',
+          'server branding. The API key and login session are saved locally on '
+          'this device and are only sent to the Seerr server you enter here. An '
+          'API key is optional if you sign in with an account.',
           icon: Icons.palette_outlined,
         ),
       ],

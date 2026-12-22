@@ -25,9 +25,6 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color selectedText;
   final Color wordmarkStart;
   final Color wordmarkEnd;
-  final List<Color> pillColors;
-  final Color pillGlowA;
-  final Color pillGlowB;
   final Color hoverOutline;
   final Color appBar;
   final AppBackdropKind backdrop;
@@ -52,9 +49,6 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     required this.selectedText,
     required this.wordmarkStart,
     required this.wordmarkEnd,
-    required this.pillColors,
-    required this.pillGlowA,
-    required this.pillGlowB,
     required this.hoverOutline,
     required this.appBar,
     required this.backdrop,
@@ -92,9 +86,6 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     Color? selectedText,
     Color? wordmarkStart,
     Color? wordmarkEnd,
-    List<Color>? pillColors,
-    Color? pillGlowA,
-    Color? pillGlowB,
     Color? hoverOutline,
     Color? appBar,
     AppBackdropKind? backdrop,
@@ -119,9 +110,6 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
         selectedText: selectedText ?? this.selectedText,
         wordmarkStart: wordmarkStart ?? this.wordmarkStart,
         wordmarkEnd: wordmarkEnd ?? this.wordmarkEnd,
-        pillColors: pillColors ?? this.pillColors,
-        pillGlowA: pillGlowA ?? this.pillGlowA,
-        pillGlowB: pillGlowB ?? this.pillGlowB,
         hoverOutline: hoverOutline ?? this.hoverOutline,
         appBar: appBar ?? this.appBar,
         backdrop: backdrop ?? this.backdrop,
@@ -223,15 +211,6 @@ class AppThemeData {
       selectedText: light ? const Color(0xFF1B1A22) : Colors.white,
       wordmarkStart: light ? const Color(0xFF6D28D9) : const Color(0xFFC026D3),
       wordmarkEnd: light ? const Color(0xFFC026D3) : const Color(0xFF6D28D9),
-      pillColors: const [
-        Color(0xFF38BDF8),
-        Color(0xFF6D28D9),
-        Color(0xFF7C3AED),
-        Color(0xFF38BDF8),
-        Color(0xFF6D28D9),
-      ],
-      pillGlowA: const Color(0xFF6D28D9),
-      pillGlowB: const Color(0xFF38BDF8),
       hoverOutline: light ? const Color(0xFF6D28D9) : const Color(0xFFA855F7),
       appBar: light ? const Color(0xE6F4F3F8) : const Color(0xE6111014),
       backdrop: AppBackdropKind.system,
@@ -288,15 +267,6 @@ class AppThemeData {
       selectedText: onSurface,
       wordmarkStart: Color(0xFFD81B60),
       wordmarkEnd: Color(0xFFFF7BAC),
-      pillColors: [
-        Color(0xFFF06292),
-        Color(0xFFEC407A),
-        Color(0xFFFF8A80),
-        Color(0xFFF06292),
-        Color(0xFFEC407A),
-      ],
-      pillGlowA: Color(0xFFEC407A),
-      pillGlowB: Color(0xFFFF8A80),
       hoverOutline: Color(0xFFD6427A),
       appBar: Color(0xE6FFF2F7),
       backdrop: AppBackdropKind.sakura,
@@ -354,15 +324,6 @@ class AppThemeData {
       selectedText: Colors.white,
       wordmarkStart: Color(0xFFE50914),
       wordmarkEnd: Color(0xFFB20710),
-      pillColors: [
-        Color(0xFFE50914),
-        Color(0xFFB20710),
-        Color(0xFFFF2D2D),
-        Color(0xFFE50914),
-        Color(0xFFB20710),
-      ],
-      pillGlowA: Color(0xFFE50914),
-      pillGlowB: Color(0xFF7F0005),
       hoverOutline: Color(0xFFE50914),
       appBar: Color(0xF2050505),
       backdrop: AppBackdropKind.mockflix,
@@ -419,15 +380,6 @@ class AppThemeData {
         selectedText: Colors.white,
         wordmarkStart: Color(0xFFC026D3),
         wordmarkEnd: Color(0xFF6D28D9),
-        pillColors: [
-          Color(0xFF38BDF8),
-          Color(0xFF6D28D9),
-          Color(0xFF7C3AED),
-          Color(0xFF38BDF8),
-          Color(0xFF6D28D9),
-        ],
-        pillGlowA: Color(0xFF6D28D9),
-        pillGlowB: Color(0xFF38BDF8),
         hoverOutline: Color(0xFFA855F7),
         appBar: Color(0xCC0D0219),
         backdrop: AppBackdropKind.galaxy,
@@ -489,14 +441,6 @@ class AppThemeData {
     final cardBorder = light
         ? Colors.black.withValues(alpha: 0.08)
         : Colors.white.withValues(alpha: 0.09);
-    const blue = Color(0xFF38BDF8);
-    final pillColors = [
-      Color.lerp(accent, blue, 0.55)!,
-      accent,
-      Color.lerp(accent, Colors.white, 0.18)!,
-      Color.lerp(accent, blue, 0.55)!,
-      accent,
-    ];
     final controlRadius = server.buttonRadius ?? 12;
     final tokens = AppThemeTokens(
       background: background,
@@ -519,9 +463,6 @@ class AppThemeData {
       wordmarkEnd: light
           ? Color.lerp(readableAccent, Colors.black, 0.25)!
           : Color.lerp(accent, Colors.black, 0.25)!,
-      pillColors: pillColors,
-      pillGlowA: accent,
-      pillGlowB: Color.lerp(accent, blue, 0.6)!,
       hoverOutline: icon,
       appBar: background.withValues(alpha: 0.88),
       backdrop: AppBackdropKind.galaxy,

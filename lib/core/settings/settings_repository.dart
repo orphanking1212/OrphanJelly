@@ -28,6 +28,8 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
   static const reduceMotionKey = 'reduce_motion';
   static const seerrUrlKey = 'seerr_url';
   static const seerrApiKeyKey = 'seerr_api_key';
+  static const seerrSessionCookieKey = 'seerr_session_cookie';
+  static const seerrUserNameKey = 'seerr_user_name';
 
   static const List<String> allKeys = [
     localBitrateKey,
@@ -46,6 +48,8 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
     reduceMotionKey,
     seerrUrlKey,
     seerrApiKeyKey,
+    seerrSessionCookieKey,
+    seerrUserNameKey,
   ];
 
   static T _read<T>(SharedPreferences prefs, String key, T fallback) {
@@ -105,6 +109,11 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
       reduceMotion: _read<bool>(prefs, reduceMotionKey, d.reduceMotion),
       seerrUrl: _read<String>(prefs, seerrUrlKey, d.seerrUrl).trim(),
       seerrApiKey: _read<String>(prefs, seerrApiKeyKey, d.seerrApiKey).trim(),
+      seerrSessionCookie:
+          _read<String>(prefs, seerrSessionCookieKey, d.seerrSessionCookie)
+              .trim(),
+      seerrUserName:
+          _read<String>(prefs, seerrUserNameKey, d.seerrUserName).trim(),
     );
   }
 
@@ -128,6 +137,8 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
       prefs.setBool(reduceMotionKey, settings.reduceMotion),
       prefs.setString(seerrUrlKey, settings.seerrUrl),
       prefs.setString(seerrApiKeyKey, settings.seerrApiKey),
+      prefs.setString(seerrSessionCookieKey, settings.seerrSessionCookie),
+      prefs.setString(seerrUserNameKey, settings.seerrUserName),
     ]);
   }
 
