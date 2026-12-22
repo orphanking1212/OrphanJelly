@@ -232,6 +232,17 @@ vec4 hook() {
 Map<String, String> audioProps(int mode) {
   final m = mode.clamp(0, 2).toInt();
   if (m == 0) return {'af': ''};
+  if (Platform.isAndroid || Platform.isIOS) {
+    // The mobile player's FFmpeg only has `equalizer` for audio: no
+    // compressor or limiter. Night mode cuts deep bass and sharp highs.
+    final eq = [
+      'equalizer=f=1000:t=q:w=1:g=2',
+      'equalizer=f=2800:t=q:w=1:g=4',
+      if (m == 2) 'equalizer=f=80:t=q:w=0.7:g=-10',
+      if (m == 2) 'equalizer=f=8000:t=q:w=0.7:g=-5',
+    ];
+    return {'af': 'lavfi=[${eq.join(',')}]'};
+  }
   final night = m == 2;
   final comp = night
       ? 'acompressor=threshold=-28dB:ratio=6:attack=10:release=250:makeup=4'
