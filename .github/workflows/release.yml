@@ -1,0 +1,59 @@
+name: release builds
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: windows }
+          - { os: macos-latest, target: macos }
+          - { os: macos-latest, target: ios }
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        run: echo "v=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: any
+          flutter-version: ${{ steps.ver.outputs.v }}
+      - run: flutter create --platforms=${{ matrix.target }} .
+      - if: matrix.target == 'windows'
+        run: |
+          flutter build windows --release
+          cd build/windows/x64/runner/Release
+          7z a "$GITHUB_WORKSPACE/OrphanJelly-$TAG-Windows.zip" .
+      - if: matrix.target == 'macos'
+        run: |
+          for f in macos/Runner/*.entitlements; do
+            for k in network.client network.server; do
+              /usr/libexec/PlistBuddy -c "Add :com.apple.security.$k bool true" "$f" || true
+            done
+          done
+          flutter build macos --release
+          ditto -c -k --keepParent build/macos/Build/Products/Release/*.app "OrphanJelly-$TAG-Mac-unsigned.zip"
+      - if: matrix.target == 'ios'
+        run: |
+          P=ios/Runner/Info.plist
+          add() { /usr/libexec/PlistBuddy -c "Add $1" $P || true; }
+          add ":NSLocalNetworkUsageDescription string Find your server and TVs"
+          add ":NSBonjourServices array"
+          add ":NSBonjourServices:0 string _googlecast._tcp"
+          add ":NSAppTransportSecurity dict"
+          add ":NSAppTransportSecurity:NSAllowsArbitraryLoads bool true"
+          flutter build ios --release --no-codesign
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr "OrphanJelly-$TAG-iOS-UNSIGNED-incomplete.ipa" Payload
+      - run: gh release upload "$TAG" OrphanJelly-* --clobber
