@@ -9,11 +9,14 @@
   </interface>
   <children>
     <Rectangle width="1280" height="720" color="0x0B1020FF" />
-    <Rectangle translation="[120,60]" width="1040" height="600" color="0x14213CFF" />
-    <Label id="title" translation="[170,95]" width="900" height="70" text="OrphanJelly" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
-    <Label id="subtitle" translation="[170,165]" width="900" height="40" text="Connect to your Jellyfin server" font="font:MediumSystemFont" color="0xB8C4DEFF" />
-    <LabelList id="nav" translation="[170,225]" width="900" height="310" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" color="0xFFFFFFFF" focusedColor="0xFFD54AFF" itemSize="[900,54]" itemSpacing="[0,8]" />
-    <Label id="status" translation="[170,550]" width="900" height="80" font="font:SmallSystemFont" color="0xFFD54AFF" wrap="true" />
+    <Rectangle translation="[100,40]" width="1080" height="640" color="0x14213CFF" />
+    <Label id="title" translation="[150,72]" width="980" height="54" text="OrphanJelly" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+    <Label id="stepLabel" translation="[150,128]" width="980" height="30" text="Step 1 of 3" font="font:SmallBoldSystemFont" color="0xFFD54AFF" />
+    <Label id="subtitle" translation="[150,160]" width="980" height="38" text="Connect to your Jellyfin server" font="font:MediumSystemFont" color="0xD8E0F2FF" />
+    <Label id="serverInfo" translation="[150,204]" width="980" height="32" text="" font="font:SmallSystemFont" color="0x8FA0C4FF" />
+    <LabelList id="nav" translation="[150,252]" width="980" height="300" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" color="0xFFFFFFFF" focusedColor="0xFFD54AFF" itemSize="[980,48]" itemSpacing="[0,4]" />
+    <Label id="status" translation="[150,566]" width="980" height="72" font="font:SmallSystemFont" color="0xFFD54AFF" wrap="true" />
+    <Label id="hint" translation="[150,640]" width="980" height="26" font="font:SmallSystemFont" color="0x8FA0C4FF" />
     <Timer id="qcTimer" repeat="true" duration="3" />
   </children>
 </component>

@@ -7,9 +7,11 @@ Jellyfin cloud.
 
 ## Features
 
-- Jellyfin sign-in with server URL, username/password or Quick Connect.
+- Three-step setup: connect a Jellyfin server, sign in with username/password
+  or Quick Connect, then optionally connect Overseerr/Jellyseerr/Seerr.
 - Automatic server discovery of libraries and session persistence between
-  launches (Roku registry section `OrphanJelly`).
+  launches (Roku registry section `OrphanJelly`), including the server URL and
+  last username.
 - Home rows: Continue Watching, Next Up, Recently Added.
 - Sidebar navigation: Home, Favorites, one entry per library (Movies, TV
   Shows, Box Sets, mixed libraries), Search and Settings.
@@ -51,14 +53,24 @@ The channel appears as the developer app `dev` to ECP. After any change to
 `roku-build/`, re-zip and re-upload, or use the Roku VSCode extension's run
 command.
 
-## First run
+## First run (3 steps)
 
-- Enter the Jellyfin server URL (for example `http://192.168.1.10:8096`), then
-  username and password, and choose **Sign In**.
-- Or choose **Quick Connect** and enter the displayed code at
-  `http://<server>/quickconnect` from a signed-in browser/device.
-- The session is stored on the Roku, so later launches go straight to Home.
-- Use **Settings → Sign Out** to clear the session.
+1. **Server connect** – enter the Jellyfin server URL (for example
+   `http://192.168.1.10:8096`) and choose **Connect**. The channel tests
+   `/System/Info/Public` and saves the URL and server name.
+2. **Jellyfin login** – enter your username and password and choose **Sign In**,
+   or choose **Quick Connect** and enter the displayed code at
+   `http://<server>/quickconnect` from a signed-in browser/device. The session
+   is saved immediately; use **Change Server** or Back to return to step 1.
+3. **Seerr login (optional)** – enter an Overseerr/Jellyseerr/Seerr URL and
+   choose a method: **Jellyfin account**, **Local Seerr account**, or **API
+   key**. Choose **Connect Seerr** to verify and save it, or **Skip for now**.
+   Seerr credentials are stored as a session cookie (or API key) on the Roku;
+   passwords are only kept in memory during sign-in.
+
+Later launches go straight to Home while the Jellyfin session is valid. Use
+**Settings → Sign Out** to clear the Jellyfin session and **Disconnect Seerr**
+to remove the saved Seerr connection.
 
 ## Remote controls during playback
 
@@ -149,8 +161,8 @@ The Flutter app's Cast button lists Rokus discovered with SSDP
 - `manifest` – channel manifest (`supports_input_launch=1`).
 - `source/main.brs` – BrightScript entry point and input-event loop.
 - `source/oj_util.brs` – JSON/field/string/URL/time helpers.
-- `source/oj_api.brs` – Jellyfin API, session storage, HTTP wrapper and stream
-  URL/report payload builders.
+- `source/oj_api.brs` – Jellyfin and Seerr API helpers, session/Seerr storage,
+  HTTP wrapper and stream URL/report payload builders.
 - `components/Main.*` – scene/view router.
 - `components/LoginView.*`, `HomeView.*`, `SearchView.*`, `DetailsView.*`,
   `SettingsView.*` – UI views.
