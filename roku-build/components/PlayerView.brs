@@ -273,7 +273,8 @@ sub onTaskDone(ev)
   end for
   m.tasks = remaining
   tag = ojStr(task.tag)
-  if tag = "report" then return
+  ' Back was pressed while something was loading: do not start it now.
+  if tag = "report" or m.stopping then return
   parts = ojSplit(rid, "|")
   token = -1
   if parts.Count() > 1 then token = ojInt(parts[1], -1)

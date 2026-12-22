@@ -602,7 +602,7 @@ sub rebuildList()
   m.hint.text = "OK: select    Back: return"
   m.hint.visible = (t = "Series" or t = "Season")
   if m.hint.visible then m.hint.text = "OK: play    *: episode details, audio and subtitles    Back: return"
-  m.list.setFocus(true)
+  if m.top.visible then m.list.setFocus(true)
 end sub
 
 sub ensureDetailFields(c)

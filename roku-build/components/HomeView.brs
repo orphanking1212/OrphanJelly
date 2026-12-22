@@ -110,6 +110,7 @@ sub buildDefaultEntries()
   e3.title = "Settings"
   m.entries.Push(e3)
   refreshNav()
+  m.nav.jumpToItem = 0
 end sub
 
 sub loadLibraryViews()
@@ -148,6 +149,10 @@ sub onViewsLoaded(task)
     oldKind = ojStr(ojField(oldEntries[oldSection], "kind", ""))
     oldId = ojStr(ojField(oldEntries[oldSection], "id", ""))
   end if
+  ' The tab under the cursor keeps the cursor when libraries are added.
+  at = ojClampInt(m.nav.itemFocused, 0, oldEntries.Count() - 1)
+  onKind = ojStr(ojField(oldEntries[at], "kind", ""))
+  onId = ojStr(ojField(oldEntries[at], "id", ""))
   newEntries = []
   for each e in oldEntries
     k = ojStr(ojField(e, "kind", ""))
@@ -167,13 +172,16 @@ sub onViewsLoaded(task)
   end for
   m.entries = newEntries
   newIndex = 0
+  cursor = 0
   for i = 0 to m.entries.Count() - 1
     e = m.entries[i]
     if ojStr(ojField(e, "kind", "")) = oldKind and ojStr(ojField(e, "id", "")) = oldId then newIndex = i
+    if ojStr(ojField(e, "kind", "")) = onKind and ojStr(ojField(e, "id", "")) = onId then cursor = i
   end for
   if oldKind = "library" and oldId = "" then newIndex = 0
   m.currentSection = newIndex
   refreshNav()
+  m.nav.jumpToItem = cursor
 end sub
 
 sub refreshNav()
@@ -182,11 +190,7 @@ sub refreshNav()
     child = root.createChild("ContentNode")
     child.title = ojStr(ojField(e, "title", ""))
   end for
-  m.nav.numColumns = m.entries.Count()
-  m.nav.itemSize = [Int(1200 / m.entries.Count()), 48]
   m.nav.content = root
-  idx = ojClampInt(m.currentSection, 0, m.entries.Count() - 1)
-  m.nav.jumpToItem = idx
 end sub
 
 sub onNavSelected()
@@ -426,7 +430,7 @@ sub buildHomeRows()
     m.status.text = "Nothing here yet. Open a library from the menu or try Search."
     m.rows.visible = false
     m.grid.visible = false
-    m.nav.setFocus(true)
+    if m.top.visible and m.inContent then m.nav.setFocus(true)
     m.inContent = false
     return
   end if
@@ -446,7 +450,7 @@ sub buildHomeRows()
   m.grid.visible = false
   m.rows.visible = true
   m.rows.jumpToRowItem = [0, 0]
-  focusContent()
+  keepFocus()
 end sub
 
 sub onGridLoaded(task)
@@ -476,7 +480,7 @@ sub onGridLoaded(task)
   end if
   m.rows.visible = false
   m.grid.visible = true
-  focusContent()
+  keepFocus()
 end sub
 
 sub fillItemNode(c, item)
@@ -496,6 +500,12 @@ function contentCount(node)
   if c = invalid then return 0
   return c.getChildCount()
 end function
+
+' New content arrived. Stay where the viewer is, and never take the focus
+' from another screen.
+sub keepFocus()
+  if m.top.visible and m.inContent then focusContent()
+end sub
 
 sub focusContent()
   if m.grid.visible and contentCount(m.grid) > 0 then
@@ -559,6 +569,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
   k = LCase(ojStr(key))
   if press and k = "down" and m.nav.hasFocus() then
     focusContent()
+    if m.inContent then m.nav.jumpToItem = m.currentSection
     return true
   end if
   if press and k = "up" and m.inContent = true then
@@ -705,7 +716,7 @@ sub buildGenreRows()
   m.rows.content = root
   m.grid.visible = false
   m.rows.visible = true
-  focusContent()
+  keepFocus()
 end sub
 
 ' every title at once: two rows of seven

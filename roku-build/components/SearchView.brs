@@ -12,6 +12,9 @@ sub init()
   m.tabs = m.top.findNode("tabs")
   m.tabs.observeField("itemSelected", "onTab")
   m.config = invalid
+  m.lastUniverse = ""
+  m.toGrid = false
+  m.oldTasks = []
   m.results = []
   m.inGrid = false
   m.mode = ""
@@ -45,6 +48,10 @@ sub onActivate()
   end if
   m.sess = sess
   m.query = ""
+  ' Answers still on their way belong to the previous visit.
+  m.oldTasks = m.tasks
+  m.tasks = []
+  m.toGrid = false
   payload = m.top.activate
   m.universeMode = (payload <> invalid and payload.universe = true)
   m.searchBar.visible = not m.universeMode
@@ -57,6 +64,7 @@ sub onActivate()
       root.createChild("ContentNode").title = t
     end for
     m.tabs.content = root
+    m.tabs.jumpToItem = 0
   end if
   m.top.findNode("title").text = "Search"
   m.top.findNode("hint").text = "OK: details    Back: search box / menu"
@@ -142,6 +150,7 @@ end sub
 sub runSearch()
   if m.sess = invalid then return
   if m.seerrMode then
+    m.toGrid = true
     loadSeerr("/api/v1/search", { "query": m.query })
     return
   end if
@@ -183,9 +192,15 @@ sub onTaskDone(ev)
   if task = invalid then return
   rid = ojStr(task.reqId)
   remaining = []
+  known = false
   for each t in m.tasks
-    if ojStr(t.reqId) <> rid then remaining.Push(t)
+    if ojStr(t.reqId) = rid then
+      known = true
+    else
+      remaining.Push(t)
+    end if
   end for
+  if not known then return
   m.tasks = remaining
   tag = ojStr(task.tag)
   if tag = "search" then handleSearch(task)
@@ -283,7 +298,7 @@ sub handleSearch(task)
   else
     m.status.text = ""
     m.grid.visible = true
-    m.grid.setFocus(true)
+    take(m.grid)
     m.inGrid = true
   end if
 end sub
@@ -337,10 +352,12 @@ function onKeyEvent(key as string, press as boolean) as boolean
   k = LCase(ojStr(key))
   if m.seerrMode then
     if k = "down" and m.tabs.hasFocus() and m.grid.visible then
+      m.inGrid = true
       m.grid.setFocus(true)
       return true
     end if
     if (k = "up" or k = "back") and m.grid.hasFocus() then
+      m.inGrid = false
       m.tabs.setFocus(true)
       return true
     end if
@@ -402,15 +419,20 @@ sub handleSeerr(task)
     end if
   end for
   m.grid.content = root
-  m.inGrid = m.results.Count() > 0
-  m.grid.visible = m.inGrid
-  if m.inGrid then
+  m.grid.visible = m.results.Count() > 0
+  if m.grid.visible then
     m.status.text = ""
-    m.grid.setFocus(true)
+    ' Picking a tab keeps the focus on the bar; a typed search goes to results.
+    if m.toGrid then
+      m.inGrid = true
+      take(m.grid)
+    end if
   else
     m.status.text = "No results."
+    m.inGrid = false
     focusBar()
   end if
+  m.toGrid = false
 end sub
 
 sub askRequest()
@@ -460,12 +482,14 @@ sub showUniverses()
     c.description = ojStr(u.items.Count()) + " titles"
   end for
   showGrid(root, m.universes.Count())
+  m.grid.jumpToItem = lastUniverseIndex()
   m.top.findNode("title").text = "Multiverse"
 end sub
 
 sub openUniverse(i)
   if i < 0 or i >= m.universes.Count() then return
   m.drill = m.universes[i]
+  m.lastUniverse = m.drill.name
   m.arc = 0
   m.col = 0
   ' small or SD screens start closer so titles stay readable
@@ -484,7 +508,7 @@ sub openUniverse(i)
   m.tree.visible = true
   m.top.findNode("title").text = m.drill.name
   drawTree()
-  m.tree.setFocus(true)
+  take(m.tree)
 end sub
 
 ' tree diagram: a trunk with one colored branch per arc; zoom picks the size
@@ -641,7 +665,7 @@ sub showGrid(root, count)
   m.inGrid = count > 0
   m.status.text = ""
   if count = 0 then m.status.text = "No universes matched your library."
-  m.grid.setFocus(true)
+  take(m.grid)
 end sub
 
 sub pumpQueue()
@@ -658,6 +682,8 @@ sub pumpQueue()
   if m.queue.Count() = 0 and m.waiting.Count() = 0 then
     m.universes = ojGroupUniverses(m.allItems, m.config, m.boxes, m.lists)
     showUniverses()
+    ' Straight to the tree; Back shows every universe.
+    openUniverse(lastUniverseIndex())
     if m.failed > 0 then m.status.text = ojStr(m.failed) + " scan requests failed; reopen Multiverse to retry."
   end if
 end sub
@@ -679,15 +705,29 @@ end function
 
 sub focusBar()
   if m.seerrMode then
-    m.tabs.setFocus(true)
+    take(m.tabs)
   else
-    m.searchBar.setFocus(true)
+    take(m.searchBar)
   end if
 end sub
+
+' Focus only while this screen is showing: loads can finish after leaving.
+sub take(node)
+  if m.top.visible then node.setFocus(true)
+end sub
+
+' The universe opened last, or the first one.
+function lastUniverseIndex()
+  for i = 0 to m.universes.Count() - 1
+    if m.universes[i].name = m.lastUniverse then return i
+  end for
+  return 0
+end function
 
 sub onTab()
   if not ojSeerrConnected(m.seerr) then return
   m.pending = []
+  m.toGrid = false
   i = m.tabs.itemSelected
   if i = 5 then
     openKeyboard()

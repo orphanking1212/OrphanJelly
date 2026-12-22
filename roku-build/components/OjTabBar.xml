@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="OjTabBar" extends="Group">
+  <script type="text/brightscript" uri="OjTabBar.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
+  <interface>
+    <field id="content" type="node" onChange="onContent" />
+    <field id="barWidth" type="float" value="1200" />
+    <field id="maxTabWidth" type="float" value="168" />
+    <field id="jumpToItem" type="integer" alwaysNotify="true" onChange="onJump" />
+    <field id="itemFocused" type="integer" />
+    <field id="itemSelected" type="integer" alwaysNotify="true" />
+  </interface>
+  <children>
+    <Group id="labels" />
+    <Rectangle id="line" translation="[0,43]" width="88" height="4" color="0xB9A7FFFF" visible="false" />
+    <Animation id="slide" duration="0.16" easeFunction="outCubic">
+      <Vector2DFieldInterpolator id="path" key="[0.0,1.0]" keyValue="[[0,43],[0,43]]" fieldToInterp="line.translation" />
+    </Animation>
+    <Timer id="repeat" repeat="true" duration="0.18" />
+  </children>
+</component>
