@@ -11,7 +11,6 @@ const _tabs = [
   (Icons.play_circle_outline, 'Stream'),
   (Icons.movie_filter_outlined, 'Orphanage'),
   (Icons.hub_outlined, 'Multiverse'),
-  (Icons.settings_outlined, 'Settings'),
 ];
 
 /// Which home tab is showing, shared by the home screen and the bottom bar.
@@ -30,20 +29,11 @@ class MobileShell extends StatelessWidget {
     if (router.routerDelegate.currentConfiguration.isEmpty) return -1;
     return switch (router.state.matchedLocation) {
       '/home' => homeTab.value,
-      '/settings' => 3,
       _ => -1,
     };
   }
 
-  void _go(int i) {
-    final now = _index;
-    if (i == 3) {
-      if (now != 3) router.push('/settings');
-      return;
-    }
-    homeTab.value = i;
-    if (now == 3) router.go('/home');
-  }
+  void _go(int i) => homeTab.value = i;
 
   @override
   Widget build(BuildContext context) {
