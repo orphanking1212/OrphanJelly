@@ -67,7 +67,7 @@ sub onActivate()
   m.qcChecking = false
   m.step = 1
   gotoStep(1, 0)
-  m.status.text = "Select Server URL to enter your Jellyfin address, then choose Connect."
+  m.status.text = "v1.1.0 - Select Server URL to enter your Jellyfin address, then choose Connect."
 end sub
 
 sub cancelQuickConnect()
@@ -187,6 +187,7 @@ sub onNavSelected()
     return
   end if
 
+  m.status.text = "Selected action: " + action
   if action = "edit_server" then
     openTextField("server", "Jellyfin server URL", m.server, false, "Enter the full address, for example http://192.168.1.10:8096", idx)
   else if action = "server_connect" then
@@ -232,6 +233,8 @@ sub onNavSelected()
 end sub
 
 sub openTextField(target, title, initial, secure, message, rowIndex)
+  m.status.text = "Opening keyboard for " + ojStr(target) + "..."
+  print "[OJ] openTextField "; target
   dlg = CreateObject("roSGNode", "KeyboardDialog")
   if dlg = invalid then
     m.status.text = "Text entry is not available on this Roku device."
@@ -259,6 +262,8 @@ sub openTextField(target, title, initial, secure, message, rowIndex)
   m.dlgTarget = target
   m.dlgRowIndex = rowIndex
   scene.dialog = dlg
+  m.status.text = "Keyboard dialog opened for " + ojStr(target) + "."
+  print "[OJ] scene.dialog assigned"
 end sub
 
 sub onKeyboardSelected()
