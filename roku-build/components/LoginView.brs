@@ -19,13 +19,18 @@ sub init()
   m.hint = m.top.findNode("hint")
   m.qcTimer = m.top.findNode("qcTimer")
   m.focusTimer = m.top.findNode("focusTimer")
-  m.kbFocusTimer = m.top.findNode("kbFocusTimer")
-  m.kbPanel = m.top.findNode("keyboardPanel")
-  m.kb = m.top.findNode("kb")
-  m.kbTitle = m.top.findNode("kbTitle")
-  m.kbMessage = m.top.findNode("kbMessage")
-  m.kbDone = m.top.findNode("kbDone")
-  m.kbCancel = m.top.findNode("kbCancel")
+  m.textPanel = m.top.findNode("textPanel")
+  m.keyTitle = m.top.findNode("keyTitle")
+  m.keyValue = m.top.findNode("keyValue")
+  m.keyMessage = m.top.findNode("keyMessage")
+  m.keyFocusBox = m.top.findNode("keyFocusBox")
+  m.keyLabels = []
+  for r = 0 to 5
+    for c = 0 to 9
+      lbl = m.top.findNode("keyR" + ojStr(r) + "C" + ojStr(c))
+      m.keyLabels.Push(lbl)
+    end for
+  end for
 
   m.step = 1
   m.server = "http://"
@@ -35,12 +40,14 @@ sub init()
   m.busy = false
   m.qcSecret = ""
   m.qcChecking = false
-  m.kbActive = false
-  m.dlg = invalid
-  m.dlgTarget = ""
-  m.dlgRowIndex = 0
-  m.kbTarget = ""
-  m.kbRowIndex = 0
+  m.editActive = false
+  m.editTarget = ""
+  m.editText = ""
+  m.editRow = 0
+  m.editCol = 0
+  m.editShift = false
+  m.editSecure = false
+  m.editRowIndex = 0
   m.tasks = []
   m.reqSeq = 0
   m.actions = []
@@ -52,10 +59,7 @@ sub init()
   m.seerrSessionCookie = ""
   m.seerrUserName = ""
 
-  m.kbDone.observeField("buttonSelected", "onKbDone")
-  m.kbCancel.observeField("buttonSelected", "onKbCancel")
   m.focusTimer.observeField("fire", "onFocusTimer")
-  m.kbFocusTimer.observeField("fire", "onKbFocusTimer")
   m.qcTimer.observeField("fire", "onQcTimer")
   m.top.observeField("activate", "onActivate")
 end sub
@@ -90,35 +94,28 @@ sub onActivate()
   cancelQuickConnect()
   m.busy = false
   m.qcChecking = false
-  m.kbActive = false
-  m.dlg = invalid
-  m.kbPanel.visible = false
-  if m.mainGroup <> invalid then m.mainGroup.visible = true
+  m.editActive = false
+  m.textPanel.visible = false
   m.top.focusable = true
-  m.kbTarget = ""
+  m.editTarget = ""
+  m.editText = ""
+  m.editRow = 0
+  m.editCol = 0
+  m.editShift = false
   m.step = 1
   gotoStep(1, 0)
-  m.status.text = "v1.9.10 - Select Server URL to enter your Jellyfin address, then choose Connect."
-  m.hint.text = "v1.9.10 rootFocus=" + ojStr(m.top.hasFocus())
+  m.status.text = "v2.0.11 - Select Server URL to enter your Jellyfin address, then choose Connect."
+  m.hint.text = "v2.0.11 rootFocus=" + ojStr(m.top.hasFocus())
   m.focusTimer.control = "start"
 end sub
 
 sub onFocusTimer()
   focusMenu()
-  m.hint.text = "v1.9.10 retryFocus=" + ojStr(m.top.hasFocus())
-end sub
-
-sub onKbFocusTimer()
-  if not m.kbActive then return
-  if m.kb <> invalid then m.kb.setFocus(true)
+  m.hint.text = "v2.0.11 retryFocus=" + ojStr(m.top.hasFocus())
 end sub
 
 sub focusMenu()
-  if m.kbActive then
-    if m.kb <> invalid then m.kb.setFocus(true)
-  else
-    m.top.setFocus(true)
-  end if
+  m.top.setFocus(true)
 end sub
 
 sub updateMenuFocus()
@@ -322,60 +319,145 @@ sub onNavSelected(idx)
 end sub
 
 sub openTextField(target, title, initial, secure, message, rowIndex)
-  m.title.text = "OPENING: " + ojStr(target)
-  m.status.text = "Opening keyboard for " + ojStr(target) + "..."
-  dlg = CreateObject("roSGNode", "StandardKeyboardDialog")
-  if dlg = invalid then
-    dlg = CreateObject("roSGNode", "KeyboardDialog")
-  end if
-  if dlg = invalid then
-    m.status.text = "Text entry is not available on this Roku device."
-    return
-  end if
-  dlg.title = title
-  dlg.text = ojStr(initial)
-  dlg.buttons = ["OK", "Cancel"]
-  if dlg.hasField("message") then
-    if message <> "" then dlg.message = [message]
-  end if
-  if dlg.hasField("keyboardDomain") then
-    if secure then
-      dlg.keyboardDomain = "password"
-    else
-      dlg.keyboardDomain = "generic"
-    end if
-  end if
-  dlg.observeField("buttonSelected", "onKeyboardSelected")
-  if secure then
-    teb = dlg.textEditBox
-    if teb <> invalid then teb.secureMode = true
-  end if
-  scene = m.top.getScene()
-  if scene = invalid then
-    m.status.text = "Could not open text entry."
-    return
-  end if
-  m.dlg = dlg
-  m.dlgTarget = target
-  m.dlgRowIndex = rowIndex
-  scene.dialog = dlg
-  m.status.text = "Keyboard dialog requested for " + ojStr(target) + "."
+  m.editActive = true
+  m.editTarget = target
+  m.editText = ojStr(initial)
+  m.editRow = 0
+  m.editCol = 0
+  m.editShift = false
+  m.editSecure = secure
+  m.editRowIndex = rowIndex
+  m.keyTitle.text = title
+  m.keyMessage.text = message
+  m.textPanel.visible = true
+  renderEditLabels()
+  renderEditValue()
+  updateEditFocus()
+  m.status.text = "Editing " + ojStr(target) + ". Use arrows and OK; choose Done to save."
 end sub
 
-sub onKeyboardSelected()
-  dlg = m.dlg
-  if dlg = invalid then return
-  btn = ojInt(dlg.buttonSelected, 1)
-  txt = ojStr(dlg.text)
-  target = m.dlgTarget
-  rowIndex = m.dlgRowIndex
-  dlg.close = true
-  scene = m.top.getScene()
-  if scene <> invalid then scene.dialog = invalid
-  m.dlg = invalid
-  m.dlgTarget = ""
-  m.dlgRowIndex = 0
-  if btn = 0 then applyFieldText(target, txt)
+function keyCharsForRow(r)
+  if r = 0 then return "abcdefghij"
+  if r = 1 then return "klmnopqrst"
+  if r = 2 then return "uvwxyz0123"
+  if r = 3 then return "456789.:/-"
+  if r = 4 then return "_@?=&+%~#,"
+  return ""
+end function
+
+function keyCharAt(r, c)
+  if r < 5 then
+    ch = Mid(keyCharsForRow(r), c + 1, 1)
+    if m.editShift then
+      code = Asc(ch)
+      if code >= 97 and code <= 122 then ch = Chr(code - 32)
+    end if
+    return ch
+  end if
+  if r = 5 then
+    specials = ["Shift", "Del", "Space", "Clear", "Done", "Cancel"]
+    if c < specials.Count() then return ojStr(specials[c])
+  end if
+  return ""
+end function
+
+sub renderEditLabels()
+  for r = 0 to 4
+    for c = 0 to 9
+      lbl = m.keyLabels[r * 10 + c]
+      if lbl <> invalid then lbl.text = keyCharAt(r, c)
+    end for
+  end for
+end sub
+
+sub renderEditValue()
+  txt = m.editText
+  if m.editSecure then
+    masked = ""
+    for i = 1 to Len(txt)
+      masked = masked + "*"
+    end for
+    txt = masked
+  end if
+  m.keyValue.text = txt + "_"
+end sub
+
+sub updateEditFocus()
+  if m.keyFocusBox = invalid then return
+  x = 90 + m.editCol * 110
+  y = 210 + m.editRow * 54
+  m.keyFocusBox.translation = [x, y]
+  m.keyFocusBox.visible = true
+  for r = 0 to 5
+    for c = 0 to 9
+      lbl = m.keyLabels[r * 10 + c]
+      if lbl <> invalid then
+        if r = m.editRow and c = m.editCol then
+          lbl.color = "0xFFD54AFF"
+        else
+          lbl.color = "0xFFFFFFFF"
+        end if
+      end if
+    end for
+  end for
+end sub
+
+sub moveEditFocus(key)
+  if key = "up" then
+    if m.editRow > 0 then m.editRow = m.editRow - 1
+  else if key = "down" then
+    if m.editRow < 5 then m.editRow = m.editRow + 1
+  else if key = "left" then
+    if m.editCol > 0 then m.editCol = m.editCol - 1
+  else if key = "right" then
+    maxCol = 9
+    if m.editRow = 5 then maxCol = 5
+    if m.editCol < maxCol then m.editCol = m.editCol + 1
+  end if
+  if m.editRow = 5 and m.editCol > 5 then m.editCol = 5
+  updateEditFocus()
+end sub
+
+sub activateEditKey()
+  r = m.editRow
+  c = m.editCol
+  if r = 5 then
+    if c = 0 then
+      m.editShift = not m.editShift
+      renderEditLabels()
+      updateEditFocus()
+    else if c = 1 then
+      if Len(m.editText) > 0 then m.editText = Left(m.editText, Len(m.editText) - 1)
+      renderEditValue()
+    else if c = 2 then
+      m.editText = m.editText + " "
+      renderEditValue()
+    else if c = 3 then
+      m.editText = ""
+      renderEditValue()
+    else if c = 4 then
+      closeEdit(true)
+    else if c = 5 then
+      closeEdit(false)
+    end if
+  else
+    ch = keyCharAt(r, c)
+    if ch <> "" then
+      m.editText = m.editText + ch
+      renderEditValue()
+    end if
+  end if
+end sub
+
+sub closeEdit(applyText)
+  if not m.editActive then return
+  txt = m.editText
+  target = m.editTarget
+  rowIndex = m.editRowIndex
+  m.editActive = false
+  m.editTarget = ""
+  m.textPanel.visible = false
+  if applyText then applyFieldText(target, txt)
   renderStep(rowIndex)
   focusMenu()
 end sub
@@ -801,7 +883,19 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
   k = LCase(ojStr(key))
-  if m.dlg <> invalid then return false
+  if m.editActive then
+    if k = "back" then
+      closeEdit(false)
+      return true
+    else if k = "up" or k = "down" or k = "left" or k = "right" then
+      moveEditFocus(k)
+      return true
+    else if k = "ok" or k = "select" then
+      activateEditKey()
+      return true
+    end if
+    return false
+  end if
   if k = "up" then
     if m.menuIndex > 0 then m.menuIndex = m.menuIndex - 1
     updateMenuFocus()
