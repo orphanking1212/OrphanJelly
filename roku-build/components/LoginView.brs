@@ -36,6 +36,9 @@ sub init()
   m.qcSecret = ""
   m.qcChecking = false
   m.kbActive = false
+  m.dlg = invalid
+  m.dlgTarget = ""
+  m.dlgRowIndex = 0
   m.kbTarget = ""
   m.kbRowIndex = 0
   m.tasks = []
@@ -88,20 +91,21 @@ sub onActivate()
   m.busy = false
   m.qcChecking = false
   m.kbActive = false
+  m.dlg = invalid
   m.kbPanel.visible = false
   if m.mainGroup <> invalid then m.mainGroup.visible = true
   m.top.focusable = true
   m.kbTarget = ""
   m.step = 1
   gotoStep(1, 0)
-  m.status.text = "v1.2.5 - Select Server URL to enter your Jellyfin address, then choose Connect."
-  m.hint.text = "v1.2.5 rootFocus=" + ojStr(m.top.hasFocus())
+  m.status.text = "v1.8.9 - Select Server URL to enter your Jellyfin address, then choose Connect."
+  m.hint.text = "v1.8.9 rootFocus=" + ojStr(m.top.hasFocus())
   m.focusTimer.control = "start"
 end sub
 
 sub onFocusTimer()
   focusMenu()
-  m.hint.text = "v1.2.5 retryFocus=" + ojStr(m.top.hasFocus())
+  m.hint.text = "v1.8.9 retryFocus=" + ojStr(m.top.hasFocus())
 end sub
 
 sub onKbFocusTimer()
@@ -320,43 +324,48 @@ end sub
 sub openTextField(target, title, initial, secure, message, rowIndex)
   m.title.text = "OPENING: " + ojStr(target)
   m.status.text = "Opening keyboard for " + ojStr(target) + "..."
-  m.kbActive = true
-  m.kbTarget = target
-  m.kbRowIndex = rowIndex
-  m.kbTitle.text = title
-  m.kbMessage.text = message
-  if secure then
-    teb = m.kb.textEditBox
-    if teb <> invalid then teb.secureMode = true
+  dlg = CreateObject("roSGNode", "KeyboardDialog")
+  if dlg = invalid then
+    m.status.text = "Text entry is not available on this Roku device."
+    return
   end if
-  m.kb.text = ojStr(initial)
-  m.top.focusable = false
-  if m.mainGroup <> invalid then m.mainGroup.visible = false
-  m.kbPanel.visible = true
-  m.kbFocusTimer.control = "start"
-  m.status.text = "Keyboard open for " + ojStr(target) + ". Use arrows to type; Down at bottom row for Done."
+  dlg.title = title
+  dlg.text = ojStr(initial)
+  dlg.buttons = ["OK", "Cancel"]
+  dlg.observeField("buttonSelected", "onKeyboardSelected")
+  if secure then
+    kb = dlg.keyboard
+    if kb <> invalid then
+      teb = kb.textEditBox
+      if teb <> invalid then teb.secureMode = true
+    end if
+  end if
+  scene = m.top.getScene()
+  if scene = invalid then
+    m.status.text = "Could not open text entry."
+    return
+  end if
+  m.dlg = dlg
+  m.dlgTarget = target
+  m.dlgRowIndex = rowIndex
+  scene.dialog = dlg
+  m.status.text = "Keyboard dialog requested for " + ojStr(target) + "."
 end sub
 
-sub onKbDone()
-  closeKeyboard(true)
-end sub
-
-sub onKbCancel()
-  closeKeyboard(false)
-end sub
-
-sub closeKeyboard(applyText)
-  if not m.kbActive then return
-  txt = ojStr(m.kb.text)
-  target = m.kbTarget
-  rowIndex = m.kbRowIndex
-  m.kbActive = false
-  m.kbTarget = ""
-  m.kbRowIndex = 0
-  m.kbPanel.visible = false
-  if m.mainGroup <> invalid then m.mainGroup.visible = true
-  m.top.focusable = true
-  if applyText then applyFieldText(target, txt)
+sub onKeyboardSelected()
+  dlg = m.dlg
+  if dlg = invalid then return
+  btn = ojInt(dlg.buttonSelected, 1)
+  txt = ojStr(dlg.text)
+  target = m.dlgTarget
+  rowIndex = m.dlgRowIndex
+  dlg.close = true
+  scene = m.top.getScene()
+  if scene <> invalid then scene.dialog = invalid
+  m.dlg = invalid
+  m.dlgTarget = ""
+  m.dlgRowIndex = 0
+  if btn = 0 then applyFieldText(target, txt)
   renderStep(rowIndex)
   focusMenu()
 end sub
@@ -782,42 +791,7 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
   k = LCase(ojStr(key))
-  if m.kbActive then
-    if k = "back" then
-      closeKeyboard(false)
-      return true
-    end if
-    if k = "down" then
-      if m.kb.isInFocusChain() then
-        m.kbDone.setFocus(true)
-        return true
-      end if
-    else if k = "up" then
-      if m.kbDone.hasFocus() or m.kbCancel.hasFocus() then
-        m.kb.setFocus(true)
-        return true
-      end if
-    else if k = "left" then
-      if m.kbCancel.hasFocus() then
-        m.kbDone.setFocus(true)
-        return true
-      end if
-    else if k = "right" then
-      if m.kbDone.hasFocus() then
-        m.kbCancel.setFocus(true)
-        return true
-      end if
-    else if k = "ok" or k = "select" then
-      if m.kbDone.hasFocus() then
-        closeKeyboard(true)
-        return true
-      else if m.kbCancel.hasFocus() then
-        closeKeyboard(false)
-        return true
-      end if
-    end if
-    return false
-  end if
+  if m.dlg <> invalid then return false
   if k = "up" then
     if m.menuIndex > 0 then m.menuIndex = m.menuIndex - 1
     updateMenuFocus()
