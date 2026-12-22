@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="Main" extends="Scene">
+  <script type="text/brightscript" uri="Main.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <interface>
+    <field id="launchArgs" type="assocarray" alwaysNotify="true" />
+    <field id="inputArgs" type="assocarray" alwaysNotify="true" />
+  </interface>
+  <children>
+    <Rectangle id="bg" width="1280" height="720" color="0x0B1020FF" />
+    <LoginView id="loginView" visible="false" width="1280" height="720" />
+    <HomeView id="homeView" visible="false" width="1280" height="720" />
+    <SearchView id="searchView" visible="false" width="1280" height="720" />
+    <DetailsView id="detailsView" visible="false" width="1280" height="720" />
+    <SettingsView id="settingsView" visible="false" width="1280" height="720" />
+    <PlayerView id="playerView" visible="false" width="1280" height="720" />
+  </children>
+</component>

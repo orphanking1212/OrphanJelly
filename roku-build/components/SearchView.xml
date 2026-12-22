@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="SearchView" extends="Group">
+  <script type="text/brightscript" uri="SearchView.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <interface>
+    <field id="activate" type="assocarray" alwaysNotify="true" />
+    <field id="viewEvent" type="assocarray" alwaysNotify="true" />
+  </interface>
+  <children>
+    <Rectangle width="1280" height="720" color="0x0B1020FF" />
+    <Label id="title" translation="[60,32]" width="1160" height="60" text="Search" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+    <LabelList id="searchBar" translation="[60,100]" width="1160" height="70" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" color="0xFFFFFFFF" focusedColor="0xFFD54AFF" itemSize="[1160,60]" itemSpacing="[0,0]" />
+    <Label id="status" translation="[60,176]" width="1160" height="40" font="font:SmallSystemFont" color="0xB8C4DEFF" wrap="true" />
+    <MarkupGrid id="grid" translation="[60,224]" width="1160" height="470" itemComponentName="OjPosterItem" numColumns="5" itemSize="[220,370]" itemSpacing="[12,12]" visible="false" />
+    <Label id="hint" translation="[60,688]" width="1160" height="26" font="font:SmallSystemFont" color="0x8FA0C4FF" text="OK: details    Back: search box / menu" />
+  </children>
+</component>

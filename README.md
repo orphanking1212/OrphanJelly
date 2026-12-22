@@ -1,17 +1,45 @@
-# orphanjelly
+# OrphanJelly
 
-A new Flutter project.
+A Jellyfin client for Android, desktop and Roku, with direct local-network
+playback to Roku channels (no Google Cast required).
 
-## Getting Started
+## What's here
 
-This project is a starting point for a Flutter application.
+- Flutter app (`lib/`) targeting Android, desktop and mobile.
+- `roku-build/` – standalone BrightScript Jellyfin channel for Roku with a
+  direct-connection control bridge for the Flutter app. See
+  [`roku-build/README.md`](roku-build/README.md) for features, sideloading and
+  the bridge protocol.
+- Older minimal Roku receiver reference in `roku/` (not the full channel).
 
-A few resources to get you started if this is your first Flutter project:
+## Flutter app
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```bash
+flutter pub get
+flutter run
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Checks:
+
+```bash
+flutter analyze
+flutter test
+```
+
+### Casting / connecting to a Roku
+
+Open a movie or episode and choose the Cast action. The app discovers Roku
+devices on the local network over SSDP, launches the sideloaded OrphanJelly
+channel with the stream URL over ECP, and controls playback through a local
+HTTP bridge hosted by the app. If the bridge is not reachable, it falls back to
+ECP input commands and media-player queries. See
+[`roku-build/README.md`](roku-build/README.md#direct-connection-from-orphanjelly-no-casting)
+for the full flow and protocol.
+
+## Roku channel
+
+The full channel lives in [`roku-build/`](roku-build). It supports Jellyfin
+login and Quick Connect, libraries, home rows, search, details, playback,
+resume, favorites/watched, audio/subtitle tracks, progress reporting and next
+episode. Build and sideload instructions are in
+[`roku-build/README.md`](roku-build/README.md#sideloading).

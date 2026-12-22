@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="HomeView" extends="Group">
+  <script type="text/brightscript" uri="HomeView.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <interface>
+    <field id="activate" type="assocarray" alwaysNotify="true" />
+    <field id="viewEvent" type="assocarray" alwaysNotify="true" />
+  </interface>
+  <children>
+    <Rectangle width="1280" height="720" color="0x0B1020FF" />
+    <Rectangle width="280" height="720" color="0x101B33FF" />
+    <Label id="brand" translation="[24,28]" width="240" height="50" text="OrphanJelly" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
+    <LabelList id="nav" translation="[12,100]" width="256" height="520" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" color="0xFFFFFFFF" focusedColor="0xFFD54AFF" itemSize="[256,48]" itemSpacing="[0,6]" />
+    <Label id="userInfo" translation="[24,650]" width="240" height="40" font="font:SmallSystemFont" color="0xB8C4DEFF" maxLines="2" wrap="true" />
+    <Label id="header" translation="[320,28]" width="920" height="56" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+    <Label id="status" translation="[320,84]" width="920" height="38" font="font:SmallSystemFont" color="0xB8C4DEFF" wrap="true" />
+    <RowList id="rows" translation="[320,126]" width="920" height="550" itemComponentName="OjPosterItem" visible="false" />
+    <MarkupGrid id="grid" translation="[320,126]" width="920" height="550" itemComponentName="OjPosterItem" numColumns="4" itemSize="[220,370]" itemSpacing="[12,12]" visible="false" />
+    <Label id="hint" translation="[320,688]" width="920" height="26" font="font:SmallSystemFont" color="0x8FA0C4FF" text="OK: details   Back: menu" />
+  </children>
+</component>

@@ -1,0 +1,505 @@
+sub init()
+  m.nav = m.top.findNode("nav")
+  m.rows = m.top.findNode("rows")
+  m.grid = m.top.findNode("grid")
+  m.header = m.top.findNode("header")
+  m.status = m.top.findNode("status")
+  m.userInfo = m.top.findNode("userInfo")
+  m.hint = m.top.findNode("hint")
+  m.sess = invalid
+  m.entries = []
+  m.libs = []
+  m.viewsLoaded = false
+  m.loadingViews = false
+  m.homeResults = {}
+  m.homePending = 0
+  m.currentSection = 0
+  m.inContent = false
+  m.reqSeq = 0
+  m.sectionSeq = 0
+  m.tasks = []
+  m.sessionKey = ""
+
+  m.rows.itemSize = [920, 420]
+  m.rows.rowItemSize = [[220, 370], [220, 370], [220, 370]]
+  m.rows.rowItemSpacing = [[14, 0], [14, 0], [14, 0]]
+  m.rows.itemSpacing = [0, 18]
+  m.rows.showRowLabel = [true, true, true]
+  m.rows.rowLabelFont = "font:SmallBoldSystemFont"
+  m.rows.rowLabelColor = "0xFFFFFFFF"
+  m.rows.numRows = 1
+  m.rows.vertFocusAnimationStyle = "floatingFocus"
+  m.rows.rowFocusAnimationStyle = "floatingFocus"
+
+  m.nav.observeField("itemSelected", "onNavSelected")
+  m.rows.observeField("rowItemSelected", "onRowSelected")
+  m.grid.observeField("itemSelected", "onGridSelected")
+  m.top.observeField("activate", "onActivate")
+end sub
+
+function sessionKey(sess)
+  if sess = invalid then return ""
+  return ojStr(ojField(sess, "server", "")) + "|" + ojStr(ojField(sess, "userId", "")) + "|" + ojStr(ojField(sess, "token", ""))
+end function
+
+sub onActivate()
+  payload = m.top.activate
+  if payload = invalid then payload = {}
+  doRefresh = true
+  if ojField(payload, "refresh", true) = false then doRefresh = false
+  sess = ojLoadSession()
+  if not ojIsLoggedIn(sess) then
+    ev = {}
+    ev.action = "signedOut"
+    m.top.viewEvent = ev
+    return
+  end if
+  key = sessionKey(sess)
+  if key <> m.sessionKey then
+    m.sessionKey = key
+    m.viewsLoaded = false
+    m.loadingViews = false
+    m.libs = []
+    m.entries = []
+    m.currentSection = 0
+    m.homeResults = {}
+    m.homePending = 0
+  end if
+  m.sess = sess
+  m.userInfo.text = ojStr(ojField(sess, "userName", "")) + " · " + ojStr(ojField(sess, "server", ""))
+
+  if m.entries.Count() = 0 then buildDefaultEntries()
+  m.nav.setFocus(true)
+  m.inContent = false
+
+  if not m.viewsLoaded and not m.loadingViews then
+    loadLibraryViews()
+  end if
+
+  if not doRefresh then
+    return
+  end if
+
+  if m.currentSection < 0 or m.currentSection >= m.entries.Count() then m.currentSection = 0
+  loadSection(m.entries[m.currentSection])
+end sub
+
+sub buildDefaultEntries()
+  m.entries = []
+  e0 = {}
+  e0.kind = "home"
+  e0.title = "Home"
+  m.entries.Push(e0)
+  e1 = {}
+  e1.kind = "favorites"
+  e1.title = "Favorites"
+  m.entries.Push(e1)
+  e2 = {}
+  e2.kind = "search"
+  e2.title = "Search"
+  m.entries.Push(e2)
+  e3 = {}
+  e3.kind = "settings"
+  e3.title = "Settings"
+  m.entries.Push(e3)
+  refreshNav()
+end sub
+
+sub loadLibraryViews()
+  if m.sess = invalid then return
+  m.loadingViews = true
+  params = {}
+  params.AddReplace("userId", ojStr(ojField(m.sess, "userId", "")))
+  req = ojApiRequest(m.sess, "GET", "/UserViews", params, invalid)
+  startTask(req, "views", -1)
+end sub
+
+sub onViewsLoaded(task)
+  m.loadingViews = false
+  if task.ok <> true then
+    if ojInt(task.status, 0) = 401 then emitSignedOut()
+    return
+  end if
+  m.viewsLoaded = true
+  data = ojParseJson(task.response)
+  items = ojParseItems(data)
+  m.libs = []
+  for each lib in items
+    ct = LCase(ojStr(ojField(lib, "CollectionType", "")))
+    if ct <> "music" and ct <> "books" then
+      m.libs.Push(lib)
+    end if
+  end for
+  oldEntries = m.entries
+  oldSection = -1
+  if m.currentSection >= 0 and m.currentSection < oldEntries.Count() then
+    oldSection = m.currentSection
+  end if
+  oldKind = ""
+  oldId = ""
+  if oldSection >= 0 then
+    oldKind = ojStr(ojField(oldEntries[oldSection], "kind", ""))
+    oldId = ojStr(ojField(oldEntries[oldSection], "id", ""))
+  end if
+  newEntries = []
+  for each e in oldEntries
+    k = ojStr(ojField(e, "kind", ""))
+    if k = "home" or k = "favorites" then newEntries.Push(e)
+  end for
+  for each lib in m.libs
+    e = {}
+    e.kind = "library"
+    e.id = ojStr(ojField(lib, "Id", ""))
+    e.title = ojStr(ojField(lib, "Name", "Library"))
+    e.collectionType = LCase(ojStr(ojField(lib, "CollectionType", "")))
+    newEntries.Push(e)
+  end for
+  for each e in oldEntries
+    k = ojStr(ojField(e, "kind", ""))
+    if k = "search" or k = "settings" then newEntries.Push(e)
+  end for
+  m.entries = newEntries
+  newIndex = 0
+  for i = 0 to m.entries.Count() - 1
+    e = m.entries[i]
+    if ojStr(ojField(e, "kind", "")) = oldKind and ojStr(ojField(e, "id", "")) = oldId then newIndex = i
+  end for
+  if oldKind = "library" and oldId = "" then newIndex = 0
+  m.currentSection = newIndex
+  refreshNav()
+end sub
+
+sub refreshNav()
+  root = CreateObject("roSGNode", "ContentNode")
+  for each e in m.entries
+    child = root.createChild("ContentNode")
+    child.title = ojStr(ojField(e, "title", ""))
+  end for
+  m.nav.content = root
+  idx = ojClampInt(m.currentSection, 0, m.entries.Count() - 1)
+  m.nav.jumpToItem = idx
+end sub
+
+sub onNavSelected()
+  idx = ojInt(m.nav.itemSelected, 0)
+  if idx < 0 or idx >= m.entries.Count() then return
+  e = m.entries[idx]
+  kind = ojStr(ojField(e, "kind", ""))
+  if kind = "search" then
+    ev = {}
+    ev.action = "search"
+    m.top.viewEvent = ev
+    return
+  end if
+  if kind = "settings" then
+    ev = {}
+    ev.action = "settings"
+    m.top.viewEvent = ev
+    return
+  end if
+  m.currentSection = idx
+  loadSection(e)
+end sub
+
+sub loadSection(e)
+  if m.sess = invalid then return
+  m.sectionSeq = m.sectionSeq + 1
+  seq = m.sectionSeq
+  kind = ojStr(ojField(e, "kind", ""))
+  m.rows.visible = false
+  m.grid.visible = false
+  m.status.text = "Loading..."
+  if kind = "home" then
+    m.header.text = "Home"
+    loadHome(seq)
+  else if kind = "favorites" then
+    m.header.text = "Favorites"
+    params = {}
+    params.AddReplace("userId", ojStr(ojField(m.sess, "userId", "")))
+    params.AddReplace("recursive", "true")
+    params.AddReplace("filters", "IsFavorite")
+    params.AddReplace("includeItemTypes", "Movie,Series,Episode,BoxSet")
+    params.AddReplace("sortBy", "SortName")
+    params.AddReplace("sortOrder", "Ascending")
+    params.AddReplace("limit", 120)
+    params.AddReplace("fields", "PrimaryImageAspectRatio,Overview")
+    req = ojApiRequest(m.sess, "GET", "/Items", params, invalid)
+    startTask(req, "grid", seq)
+  else if kind = "library" then
+    m.header.text = ojStr(ojField(e, "title", "Library"))
+    loadLibrary(ojStr(ojField(e, "id", "")), ojStr(ojField(e, "collectionType", "")), seq)
+  end if
+end sub
+
+sub loadHome(seq)
+  m.homeResults = {}
+  m.homePending = 3
+  uid = ojStr(ojField(m.sess, "userId", ""))
+  params = {}
+  params.AddReplace("userId", uid)
+  params.AddReplace("recursive", "true")
+  params.AddReplace("filters", "IsResumable")
+  params.AddReplace("mediaTypes", "Video")
+  params.AddReplace("includeItemTypes", "Movie,Episode")
+  params.AddReplace("sortBy", "DatePlayed")
+  params.AddReplace("sortOrder", "Descending")
+  params.AddReplace("limit", 12)
+  params.AddReplace("fields", "PrimaryImageAspectRatio,Overview")
+  startTask(ojApiRequest(m.sess, "GET", "/Items", params, invalid), "home_resume", seq)
+
+  params2 = {}
+  params2.AddReplace("userId", uid)
+  params2.AddReplace("limit", 12)
+  params2.AddReplace("fields", "PrimaryImageAspectRatio,Overview")
+  startTask(ojApiRequest(m.sess, "GET", "/Shows/NextUp", params2, invalid), "home_nextup", seq)
+
+  params3 = {}
+  params3.AddReplace("userId", uid)
+  params3.AddReplace("limit", 16)
+  params3.AddReplace("fields", "PrimaryImageAspectRatio,Overview")
+  startTask(ojApiRequest(m.sess, "GET", "/Items/Latest", params3, invalid), "home_latest", seq)
+end sub
+
+sub loadLibrary(libId, collectionType, seq)
+  params = {}
+  params.AddReplace("userId", ojStr(ojField(m.sess, "userId", "")))
+  params.AddReplace("parentId", libId)
+  params.AddReplace("sortBy", "SortName")
+  params.AddReplace("sortOrder", "Ascending")
+  params.AddReplace("limit", 150)
+  params.AddReplace("fields", "PrimaryImageAspectRatio,Overview")
+  if collectionType = "movies" then
+    params.AddReplace("recursive", "true")
+    params.AddReplace("includeItemTypes", "Movie")
+  else if collectionType = "tvshows" then
+    params.AddReplace("recursive", "true")
+    params.AddReplace("includeItemTypes", "Series")
+  else if collectionType = "boxsets" then
+    params.AddReplace("recursive", "true")
+    params.AddReplace("includeItemTypes", "BoxSet")
+  else
+    params.AddReplace("recursive", "true")
+    params.AddReplace("includeItemTypes", "Movie,Series,BoxSet")
+  end if
+  req = ojApiRequest(m.sess, "GET", "/Items", params, invalid)
+  startTask(req, "grid", seq)
+end sub
+
+sub startTask(req, tag, seq)
+  m.reqSeq = m.reqSeq + 1
+  reqId = tag + "|" + ojStr(seq) + "|" + ojStr(m.reqSeq)
+  task = CreateObject("roSGNode", "ApiTask")
+  task.tag = tag
+  task.reqId = reqId
+  task.method = ojStr(ojField(req, "method", "GET"))
+  task.url = ojStr(ojField(req, "url", ""))
+  h = ojField(req, "headers", invalid)
+  if h = invalid then h = {}
+  task.headers = h
+  task.body = ojStr(ojField(req, "body", ""))
+  task.timeout = ojInt(ojField(req, "timeout", 15000), 15000)
+  task.observeField("done", "onTaskDone")
+  m.tasks.Push(task)
+  task.control = "RUN"
+end sub
+
+sub onTaskDone(ev)
+  task = ev.getRoSGNode()
+  if task = invalid then return
+  rid = ojStr(task.reqId)
+  remaining = []
+  for each t in m.tasks
+    if ojStr(t.reqId) <> rid then remaining.Push(t)
+  end for
+  m.tasks = remaining
+  parts = ojSplit(rid, "|")
+  seq = -1
+  if parts.Count() >= 2 then seq = ojInt(parts[1], -1)
+  if seq >= 0 and seq <> m.sectionSeq then return
+  tag = ojStr(task.tag)
+  if tag = "views" then
+    onViewsLoaded(task)
+  else if tag = "home_resume" or tag = "home_nextup" or tag = "home_latest" then
+    onHomeRow(task, tag)
+  else if tag = "grid" then
+    onGridLoaded(task)
+  end if
+end sub
+
+sub onHomeRow(task, tag)
+  if task.ok <> true then
+    if ojInt(task.status, 0) = 401 then
+      emitSignedOut()
+      return
+    end if
+    items = []
+  else
+    items = ojParseItems(ojParseJson(task.response))
+  end if
+  m.homeResults.AddReplace(tag, items)
+  m.homePending = m.homePending - 1
+  if m.homePending <= 0 then buildHomeRows()
+end sub
+
+sub buildHomeRows()
+  root = CreateObject("roSGNode", "ContentNode")
+  rowDefs = []
+  r = {}
+  r.tag = "home_resume"
+  r.title = "Continue Watching"
+  rowDefs.Push(r)
+  r2 = {}
+  r2.tag = "home_nextup"
+  r2.title = "Next Up"
+  rowDefs.Push(r2)
+  r3 = {}
+  r3.tag = "home_latest"
+  r3.title = "Recently Added"
+  rowDefs.Push(r3)
+  added = 0
+  for each rd in rowDefs
+    items = ojField(m.homeResults, ojStr(rd.tag), [])
+    if items.Count() > 0 then
+      row = root.createChild("ContentNode")
+      row.title = ojStr(rd.title)
+      for each item in items
+        c = row.createChild("ContentNode")
+        fillItemNode(c, item)
+      end for
+      added = added + 1
+    end if
+  end for
+  if added = 0 then
+    m.status.text = "Nothing here yet. Open a library from the menu or try Search."
+    m.rows.visible = false
+    m.grid.visible = false
+    m.nav.setFocus(true)
+    m.inContent = false
+    return
+  end if
+  m.status.text = ""
+  labels = []
+  sizes = []
+  spaces = []
+  for i = 0 to added - 1
+    labels.Push(true)
+    sizes.Push([220, 370])
+    spaces.Push([14, 0])
+  end for
+  m.rows.showRowLabel = labels
+  m.rows.rowItemSize = sizes
+  m.rows.rowItemSpacing = spaces
+  m.rows.content = root
+  m.grid.visible = false
+  m.rows.visible = true
+  m.rows.jumpToRowItem = [0, 0]
+  focusContent()
+end sub
+
+sub onGridLoaded(task)
+  if task.ok <> true then
+    if ojInt(task.status, 0) = 401 then
+      emitSignedOut()
+      return
+    end if
+    m.status.text = ojTaskError(task)
+    return
+  end if
+  items = ojParseItems(ojParseJson(task.response))
+  root = CreateObject("roSGNode", "ContentNode")
+  for each item in items
+    c = root.createChild("ContentNode")
+    fillItemNode(c, item)
+  end for
+  m.grid.content = root
+  if items.Count() = 0 then
+    m.status.text = "No titles found here yet."
+  else
+    m.status.text = ""
+  end if
+  m.rows.visible = false
+  m.grid.visible = true
+  focusContent()
+end sub
+
+sub fillItemNode(c, item)
+  if item = invalid then return
+  if not ojHasField(c, "posterUrl") then c.addField("posterUrl", "string", false)
+  if not ojHasField(c, "ojId") then c.addField("ojId", "string", false)
+  if not ojHasField(c, "ojType") then c.addField("ojType", "string", false)
+  c.title = ojStr(ojField(item, "Name", "Untitled"))
+  c.description = ojItemSubtitle(item)
+  c.posterUrl = ojItemPoster(m.sess, item)
+  c.ojId = ojStr(ojField(item, "Id", ""))
+  c.ojType = ojStr(ojField(item, "Type", ""))
+end sub
+
+function contentCount(node)
+  c = node.content
+  if c = invalid then return 0
+  return c.getChildCount()
+end function
+
+sub focusContent()
+  if m.grid.visible and contentCount(m.grid) > 0 then
+    m.grid.setFocus(true)
+    m.inContent = true
+  else if m.rows.visible and contentCount(m.rows) > 0 then
+    m.rows.setFocus(true)
+    m.inContent = true
+  else
+    m.nav.setFocus(true)
+    m.inContent = false
+  end if
+end sub
+
+sub onRowSelected()
+  sel = m.rows.rowItemSelected
+  if sel = invalid then return
+  if type(sel) <> "roArray" then return
+  if sel.Count() < 2 then return
+  root = m.rows.content
+  if root = invalid then return
+  row = root.getChild(ojInt(sel[0], 0))
+  if row = invalid then return
+  item = row.getChild(ojInt(sel[1], 0))
+  if item = invalid then return
+  openDetails(item)
+end sub
+
+sub onGridSelected()
+  root = m.grid.content
+  if root = invalid then return
+  idx = ojInt(m.grid.itemSelected, -1)
+  item = root.getChild(idx)
+  if item = invalid then return
+  openDetails(item)
+end sub
+
+sub openDetails(itemNode)
+  item = {}
+  item.id = ojStr(itemNode.ojId)
+  item.title = ojStr(itemNode.title)
+  item.type = ojStr(itemNode.ojType)
+  ev = {}
+  ev.action = "details"
+  ev.item = item
+  m.top.viewEvent = ev
+end sub
+
+sub emitSignedOut()
+  ojClearSession()
+  ev = {}
+  ev.action = "signedOut"
+  m.top.viewEvent = ev
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+  k = LCase(ojStr(key))
+  if press and k = "back" and m.inContent = true then
+    m.inContent = false
+    m.nav.setFocus(true)
+    return true
+  end if
+  return false
+end function

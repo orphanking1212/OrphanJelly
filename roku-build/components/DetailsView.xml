@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="DetailsView" extends="Group">
+  <script type="text/brightscript" uri="DetailsView.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <interface>
+    <field id="activate" type="assocarray" alwaysNotify="true" />
+    <field id="viewEvent" type="assocarray" alwaysNotify="true" />
+  </interface>
+  <children>
+    <Rectangle width="1280" height="720" color="0x0B1020FF" />
+    <Label id="title" translation="[60,34]" width="1160" height="62" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+    <Label id="meta" translation="[60,98]" width="1160" height="34" font="font:SmallBoldSystemFont" color="0xB8C4DEFF" />
+    <Label id="overview" translation="[60,136]" width="1160" height="96" font="font:SmallSystemFont" color="0xD8E0F2FF" wrap="true" />
+    <Label id="status" translation="[60,238]" width="1160" height="30" font="font:SmallSystemFont" color="0xFFD54AFF" />
+    <LabelList id="list" translation="[60,274]" width="1160" height="380" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" color="0xFFFFFFFF" focusedColor="0xFFD54AFF" itemSize="[1160,50]" itemSpacing="[0,6]" />
+    <Label id="hint" translation="[60,684]" width="1160" height="28" font="font:SmallSystemFont" color="0x8FA0C4FF" text="OK: select    Back: home" />
+  </children>
+</component>

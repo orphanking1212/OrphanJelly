@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="ControlPoller" extends="Task">
+  <script type="text/brightscript" uri="ControlPoller.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <interface>
+    <field id="controlUrl" type="string" />
+    <field id="since" type="integer" value="0" />
+    <field id="statusBody" type="string" />
+    <field id="finalStatus" type="string" />
+    <field id="stopPoller" type="boolean" />
+    <field id="commands" type="array" />
+    <field id="tick" type="integer" />
+  </interface>
+</component>
