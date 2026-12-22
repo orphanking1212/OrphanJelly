@@ -13,6 +13,7 @@ import '../core/theme/app_theme.dart';
 import '../core/theme/orphan_widgets.dart';
 import 'seerr_page.dart';
 import 'sync_sheet.dart';
+import 'downloads_page.dart';
 import 'widgets.dart';
 
 /// Plugin rows that duplicate other rows (the web client's combined row).
@@ -195,6 +196,13 @@ class _HomePageState extends ConsumerState<HomePage>
               ],
             ),
             actions: [
+              IconButton(
+                key: const Key('home-downloads'),
+                tooltip: 'Downloads',
+                icon: const Icon(Icons.download),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const DownloadsPage())),
+              ),
               IconButton(
                 key: const Key('home-group'),
                 tooltip: 'Watch together',

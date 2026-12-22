@@ -8,6 +8,7 @@ import '../core/providers/media_providers.dart';
 import '../core/providers/settings_provider.dart';
 import 'cast_sheet.dart';
 import 'sync_sheet.dart';
+import 'downloads_page.dart';
 import 'widgets.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/orphan_widgets.dart';
@@ -121,6 +122,8 @@ class _Detail extends ConsumerWidget {
                   onPressed: () => playItem(context, item, fromStart: true),
                   child: const Text('Start over'),
                 ),
+              if (item.type == 'Movie' || item.type == 'Episode')
+                DownloadButton(item: item, session: session),
               OutlinedButton.icon(
                 onPressed: () => showCastSheet(
                   context,
