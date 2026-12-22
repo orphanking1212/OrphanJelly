@@ -7,6 +7,13 @@ sub init()
   m.status = m.top.findNode("status")
   m.hint = m.top.findNode("hint")
   m.qcTimer = m.top.findNode("qcTimer")
+  m.kbPanel = m.top.findNode("keyboardPanel")
+  m.kb = m.top.findNode("kb")
+  m.kbTitle = m.top.findNode("kbTitle")
+  m.kbMessage = m.top.findNode("kbMessage")
+  m.kbHint = m.top.findNode("kbHint")
+  m.kbDone = m.top.findNode("kbDone")
+  m.kbCancel = m.top.findNode("kbCancel")
 
   m.step = 1
   m.server = "http://"
@@ -16,10 +23,9 @@ sub init()
   m.busy = false
   m.qcSecret = ""
   m.qcChecking = false
-  m.dlg = invalid
-  m.dlgTarget = ""
-  m.dlgText = ""
-  m.dlgRowIndex = 0
+  m.kbActive = false
+  m.kbTarget = ""
+  m.kbRowIndex = 0
   m.tasks = []
   m.reqSeq = 0
   m.actions = []
@@ -32,6 +38,8 @@ sub init()
   m.seerrUserName = ""
 
   m.nav.observeField("itemSelected", "onNavSelected")
+  m.kbDone.observeField("buttonSelected", "onKbDone")
+  m.kbCancel.observeField("buttonSelected", "onKbCancel")
   m.qcTimer.observeField("fire", "onQcTimer")
   m.top.observeField("activate", "onActivate")
 end sub
@@ -66,6 +74,9 @@ sub onActivate()
   cancelQuickConnect()
   m.busy = false
   m.qcChecking = false
+  m.kbActive = false
+  m.kbPanel.visible = false
+  m.kbTarget = ""
   m.step = 1
   gotoStep(1, 0)
   m.status.text = "Select Server URL to enter your Jellyfin address, then choose Connect."
@@ -233,65 +244,35 @@ sub onNavSelected()
 end sub
 
 sub openTextField(target, title, initial, secure, message, rowIndex)
-  dlg = CreateObject("roSGNode", "KeyboardDialog")
-  if dlg = invalid then
-    m.status.text = "Text entry is not available on this Roku device."
-    return
-  end if
-
-  dlg.title = title
-  if message <> "" then dlg.message = message
-  dlg.buttons = ["OK", "Cancel"]
-  dlg.text = ojStr(initial)
-
-  if secure then
-    if dlg.hasField("keyboard") then
-      kb = dlg.keyboard
-      if kb <> invalid then
-        teb = kb.textEditBox
-        if teb <> invalid then teb.secureMode = true
-      end if
-    end if
-  end if
-
-  dlg.observeField("buttonSelected", "onKeyboardSelected")
-  dlg.observeField("text", "onKeyboardText")
-  m.dlg = dlg
-  m.dlgTarget = target
-  m.dlgText = ojStr(initial)
-  m.dlgRowIndex = rowIndex
-  scene = m.top.getScene()
-  if scene = invalid then
-    m.dlg = invalid
-    m.dlgTarget = ""
-    m.status.text = "Could not open text entry."
-    return
-  end if
-  scene.dialog = dlg
+  m.kbActive = true
+  m.kbTarget = target
+  m.kbRowIndex = rowIndex
+  m.kbTitle.text = title
+  m.kbMessage.text = message
+  teb = m.kb.textEditBox
+  if teb <> invalid then teb.secureMode = secure
+  m.kb.text = ojStr(initial)
+  m.kbPanel.visible = true
+  m.kb.setFocus(true)
 end sub
 
-sub onKeyboardText(ev)
-  if m.dlg = invalid then return
-  data = ev.getData()
-  if data <> invalid then m.dlgText = ojRawStr(data)
+sub onKbDone()
+  closeKeyboard(true)
 end sub
 
-sub onKeyboardSelected()
-  dlg = m.dlg
-  if dlg = invalid then return
-  btn = ojInt(dlg.buttonSelected, 1)
-  txt = m.dlgText
-  target = m.dlgTarget
-  rowIndex = m.dlgRowIndex
+sub onKbCancel()
+  closeKeyboard(false)
+end sub
 
-  dlg.close = true
-  scene = m.top.getScene()
-  if scene <> invalid then scene.dialog = invalid
-  m.dlg = invalid
-  m.dlgTarget = ""
-  m.dlgText = ""
-
-  if btn = 0 then applyFieldText(target, txt)
+sub closeKeyboard(applyText)
+  if not m.kbActive then return
+  txt = ojStr(m.kb.text)
+  target = m.kbTarget
+  rowIndex = m.kbRowIndex
+  m.kbActive = false
+  m.kbTarget = ""
+  m.kbPanel.visible = false
+  if applyText then applyFieldText(target, txt)
   renderStep(rowIndex)
   m.nav.setFocus(true)
 end sub
@@ -717,8 +698,39 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
   k = LCase(ojStr(key))
+  if m.kbActive then
+    if k = "back" then
+      closeKeyboard(false)
+      return true
+    end if
+    if k = "down" and m.kb.isInFocusChain() then
+      m.kbDone.setFocus(true)
+      return true
+    end if
+    if k = "up" and (m.kbDone.hasFocus() or m.kbCancel.hasFocus()) then
+      m.kb.setFocus(true)
+      return true
+    end if
+    if k = "left" and m.kbCancel.hasFocus() then
+      m.kbDone.setFocus(true)
+      return true
+    end if
+    if k = "right" and m.kbDone.hasFocus() then
+      m.kbCancel.setFocus(true)
+      return true
+    end if
+    if k = "ok" then
+      if m.kbDone.hasFocus() then
+        closeKeyboard(true)
+        return true
+      else if m.kbCancel.hasFocus() then
+        closeKeyboard(false)
+        return true
+      end if
+    end if
+    return false
+  end if
   if k <> "back" then return false
-  if m.dlg <> invalid then return false
   if m.busy then return true
   if m.step = 2 then
     cancelQuickConnect()
