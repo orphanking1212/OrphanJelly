@@ -10,6 +10,7 @@ import 'settings/language_settings_view.dart';
 import 'settings/playback_settings_view.dart';
 import 'settings/seerr_settings_view.dart';
 import 'settings/settings_widgets.dart';
+import 'settings/update_settings_view.dart';
 
 /// Top-level categories shown in the desktop sidebar and the narrow list.
 enum SettingsCategory {
@@ -18,6 +19,7 @@ enum SettingsCategory {
   appearance,
   requests,
   account,
+  updates,
   about
 }
 
@@ -28,6 +30,7 @@ extension on SettingsCategory {
         SettingsCategory.appearance => 'Appearance',
         SettingsCategory.requests => 'Requests & Seerr',
         SettingsCategory.account => 'Account',
+        SettingsCategory.updates => 'Updates',
         SettingsCategory.about => 'About',
       };
 
@@ -40,6 +43,7 @@ extension on SettingsCategory {
         SettingsCategory.requests =>
           'Native Seerr connection for Discover and requests',
         SettingsCategory.account => 'Current session, server and logout',
+        SettingsCategory.updates => 'Automatic update checks',
         SettingsCategory.about => 'Version, licenses and maintenance',
       };
 
@@ -49,6 +53,7 @@ extension on SettingsCategory {
         SettingsCategory.appearance => Icons.palette_outlined,
         SettingsCategory.requests => Icons.explore_outlined,
         SettingsCategory.account => Icons.person_outline,
+        SettingsCategory.updates => Icons.system_update_alt,
         SettingsCategory.about => Icons.info_outline,
       };
 
@@ -58,6 +63,7 @@ extension on SettingsCategory {
         SettingsCategory.appearance => const AppearanceSettingsView(),
         SettingsCategory.requests => const SeerrSettingsView(),
         SettingsCategory.account => const AccountSettingsView(),
+        SettingsCategory.updates => const UpdateSettingsView(),
         SettingsCategory.about => const AboutSettingsView(),
       };
 }

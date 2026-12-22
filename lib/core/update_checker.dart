@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'api/remote_control.dart';
 import 'theme/orphan_config.dart';
@@ -11,7 +12,23 @@ import 'theme/orphan_config.dart';
 class UpdateChecker {
   static const _latest =
       'https://api.github.com/repos/orphanking1212/OrphanJelly/releases/latest';
-  static const _every = Duration(hours: 2);
+  static const _key = 'update_interval_hours';
+  static int hours = 2; // 0 = automatic checks off
+  static Timer? _timer;
+
+  static void _schedule() {
+    _timer?.cancel();
+    _timer = hours == 0
+        ? null
+        : Timer.periodic(Duration(hours: hours), (_) => check());
+  }
+
+  static Future<void> setHours(int value) async {
+    hours = value;
+    _schedule();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_key, value);
+  }
   static GoRouter? _router;
   static DateTime _last = DateTime(2000);
   static String? _offered;
@@ -19,11 +36,18 @@ class UpdateChecker {
 
   static void start(GoRouter router) {
     _router = router;
-    Timer(const Duration(seconds: 10), check);
-    Timer.periodic(_every, (_) => check());
+    Timer(const Duration(seconds: 10), () async {
+      final prefs = await SharedPreferences.getInstance();
+      hours = prefs.getInt(_key) ?? 2;
+      _schedule();
+      if (hours > 0) await check();
+    });
     // Phones pause timers in the background.
     _life ??= AppLifecycleListener(onResume: () {
-      if (DateTime.now().difference(_last) >= _every) check();
+      if (hours > 0 &&
+          DateTime.now().difference(_last) >= Duration(hours: hours)) {
+        check();
+      }
     });
   }
 
@@ -43,14 +67,17 @@ class UpdateChecker {
     return false;
   }
 
-  static Future<void> check() async {
+  /// Returns a status line for the Settings button.
+  static Future<String> check({bool manual = false}) async {
+    if (manual) _offered = null;
     // Never interrupt playback; the next check will catch it.
-    if (RemoteControl.player != null) return;
+    if (RemoteControl.player != null) return 'Busy playing';
     try {
       final r = await Dio().get(_latest);
       _last = DateTime.now();
       final tag = '${r.data['tag_name']}';
-      if (tag == _offered || !newer(tag, kAppVersion)) return;
+      if (!newer(tag, kAppVersion)) return 'You are up to date';
+      if (tag == _offered) return '$tag is available';
 
       final want = Platform.isAndroid
           ? 'Android'
@@ -69,7 +96,7 @@ class UpdateChecker {
       }
 
       final context = _router?.routerDelegate.navigatorKey.currentContext;
-      if (context == null || !context.mounted) return;
+      if (context == null || !context.mounted) return '$tag is available';
       _offered = tag;
       await showDialog<void>(
         context: context,
@@ -93,8 +120,10 @@ class UpdateChecker {
           ],
         ),
       );
+      return '$tag is available';
     } catch (e) {
       debugPrint('[JL] update check failed: $e');
+      return 'Could not check for updates';
     }
   }
 }
