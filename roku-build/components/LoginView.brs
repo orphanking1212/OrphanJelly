@@ -89,14 +89,14 @@ sub onActivate()
   m.kbTarget = ""
   m.step = 1
   gotoStep(1, 0)
-  m.status.text = "v1.2.2 - Select Server URL to enter your Jellyfin address, then choose Connect."
-  m.hint.text = "v1.2.2 rootFocus=" + ojStr(m.top.hasFocus())
+  m.status.text = "v1.2.3 - Select Server URL to enter your Jellyfin address, then choose Connect."
+  m.hint.text = "v1.2.3 rootFocus=" + ojStr(m.top.hasFocus())
   m.focusTimer.control = "start"
 end sub
 
 sub onFocusTimer()
   focusMenu()
-  m.hint.text = "v1.2.2 retryFocus=" + ojStr(m.top.hasFocus())
+  m.hint.text = "v1.2.3 retryFocus=" + ojStr(m.top.hasFocus())
 end sub
 
 sub focusMenu()
@@ -249,7 +249,16 @@ sub onNavSelected(idx)
   m.title.text = "CLICK: " + action + " #" + ojStr(idx)
   m.status.text = "Selected action: " + action + " (actions=" + ojStr(m.actions.Count()) + ")"
   if action = "edit_server" then
-    openTextField("server", "Jellyfin server URL", m.server, false, "Enter the full address, for example http://192.168.1.10:8096", idx)
+    m.subtitle.text = "EDIT_SERVER branch entered"
+    m.kbActive = true
+    m.kbTarget = "server"
+    m.kbRowIndex = idx
+    m.kbTitle.text = "Jellyfin server URL"
+    m.kbMessage.text = "Enter the full address, for example http://192.168.1.10:8096"
+    m.kb.text = ojStr(m.server)
+    m.kbPanel.visible = true
+    m.subtitle.text = "PANEL visible=" + ojStr(m.kbPanel.visible)
+    m.kb.setFocus(true)
   else if action = "server_connect" then
     connectServer()
   else if action = "edit_username" then
