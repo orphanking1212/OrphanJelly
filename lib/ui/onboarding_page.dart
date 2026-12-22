@@ -7,6 +7,7 @@ import '../core/startup/system_requirements.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/orphan_widgets.dart';
 import 'settings/settings_widgets.dart';
+import 'settings/theme_picker.dart';
 
 /// First-run setup: branding choice, device/system check and recommended
 /// playback defaults. Shown once before the normal boot/session flow.
@@ -305,7 +306,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
               icon: Icons.brush_outlined,
               title: 'Personal choice',
               detail:
-                  'Pick one of four themes: System Preference, UwU Japanese Theme, Mockflix or OrphanStyle.',
+                  'Pick one of fifteen themes and tune its colours.',
               selected: personal,
               onTap: () => setState(() => _useServerBranding = false),
             );
@@ -345,29 +346,10 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
             ),
           ),
           const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final twoColumns = constraints.maxWidth >= 560;
-              final tileWidth = twoColumns
-                  ? (constraints.maxWidth - 12) / 2
-                  : constraints.maxWidth;
-              return Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                children: [
-                  for (final preset in PersonalThemePreset.values)
-                    SizedBox(
-                      width: tileWidth,
-                      child: _ThemePresetCard(
-                        key: Key('onboarding-theme-${preset.name}'),
-                        preset: preset,
-                        selected: _personalTheme == preset,
-                        onTap: () => setState(() => _personalTheme = preset),
-                      ),
-                    ),
-                ],
-              );
-            },
+          ThemePicker(
+            keyPrefix: 'onboarding-theme',
+            selected: _personalTheme,
+            onChanged: (p) => setState(() => _personalTheme = p),
           ),
         ],
       ],
@@ -663,104 +645,6 @@ class _ChoiceCard extends StatelessWidget {
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: tokens.muted,
                   height: 1.4,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ThemePresetCard extends StatelessWidget {
-  final PersonalThemePreset preset;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ThemePresetCard({
-    super.key,
-    required this.preset,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = AppThemeTokens.of(context);
-    final primary = theme.colorScheme.primary;
-    final swatches = AppThemeData.previewColors(preset);
-    return Material(
-      color: selected
-          ? Color.alphaBlend(
-              primary.withValues(alpha: tokens.isLight ? 0.10 : 0.18),
-              tokens.card,
-            )
-          : tokens.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.cardRadius),
-        side: BorderSide(
-          color: selected ? primary : tokens.cardBorder,
-          width: selected ? 1.5 : 1,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: swatches,
-                  ),
-                ),
-                foregroundDecoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.25),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      preset.label,
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        fontWeight:
-                            selected ? FontWeight.w600 : FontWeight.w400,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      preset.description,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: tokens.muted,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Icon(
-                  selected ? Icons.check_circle : Icons.radio_button_unchecked,
-                  size: 20,
-                  color: selected ? primary : tokens.muted,
                 ),
               ),
             ],

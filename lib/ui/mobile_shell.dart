@@ -5,15 +5,20 @@ import 'dart:async';
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import '../core/settings/home_layout.dart';
 
 
-const _tabs = [
-  (Icons.play_circle_outline, 'Stream'),
-  (Icons.movie_filter_outlined, 'Orphanage'),
-  (Icons.hub_outlined, 'Multiverse'),
-];
+/// Icon, short name and full name of each home tab.
+const homeTabInfo = {
+  'stream': (Icons.play_circle_outline, 'Stream', 'Stream'),
+  'orphanage': (Icons.movie_filter_outlined, 'Orphanage', 'Movie Orphanage'),
+  'multiverse': (Icons.hub_outlined, 'Multiverse', 'Multiverse'),
+};
 
-/// Which home tab is showing, shared by the home screen and the bottom bar.
+/// The tabs in use, in order. The home screen keeps this up to date.
+final ValueNotifier<List<String>> homeTabs = ValueNotifier(kHomeTabs);
+
+/// Which of [homeTabs] is showing, shared by the home screen and the bottom bar.
 final ValueNotifier<int> homeTab = ValueNotifier(0);
 
 /// Windows narrower than this get the phone layout.
@@ -40,9 +45,10 @@ class MobileShell extends StatelessWidget {
     final narrow = MediaQuery.sizeOf(context).width < phoneWidth;
     final theme = Theme.of(context);
     return _DeferredBuilder(
-      listenable: Listenable.merge([router.routerDelegate, homeTab]),
+      listenable: Listenable.merge([router.routerDelegate, homeTab, homeTabs]),
       builder: (context, _) {
         final index = _index;
+        final tabs = [for (final t in homeTabs.value) homeTabInfo[t]!];
         return Column(
           children: [
             Expanded(
@@ -77,14 +83,14 @@ class MobileShell extends StatelessWidget {
                 ],
               ),
             ),
-            if (narrow && index >= 0)
+            if (narrow && index >= 0 && tabs.length > 1)
               Material(
                 color: theme.colorScheme.surface,
                 child: SafeArea(
                   top: false,
                   child: Row(
                     children: [
-                      for (var i = 0; i < _tabs.length; i++)
+                      for (var i = 0; i < tabs.length; i++)
                         Expanded(
                           child: InkWell(
                             onTap: () => _go(i),
@@ -94,8 +100,8 @@ class MobileShell extends StatelessWidget {
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: [
                                   for (final w in [
-                                    Icon(_tabs[i].$1),
-                                    Text(_tabs[i].$2,
+                                    Icon(tabs[i].$1),
+                                    Text(tabs[i].$2,
                                         style: const TextStyle(fontSize: 11)),
                                   ])
                                     IconTheme.merge(

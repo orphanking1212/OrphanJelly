@@ -120,7 +120,7 @@ end function
 
 function ojAuthHeader(token)
   device = ojDeviceId()
-  h = "MediaBrowser Client=""OrphanJelly"", Device=""Roku"", DeviceId=""" + device + """, Version=""1.0.0"""
+  h = "MediaBrowser Client=""OrphanJelly"", Device=""Roku"", DeviceId=""" + device + """, Version=""" + ojAppVersion() + """"
   tok = ojStr(token)
   if tok <> "" then h = h + ", Token=""" + tok + """"
   return h
@@ -579,4 +579,92 @@ function ojStreamLabel(st)
   if title = "" then title = ojTrim(ojStr(ojField(st, "Language", "")))
   if title = "" then title = "Track " + ojStr(ojField(st, "Index", "?"))
   return title
+end function
+
+function ojAppVersion()
+  app = CreateObject("roAppInfo")
+  if app = invalid then return "0"
+  return app.GetVersion()
+end function
+
+' ---- subtitles from the internet, found by the server's own plugins
+function ojSubtitleLanguages()
+  return [{ id: "eng", label: "English" }, { id: "spa", label: "Spanish" }, { id: "fre", label: "French" }, { id: "ger", label: "German" }, { id: "ita", label: "Italian" }, { id: "por", label: "Portuguese" }, { id: "dut", label: "Dutch" }, { id: "pol", label: "Polish" }, { id: "rus", label: "Russian" }, { id: "ukr", label: "Ukrainian" }, { id: "tur", label: "Turkish" }, { id: "ara", label: "Arabic" }, { id: "hin", label: "Hindi" }, { id: "jpn", label: "Japanese" }, { id: "kor", label: "Korean" }, { id: "chi", label: "Chinese" }]
+end function
+
+function ojLanguageName(code)
+  for each l in ojSubtitleLanguages()
+    if l.id = code then return l.label
+  end for
+  return code
+end function
+
+' The subtitle language of the user's server profile, English without one.
+function ojWantedSubtitleLanguage(user)
+  code = ""
+  if user <> invalid and type(user) = "roAssociativeArray" then
+    code = ojTrim(ojStr(ojField(ojField(user, "Configuration", {}), "SubtitleLanguagePreference", "")))
+  end if
+  if code = "" then code = "eng"
+  return code
+end function
+
+function ojSubtitleSearchRequest(sess, itemId, language)
+  req = ojApiRequest(sess, "GET", "/Items/" + itemId + "/RemoteSearch/Subtitles/" + ojUrlEncode(language), invalid, invalid)
+  req.timeout = 60000
+  return req
+end function
+
+function ojSubtitleDownloadRequest(sess, itemId, subtitleId)
+  req = ojApiRequest(sess, "POST", "/Items/" + itemId + "/RemoteSearch/Subtitles/" + ojUrlEncode(subtitleId), invalid, invalid)
+  req.timeout = 60000
+  return req
+end function
+
+' Search answers as choices, ending with the way to another language.
+function ojFoundSubtitles(data)
+  out = []
+  if data <> invalid and type(data) = "roArray" then
+    for each f in data
+      id = ojStr(ojField(f, "Id", ""))
+      label = ojTrim(ojStr(ojField(f, "Name", "")))
+      if label = "" then label = "Subtitles"
+      from = ojStr(ojField(f, "ProviderName", ""))
+      if from <> "" then label = label + "  (" + from + ")"
+      if id <> "" and out.Count() < 40 then out.Push({ id: id, label: label })
+    end for
+  end if
+  out.Push({ id: "", label: "Another language..." })
+  return out
+end function
+
+function ojSubtitleProblem(task)
+  status = ojInt(task.status, 0)
+  if status = 401 or status = 403 then return "Your account may not download subtitles. The server owner can allow it."
+  return "Subtitles: " + ojTaskError(task)
+end function
+
+' The number of the subtitle in after that was not in before, or -1.
+function ojNewSubtitle(before, after)
+  count = {}
+  for each c in before
+    key = "k" + c.label
+    count[key] = ojInt(ojField(count, key, 0), 0) + 1
+  end for
+  for each c in after
+    key = "k" + c.label
+    n = ojInt(ojField(count, key, 0), 0)
+    if n = 0 then return c.index
+    count[key] = n - 1
+  end for
+  return -1
+end function
+
+' A new file can renumber the streams: the same place in the list is the
+' same sound track.
+function ojSameTrack(before, after, index)
+  for i = 0 to before.Count() - 1
+    if before[i].index = index and i < after.Count() then return after[i].index
+  end for
+  return index
 end function

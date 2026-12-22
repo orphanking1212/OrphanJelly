@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'gamepad.dart';
 import 'mobile_shell.dart';
 import 'universe/universe_page.dart';
@@ -9,12 +10,15 @@ import '../core/api/jellyfin_api.dart';
 import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
 import '../core/providers/seerr_providers.dart';
+import '../core/providers/settings_provider.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/orphan_widgets.dart';
 import 'seerr_page.dart';
 import 'sync_sheet.dart';
 import 'downloads_page.dart';
+import 'layout_page.dart';
 import 'widgets.dart';
+import 'remote_text_fields.dart';
 
 /// Plugin rows that duplicate other rows (the web client's combined row).
 /// Add a section name here to hide it.
@@ -25,7 +29,7 @@ bool _isVideoLibrary(Map<String, dynamic> l) {
   return t == 'movies' || t == 'tvshows';
 }
 
-enum _HomeMenuAction { settings, universe, refresh, logout }
+enum _HomeMenuAction { settings, layout, universe, refresh, logout }
 
 class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
@@ -35,22 +39,50 @@ class HomePage extends ConsumerStatefulWidget {
 }
 
 class _HomePageState extends ConsumerState<HomePage>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const _headerHeight = 52.0;
   bool _headerVisible = true;
-  late final TabController _tabController = TabController(
-      length: 3, vsync: this, initialIndex: homeTab.value);
+  late List<String> _tabs = ref.read(activeLayoutProvider).visibleTabs;
+  late TabController _tabController = _newTabs(homeTab.value);
+
+  TabController _newTabs(int index) {
+    final c = TabController(
+        length: _tabs.length,
+        vsync: this,
+        initialIndex: index.clamp(0, _tabs.length - 1).toInt());
+    c.addListener(_onTabChanged);
+    return c;
+  }
+
+  void _onTabChanged() {
+    if (!mounted) return;
+    homeTab.value = _tabController.index;
+    setState(() => _headerVisible = true);
+  }
+
+  /// Tabs were moved, hidden or shown: stay on the same one if it is left.
+  void _useTabs(List<String> tabs) {
+    if (listEquals(tabs, _tabs)) return;
+    final at = tabs.indexOf(_tabs[_tabController.index]);
+    final old = _tabController;
+    setState(() {
+      _tabs = tabs;
+      _tabController = _newTabs(at < 0 ? 0 : at);
+    });
+    homeTab.value = _tabController.index;
+    homeTabs.value = tabs;
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+  }
+
+  bool get _onMap => _tabs[_tabController.index] == 'multiverse';
 
   @override
   void initState() {
     super.initState();
     Gamepad.handlers.add(_onPad);
+    homeTab.value = _tabController.index;
+    homeTabs.value = _tabs;
     homeTab.addListener(_onHomeTab);
-    _tabController.addListener(() {
-      if (!mounted) return;
-      homeTab.value = _tabController.index;
-      setState(() => _headerVisible = true);
-    });
   }
 
   @override
@@ -62,7 +94,8 @@ class _HomePageState extends ConsumerState<HomePage>
   }
 
   void _onHomeTab() {
-    if (_tabController.index != homeTab.value) {
+    if (_tabController.index != homeTab.value &&
+        homeTab.value < _tabs.length) {
       _tabController.animateTo(homeTab.value);
     }
   }
@@ -72,7 +105,7 @@ class _HomePageState extends ConsumerState<HomePage>
     if (b != PadButton.lb && b != PadButton.rb) return false;
     if (ModalRoute.of(context)?.isCurrent == false) return false;
     final step = b == PadButton.lb ? -1 : 1;
-    _tabController.animateTo((_tabController.index + step) % 3);
+    _tabController.animateTo((_tabController.index + step) % _tabs.length);
     return true;
   }
 
@@ -92,7 +125,7 @@ class _HomePageState extends ConsumerState<HomePage>
 
   bool _onScroll(ScrollNotification notification) {
     // The header stays put over the Multiverse.
-    if (_tabController.index == 2) return false;
+    if (_onMap) return false;
     if (notification.metrics.axis != Axis.vertical) return false;
     if (notification is ScrollUpdateNotification) {
       final delta = notification.scrollDelta ?? 0;
@@ -134,6 +167,7 @@ class _HomePageState extends ConsumerState<HomePage>
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     if (session == null) return notLoggedIn(context);
+    ref.listen(activeLayoutProvider, (_, l) => _useTabs(l.visibleTabs));
     final tokens = AppThemeTokens.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
     final narrow = MediaQuery.sizeOf(context).width < 640;
@@ -151,7 +185,11 @@ class _HomePageState extends ConsumerState<HomePage>
             titleSpacing: 16,
             title: Row(
               children: [
-                OrphanWordmark(size: narrow ? 17 : 20),
+                // Shrinks on narrow phones; next to the tabs it keeps its size.
+                if (MediaQuery.sizeOf(context).width >= phoneWidth)
+                  const OrphanWordmark(size: 20)
+                else
+                  const Flexible(child: OrphanWordmark(size: 17)),
                 SizedBox(width: narrow ? 8 : 20),
                 if (MediaQuery.sizeOf(context).width >= phoneWidth)
                 Flexible(
@@ -166,30 +204,15 @@ class _HomePageState extends ConsumerState<HomePage>
                         fontSize: 14, fontWeight: FontWeight.w600),
                     unselectedLabelStyle: const TextStyle(fontSize: 14),
                     tabs: [
-                      Tab(
-                        height: _headerHeight,
-                        child: _BarTab(
-                          icon: Icons.play_circle_outline,
-                          label: 'Stream',
-                          iconOnly: narrow,
+                      for (final t in _tabs)
+                        Tab(
+                          height: _headerHeight,
+                          child: _BarTab(
+                            icon: homeTabInfo[t]!.$1,
+                            label: homeTabInfo[t]!.$3,
+                            iconOnly: narrow,
+                          ),
                         ),
-                      ),
-                      Tab(
-                        height: _headerHeight,
-                        child: _BarTab(
-                          icon: Icons.movie_filter_outlined,
-                          label: 'Movie Orphanage',
-                          iconOnly: narrow,
-                        ),
-                      ),
-                      Tab(
-                        height: _headerHeight,
-                        child: _BarTab(
-                          icon: Icons.hub_outlined,
-                          label: 'Multiverse',
-                          iconOnly: narrow,
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -218,6 +241,8 @@ class _HomePageState extends ConsumerState<HomePage>
                   switch (action) {
                     case _HomeMenuAction.settings:
                       context.push('/settings');
+                    case _HomeMenuAction.layout:
+                      openLayoutPage(context);
                     case _HomeMenuAction.universe:
                       context.push('/universe');
                     case _HomeMenuAction.refresh:
@@ -230,6 +255,12 @@ class _HomePageState extends ConsumerState<HomePage>
                     const PopupMenuItem(
                       value: _HomeMenuAction.settings,
                       child: _MenuRow(icon: Icons.settings, label: 'Settings'),
+                    ),
+                    const PopupMenuItem(
+                      value: _HomeMenuAction.layout,
+                      child: _MenuRow(
+                          icon: Icons.dashboard_customize_outlined,
+                          label: 'Customize layout'),
                     ),
                     const PopupMenuItem(
                       value: _HomeMenuAction.refresh,
@@ -264,13 +295,22 @@ class _HomePageState extends ConsumerState<HomePage>
               child: TabBarView(
                 controller: _tabController,
                 // Dragging on the map should pan it, not change tabs.
-                physics: _tabController.index == 2
+                physics: _onMap
                     ? const NeverScrollableScrollPhysics()
                     : null,
                 children: [
-                  _tabFocus(0, _StreamBody(session: session)),
-                  _tabFocus(1, const SeerrPage(embedded: true)),
-                  _tabFocus(2, const UniversePage(embedded: true)),
+                  for (final (i, t) in _tabs.indexed)
+                    KeyedSubtree(
+                      key: ValueKey(t),
+                      child: _tabFocus(
+                        i,
+                        switch (t) {
+                          'orphanage' => const SeerrPage(embedded: true),
+                          'multiverse' => const UniversePage(embedded: true),
+                          _ => _StreamBody(session: session),
+                        },
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -289,6 +329,12 @@ class _HomePageState extends ConsumerState<HomePage>
                 child: header,
               ),
             ),
+          ),
+          const Positioned(
+            left: 12,
+            right: 12,
+            bottom: 12,
+            child: LayoutTrialBar(),
           ),
         ],
       ),
@@ -392,7 +438,7 @@ class _StreamBodyState extends ConsumerState<_StreamBody> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: ListenableBuilder(
             listenable: _searchCtrl,
-            builder: (context, _) => TextField(
+            builder: (context, _) => RemoteSearchGate(builder: (focus) => TextField(focusNode: focus,
               key: const Key('stream-search-field'),
               controller: _searchCtrl,
               textInputAction: TextInputAction.search,
@@ -410,7 +456,7 @@ class _StreamBodyState extends ConsumerState<_StreamBody> {
                         onPressed: _clearSearch,
                       ),
               ),
-            ),
+            )),
           ),
         ),
         Expanded(
@@ -500,21 +546,87 @@ class _SearchResults extends ConsumerWidget {
   }
 }
 
+/// The rows the home screen can show right now, by id and name, in the
+/// server's own order. The layout decides which are shown and where.
+final homeRowsProvider = Provider.autoDispose<List<(String, String)>>((ref) {
+  final libs = ref.watch(librariesProvider).value ?? const [];
+  final sections = ref.watch(homeSectionsProvider).value ?? const [];
+  final sorted = [...sections]..sort((a, b) =>
+      ((a['OrderIndex'] as num?) ?? 0)
+          .compareTo((b['OrderIndex'] as num?) ?? 0));
+  return [
+    ('libraries', 'Libraries'),
+    if (sorted.isEmpty) ...[
+      ('resume', 'Continue Watching'),
+      ('nextup', 'Next Up'),
+      for (final l in libs)
+        if (_isVideoLibrary(l)) ('latest:${l['Id']}', 'Latest in ${l['Name']}'),
+    ] else
+      for (final d in sorted)
+        if (!_hiddenSections.contains(d['Section']))
+          (
+            'section:${d['Section']}|${d['AdditionalData'] ?? ''}',
+            '${d['DisplayText'] ?? d['Section']}'
+          ),
+  ];
+});
+
 class _StreamingFeed extends ConsumerWidget {
   final Session session;
   const _StreamingFeed({required this.session});
 
+  Widget _row(WidgetRef ref, String id, String title) {
+    if (id == 'libraries') return const _LibrariesRow();
+    final items = switch (id.split(':').first) {
+      'resume' => ref.watch(resumeProvider),
+      'nextup' => ref.watch(nextUpProvider),
+      'latest' => ref.watch(latestProvider(id.substring(7))),
+      _ => () {
+          final key = id.substring(8);
+          final bar = key.indexOf('|');
+          return ref.watch(sectionItemsProvider(
+              (key.substring(0, bar), key.substring(bar + 1))));
+        }(),
+    };
+    return ItemsRow(title: title, items: items, session: session);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final libs = ref.watch(librariesProvider);
-    final sections = ref.watch(homeSectionsProvider);
+    final layout = ref.watch(activeLayoutProvider);
+    final names = {for (final r in ref.watch(homeRowsProvider)) r.$1: r.$2};
+    final loading = ref.watch(homeSectionsProvider).isLoading;
     final bottom = MediaQuery.paddingOf(context).bottom;
 
     return ListView(
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: EdgeInsets.only(bottom: bottom + 32),
       children: [
-        libs.when(
+        for (final id in layout.arrange(names.keys))
+          if (!layout.hiddenRows.contains(id) &&
+              // Built-in rows wait until it is clear the plugin is missing.
+              (!loading || id == 'libraries'))
+            KeyedSubtree(
+              key: ValueKey(id),
+              child: Consumer(
+                  builder: (_, ref, __) => _row(ref, id, names[id]!)),
+            ),
+        if (loading)
+          const Padding(
+            padding: EdgeInsets.all(32),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+      ],
+    );
+  }
+}
+
+class _LibrariesRow extends ConsumerWidget {
+  const _LibrariesRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ref.watch(librariesProvider).when(
           loading: () => const SizedBox.shrink(),
           error: (e, _) => Padding(
             padding: const EdgeInsets.all(16),
@@ -547,104 +659,6 @@ class _StreamingFeed extends ConsumerWidget {
               ),
             ],
           ),
-        ),
-        sections.when(
-          loading: () => const Padding(
-            padding: EdgeInsets.all(32),
-            child: Center(child: CircularProgressIndicator()),
-          ),
-          error: (e, _) => _FallbackRows(session: session),
-          data: (defs) {
-            if (defs.isEmpty) return _FallbackRows(session: session);
-            final sorted = [...defs]..sort((a, b) =>
-                ((a['OrderIndex'] as num?) ?? 0)
-                    .compareTo((b['OrderIndex'] as num?) ?? 0));
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final d in sorted)
-                  if (!_hiddenSections.contains(d['Section']))
-                    _SectionRow(def: d, session: session),
-              ],
-            );
-          },
-        ),
-      ],
-    );
-  }
-}
-
-/// One row from the Home Screen Sections plugin.
-class _SectionRow extends ConsumerWidget {
-  final Map<String, dynamic> def;
-  final Session session;
-  const _SectionRow({required this.def, required this.session});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final section = (def['Section'] ?? '').toString();
-    final extra = (def['AdditionalData'] ?? '').toString();
-    final title = (def['DisplayText'] ?? section).toString();
-    return ItemsRow(
-      title: title,
-      items: ref.watch(sectionItemsProvider((section, extra))),
-      session: session,
-    );
-  }
-}
-
-/// Built-in rows, used when the plugin is missing or unreachable.
-class _FallbackRows extends ConsumerWidget {
-  final Session session;
-  const _FallbackRows({required this.session});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final libs = ref.watch(librariesProvider);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        ItemsRow(
-            title: 'Continue Watching',
-            items: ref.watch(resumeProvider),
-            session: session),
-        ItemsRow(
-            title: 'Next Up',
-            items: ref.watch(nextUpProvider),
-            session: session),
-        ...libs.maybeWhen(
-          data: (items) => <Widget>[
-            for (final l in items)
-              if (_isVideoLibrary(l))
-                _LatestRow(
-                  libraryId: l['Id'] as String,
-                  libraryName: (l['Name'] ?? '') as String,
-                  session: session,
-                ),
-          ],
-          orElse: () => const <Widget>[],
-        ),
-      ],
-    );
-  }
-}
-
-class _LatestRow extends ConsumerWidget {
-  final String libraryId;
-  final String libraryName;
-  final Session session;
-  const _LatestRow({
-    required this.libraryId,
-    required this.libraryName,
-    required this.session,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return ItemsRow(
-      title: 'Latest in $libraryName',
-      items: ref.watch(latestProvider(libraryId)),
-      session: session,
-    );
+        );
   }
 }

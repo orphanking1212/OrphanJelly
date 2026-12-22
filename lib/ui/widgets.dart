@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/api/media_api.dart';
+import '../core/providers/settings_provider.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/orphan_widgets.dart';
 
@@ -75,6 +76,7 @@ class PosterCard extends StatefulWidget {
   final double width;
   final bool landscape;
   final VoidCallback onTap;
+  final bool showTitle;
 
   const PosterCard({
     super.key,
@@ -83,6 +85,7 @@ class PosterCard extends StatefulWidget {
     required this.width,
     required this.onTap,
     this.landscape = false,
+    this.showTitle = true,
   });
 
   @override
@@ -168,6 +171,7 @@ class _PosterCardState extends State<PosterCard> {
                 ),
               ),
             ),
+            if (widget.showTitle) ...[
             const SizedBox(height: 6),
             Text(title,
                 maxLines: 1,
@@ -179,6 +183,7 @@ class _PosterCardState extends State<PosterCard> {
                 overflow: TextOverflow.ellipsis,
                 style:
                     theme.textTheme.bodySmall?.copyWith(color: tokens.muted)),
+            ],
           ],
         ),
       ),
@@ -186,7 +191,7 @@ class _PosterCardState extends State<PosterCard> {
   }
 }
 
-class ItemsRow extends StatefulWidget {
+class ItemsRow extends ConsumerStatefulWidget {
   final String title;
   final AsyncValue<List<MediaItem>> items;
   final Session session;
@@ -199,10 +204,10 @@ class ItemsRow extends StatefulWidget {
   });
 
   @override
-  State<ItemsRow> createState() => _ItemsRowState();
+  ConsumerState<ItemsRow> createState() => _ItemsRowState();
 }
 
-class _ItemsRowState extends State<ItemsRow> {
+class _ItemsRowState extends ConsumerState<ItemsRow> {
   final _scroll = ScrollController();
   bool _canBack = false;
   bool _canForward = false;
@@ -292,11 +297,18 @@ class _ItemsRowState extends State<ItemsRow> {
       data: (list) {
         if (list.isEmpty) return const SizedBox.shrink();
         _scheduleArrowSync();
+        final layout = ref.watch(activeLayoutProvider);
+        final scale = layout.posterScale;
+        // Text grows with the system font size, so leave room for it.
+        final titles = layout.showTitles
+            ? 8 + MediaQuery.textScalerOf(context).scale(44)
+            : 8.0;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+              padding: EdgeInsets.fromLTRB(
+                  16, const [0.0, 8.0, 24.0][layout.rowSpacing], 8, 0),
               child: Row(
                 children: [
                   Expanded(child: SectionTitle(widget.title)),
@@ -319,7 +331,7 @@ class _ItemsRowState extends State<ItemsRow> {
               ),
             ),
             SizedBox(
-              height: 262,
+              height: 210 * scale + titles,
               child: ListView.separated(
                 controller: _scroll,
                 scrollDirection: Axis.horizontal,
@@ -332,7 +344,8 @@ class _ItemsRowState extends State<ItemsRow> {
                   return PosterCard(
                     item: it,
                     session: widget.session,
-                    width: land ? 240 : 140,
+                    width: (land ? 240 : 140) * scale,
+                    showTitle: layout.showTitles,
                     landscape: land,
                     onTap: () => openItem(context, it),
                   );
@@ -347,7 +360,7 @@ class _ItemsRowState extends State<ItemsRow> {
 }
 
 /// Responsive poster grid shared by library browsing and native search.
-class PosterGrid extends StatelessWidget {
+class PosterGrid extends ConsumerWidget {
   final List<MediaItem> items;
   final Session session;
   final ScrollController? controller;
@@ -362,13 +375,15 @@ class PosterGrid extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scale =
+        ref.watch(activeLayoutProvider.select((l) => l.posterScale));
     return GridView.builder(
       controller: controller,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: padding,
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 180,
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 180 * scale,
         childAspectRatio: 0.52,
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,

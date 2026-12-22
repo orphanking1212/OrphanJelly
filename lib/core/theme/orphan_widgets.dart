@@ -201,12 +201,9 @@ class OrphanWordmark extends ConsumerWidget {
     // Server branding wins; otherwise the name follows the chosen theme.
     final title = settings.useServerTheme
         ? serverName()
-        : switch (settings.personalTheme) {
-            PersonalThemePreset.orphanStyle => 'ORPHANFLIX',
-            PersonalThemePreset.mockflix => 'MOCKFLIX',
-            PersonalThemePreset.uwuJapanese => 'UwUFlix',
-            PersonalThemePreset.systemPreference => serverName(),
-          };
+        : settings.personalTheme.wordmark.isEmpty
+            ? serverName()
+            : settings.personalTheme.wordmark;
     final tokens = AppThemeTokens.of(context);
     return ShaderMask(
       blendMode: BlendMode.srcIn,

@@ -21,6 +21,7 @@ import 'universe_canvas.dart';
 import 'universe_map_controller.dart';
 import 'universe_painter.dart';
 import 'universe_sprites.dart';
+import '../remote_text_fields.dart';
 
 const Color _bg = Color(0xFF02010A);
 const Color _panelBg = Color(0xB30B0718);
@@ -2329,7 +2330,7 @@ class _SearchField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
+    return RemoteSearchGate(builder: (focus) => TextField(focusNode: focus,
       key: const Key('universe-search'),
       controller: controller,
       onChanged: onChanged,
@@ -2354,7 +2355,7 @@ class _SearchField extends StatelessWidget {
           borderSide: const BorderSide(color: Color(0xB3F0ABFC)),
         ),
       ),
-    );
+    ));
   }
 }
 

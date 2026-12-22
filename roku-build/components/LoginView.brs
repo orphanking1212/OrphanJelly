@@ -206,6 +206,7 @@ sub renderStep(focusIndex)
     addRow(rows, actions, "Sign In", "login")
     addRow(rows, actions, "Quick Connect", "quick_connect")
     addRow(rows, actions, "Change Server", "change_server")
+    addRow(rows, actions, "No account?", "no_account")
     m.hint.text = "OK: select    Back: change server"
   else
     m.stepLabel.text = "Step 3 of 3"
@@ -275,6 +276,9 @@ sub onNavSelected(idx)
       cancelQuickConnect()
       gotoStep(1, 0)
       m.status.text = "Update the server URL if needed, then choose Connect."
+    else if idx = 5 then
+      showAccountHelp("")
+      startTask(ojRequestTo(m.server, "", "GET", "/Branding/Configuration", invalid, invalid), "branding")
     end if
   else
     if idx = 0 then
@@ -852,6 +856,13 @@ sub finishLogin()
   m.top.viewEvent = ev
 end sub
 
+' Jellyfin has no sign-up of its own: the server's owner makes accounts.
+sub showAccountHelp(message)
+  text = "Ask the owner of this server for an account. The OrphanJelly phone or desktop app can write the request: choose Request an account there."
+  if message <> "" then text = "From this server: " + message
+  m.status.text = text
+end sub
+
 sub startTask(req, tag)
   m.reqSeq = m.reqSeq + 1
   reqId = tag + "-" + ojStr(m.reqSeq)
@@ -880,7 +891,9 @@ sub onTaskDone(ev)
   end for
   m.tasks = remaining
   tag = ojStr(task.tag)
-  if tag = "server_check" then
+  if tag = "branding" then
+    if task.ok = true and m.step = 2 then showAccountHelp(ojPlainText(ojField(ojParseJson(task.response), "LoginDisclaimer", "")))
+  else if tag = "server_check" then
     handleServerCheck(task)
   else if tag = "login" then
     handleLogin(task)

@@ -15,8 +15,16 @@ sub init()
   m.tasks = []
   m.reqSeq = 0
   m.trail = []
+  m.found = []
   m.focusAt = 0
   m.pickKind = ""
+  m.subLanguage = ""
+  m.subTries = 0
+  m.subFor = ""
+  m.subTimer = CreateObject("roSGNode", "Timer")
+  m.subTimer.duration = 3
+  m.subTimer.repeat = true
+  m.subTimer.observeField("fire", "onSubTimer")
   clearPicks()
   m.list.observeField("itemSelected", "onItemSelected")
   m.top.observeField("activate", "onActivate")
@@ -151,6 +159,18 @@ sub onTaskDone(ev)
     handleToggleDone(task, "Played")
   else if tag = "nextup" then
     handleNextUp(task)
+  else if m.subFor = "" or m.subFor <> m.itemId then
+    ' Subtitle answers for a page that was left.
+    return
+  else if tag = "me" then
+    m.subLanguage = ojWantedSubtitleLanguage(ojParseJson(task.response))
+    searchSubtitles()
+  else if tag = "subsearch" then
+    handleSubtitleSearch(task)
+  else if tag = "subget" then
+    handleSubtitleSaved(task)
+  else if tag = "subcheck" then
+    handleSubtitleCheck(task)
   end if
 end sub
 
@@ -306,7 +326,7 @@ sub buildActionList(data)
     if m.tracks <> invalid and m.tracks.source <> invalid then
       addAction("Video:  " + videoPickLabel(), "pick_video")
       if m.tracks.audio.Count() > 0 then addAction("Audio:  " + ojChoiceLabel(m.tracks.audio, chosenAudio()), "pick_audio")
-      if m.tracks.subs.Count() > 1 then addAction("Subtitles:  " + ojChoiceLabel(m.tracks.subs, chosenSubtitle()), "pick_subs")
+      addAction("Subtitles:  " + ojChoiceLabel(m.tracks.subs, chosenSubtitle()), "pick_subs")
     end if
   end if
   if ojItemFavorite(data) then
@@ -342,18 +362,30 @@ end function
 
 ' ---- choosing tracks before playback
 sub openPicker(kind)
-  m.focusAt = m.list.itemFocused
+  if m.pickKind = "" then m.focusAt = m.list.itemFocused
   m.pickKind = kind
   m.pickChoices = []
   at = 0
-  if kind = "video" then
+  if kind = "found" then
+    m.pickChoices = m.found
+  else if kind = "language" then
+    m.pickChoices = ojSubtitleLanguages()
+    for i = 0 to m.pickChoices.Count() - 1
+      if isPicked(m.pickChoices[i]) then at = i
+    end for
+  else if kind = "video" then
     m.pickChoices = ojVideoChoices(m.tracks)
     for i = 0 to m.pickChoices.Count() - 1
       if isPicked(m.pickChoices[i]) then at = i
     end for
   else
-    m.pickChoices = m.tracks.audio
-    if kind = "subs" then m.pickChoices = m.tracks.subs
+    m.pickChoices = []
+    if kind = "subs" then
+      m.pickChoices.Append(m.tracks.subs)
+      m.pickChoices.Push({ index: -2, label: "Find more online..." })
+    else
+      m.pickChoices.Append(m.tracks.audio)
+    end if
     for i = 0 to m.pickChoices.Count() - 1
       if isPicked(m.pickChoices[i]) then at = i
     end for
@@ -374,6 +406,8 @@ end sub
 function isPicked(choice)
   if m.pickKind = "audio" then return choice.index = chosenAudio()
   if m.pickKind = "subs" then return choice.index = chosenSubtitle()
+  if m.pickKind = "found" then return false
+  if m.pickKind = "language" then return choice.id = m.subLanguage
   if choice.kind = "source" then return choice.id = m.tracks.sourceId
   return choice.id = ojStr(m.pickQuality)
 end function
@@ -381,6 +415,24 @@ end function
 sub choosePick(idx)
   if idx < 0 or idx >= m.pickChoices.Count() then return
   choice = m.pickChoices[idx]
+  if m.pickKind = "found" and choice.id = "" then
+    openPicker("language")
+    return
+  else if m.pickKind = "found" then
+    closePicker()
+    m.status.text = "Downloading subtitles..."
+    startTask(ojSubtitleDownloadRequest(m.sess, subtitleItem(), choice.id), "subget")
+    return
+  else if m.pickKind = "language" then
+    closePicker()
+    m.subLanguage = choice.id
+    searchSubtitles()
+    return
+  else if m.pickKind = "subs" and choice.index = -2 then
+    closePicker()
+    findSubtitles()
+    return
+  end if
   if m.pickKind = "audio" then
     m.pickAudio = choice.index
   else if m.pickKind = "subs" then
@@ -402,6 +454,82 @@ sub closePicker()
   m.status.text = ""
   buildActionList(m.item)
   rebuildList()
+end sub
+
+' ---- subtitles from the internet
+' Another version of a film is an item of its own on the server.
+function subtitleItem()
+  if m.tracks.sources.Count() > 1 then return m.tracks.sourceId
+  return m.itemId
+end function
+
+sub findSubtitles()
+  m.subFor = m.itemId
+  m.subTimer.control = "stop"
+  if m.subLanguage <> "" then
+    searchSubtitles()
+    return
+  end if
+  m.status.text = "Searching for subtitles..."
+  startTask(ojApiRequest(m.sess, "GET", "/Users/Me", invalid, invalid), "me")
+end sub
+
+sub searchSubtitles()
+  m.status.text = "Searching for " + ojLanguageName(m.subLanguage) + " subtitles..."
+  startTask(ojSubtitleSearchRequest(m.sess, subtitleItem(), m.subLanguage), "subsearch")
+end sub
+
+sub handleSubtitleSearch(task)
+  if task.ok <> true then
+    m.status.text = ojSubtitleProblem(task)
+    return
+  end if
+  if m.pickKind <> "" or not m.top.visible then return
+  m.found = ojFoundSubtitles(ojParseJson(task.response))
+  openPicker("found")
+  if m.found.Count() = 1 then m.status.text = "None found. The server needs a subtitle plugin such as Open Subtitles."
+end sub
+
+sub handleSubtitleSaved(task)
+  if task.ok <> true then
+    m.status.text = ojSubtitleProblem(task)
+    return
+  end if
+  ' The server lists the new file after a moment.
+  m.status.text = "Adding subtitles..."
+  m.subTries = 10
+  m.subTimer.control = "start"
+end sub
+
+sub onSubTimer()
+  m.subTries = m.subTries - 1
+  if m.subFor <> m.itemId or m.subTries < 0 then
+    m.subTimer.control = "stop"
+    if m.subFor = m.itemId then m.status.text = "Subtitles saved. Open this page again in a minute to see them."
+    return
+  end if
+  params = { "userId": ojStr(ojField(m.sess, "userId", "")), "fields": "Overview,MediaSources,MediaStreams,Genres,People" }
+  startTask(ojApiRequest(m.sess, "GET", "/Items/" + m.itemId, params, invalid), "subcheck")
+end sub
+
+sub handleSubtitleCheck(task)
+  if task.ok <> true or m.subTries <= 0 or m.tracks = invalid then return
+  data = ojParseJson(task.response)
+  if data = invalid or type(data) <> "roAssociativeArray" then return
+  after = ojTracks(data, m.tracks.sourceId)
+  added = ojNewSubtitle(m.tracks.subs, after.subs)
+  if added < 0 then return
+  m.subTimer.control = "stop"
+  m.subTries = 0
+  if m.pickAudio <> invalid then m.pickAudio = ojSameTrack(m.tracks.audio, after.audio, m.pickAudio)
+  m.item = data
+  m.tracks = after
+  m.pickSubtitle = added
+  if m.pickKind = "" then
+    buildActionList(m.item)
+    rebuildList()
+    m.status.text = "Subtitles added and selected."
+  end if
 end sub
 
 sub addAction(label, action)

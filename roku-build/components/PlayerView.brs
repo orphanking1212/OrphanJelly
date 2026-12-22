@@ -14,6 +14,9 @@ sub init()
   m.menuKind = ""
   m.menuItems = []
   m.menuPos = 0
+  m.subWait = 0
+  m.subLanguage = ""
+  m.found = []
   resetSkip()
   m.keyCatcher = m.top.findNode("keyCatcher")
   m.tickTimer = m.top.findNode("tickTimer")
@@ -73,6 +76,7 @@ sub init()
 end sub
 
 sub resetForNewPlayback()
+  m.subWait = 0
   m.tickTimer.control = "stop"
   m.hideTimer.control = "stop"
   if m.poller <> invalid then
@@ -234,6 +238,7 @@ sub fetchItemForPlayback(itemId, title, startTicks)
     return
   end if
   m.itemId = itemId
+  m.subWait = 0
   m.pendingTitle = title
   m.pendingStartTicks = startTicks
   if m.sess = invalid then return
@@ -291,6 +296,15 @@ sub onTaskDone(ev)
     handleNextTask(task)
   else if tag = "series" then
     handleSeries(task)
+  else if tag = "me" then
+    m.subLanguage = ojWantedSubtitleLanguage(ojParseJson(task.response))
+    searchSubtitles()
+  else if tag = "subsearch" then
+    handleSubtitleSearch(task)
+  else if tag = "subget" then
+    handleSubtitleSaved(task)
+  else if tag = "subcheck" then
+    handleSubtitleCheck(task)
   end if
 end sub
 
@@ -774,6 +788,7 @@ sub onTick()
   updateOverlay()
   updateSkip()
   watchStream()
+  waitForSubtitle()
   if m.menuKind = "info" then drawInfo()
   updatePollerStatus()
   if ojStr(m.video.state) = "playing" and (m.tickCount - m.lastProgressTick) >= 10 then
@@ -871,7 +886,7 @@ sub buildButtons()
   if m.queue.Count() > 0 or (m.mode = "client" and not m.top.inSync and ojItemType(m.currentItem) = "Episode") then defs.Push({ id: "next", text: "Next" })
   if m.tracks <> invalid then
     if m.tracks.audio.Count() > 0 then defs.Push({ id: "audio", text: "Audio" })
-    if m.tracks.subs.Count() > 1 then defs.Push({ id: "subs", text: "Subtitles" })
+    if m.reportEnabled or m.tracks.subs.Count() > 1 then defs.Push({ id: "subs", text: "Subtitles" })
     defs.Push({ id: "video", text: "Video" })
   end if
   defs.Push({ id: "info", text: "Info" })
@@ -973,6 +988,18 @@ sub openMenu(kind)
       if choices[i].index = current then m.menuCurrent = i
     end for
     m.menuPos = m.menuCurrent
+    if kind = "subs" and m.reportEnabled then m.menuItems.Push("Find more online...")
+  else if kind = "found" then
+    for each f in m.found
+      m.menuItems.Push(f.label)
+    end for
+  else if kind = "language" then
+    languages = ojSubtitleLanguages()
+    for i = 0 to languages.Count() - 1
+      m.menuItems.Push(languages[i].label)
+      if languages[i].id = m.subLanguage then m.menuCurrent = i
+    end for
+    m.menuPos = m.menuCurrent
   else if kind = "video" then
     m.videoChoices = ojVideoChoices(m.tracks)
     for i = 0 to m.videoChoices.Count() - 1
@@ -1011,7 +1038,7 @@ function addText(parent, x, y, w, h, text, font, color)
 end function
 
 sub drawMenu()
-  names = { audio: "Audio", subs: "Subtitles", video: "Video" }
+  names = { audio: "Audio", subs: "Subtitles", video: "Video", found: "Found: " + ojLanguageName(m.subLanguage), language: "Language" }
   startPanel(names[m.menuKind])
   rows = 9
   first = m.menuPos - 4
@@ -1088,6 +1115,26 @@ sub chooseMenuItem()
   kind = m.menuKind
   i = m.menuPos
   label = m.menuItems[i]
+  if kind = "subs" and i >= m.tracks.subs.Count() then
+    closeMenu()
+    findSubtitles()
+    return
+  else if kind = "language" then
+    closeMenu()
+    m.subLanguage = ojSubtitleLanguages()[i].id
+    searchSubtitles()
+    return
+  else if kind = "found" then
+    closeMenu()
+    if m.found[i].id = "" then
+      openMenu("language")
+    else
+      showOverlay()
+      showToast("Downloading subtitles...")
+      startTask(ojSubtitleDownloadRequest(m.sess, subtitleItem(), m.found[i].id), "subget")
+    end if
+    return
+  end if
   if kind = "audio" then
     m.audioIndex = m.tracks.audio[i].index
   else if kind = "subs" then
@@ -1103,6 +1150,87 @@ sub chooseMenuItem()
   playFrom(currentPositionSeconds())
   showOverlay()
   showToast(label)
+end sub
+
+' ---- subtitles from the internet. The video keeps playing meanwhile.
+' Another version of a film is an item of its own on the server.
+function subtitleItem()
+  if m.tracks <> invalid and m.tracks.sources.Count() > 1 and m.selectedSourceId <> "" then return m.selectedSourceId
+  return m.itemId
+end function
+
+sub findSubtitles()
+  if m.subLanguage <> "" then
+    searchSubtitles()
+    return
+  end if
+  showOverlay()
+  showToast("Searching for subtitles...")
+  startTask(ojApiRequest(m.sess, "GET", "/Users/Me", invalid, invalid), "me")
+end sub
+
+sub searchSubtitles()
+  showOverlay()
+  showToast("Searching for " + ojLanguageName(m.subLanguage) + " subtitles...")
+  startTask(ojSubtitleSearchRequest(m.sess, subtitleItem(), m.subLanguage), "subsearch")
+end sub
+
+sub handleSubtitleSearch(task)
+  if m.failed then return
+  if task.ok <> true then
+    showOverlay()
+    showToast(ojSubtitleProblem(task))
+    return
+  end if
+  m.found = ojFoundSubtitles(ojParseJson(task.response))
+  showOverlay()
+  if m.found.Count() = 1 then showToast("None found. The server needs a subtitle plugin such as Open Subtitles.")
+  openMenu("found")
+end sub
+
+sub handleSubtitleSaved(task)
+  showOverlay()
+  if task.ok <> true then
+    showToast(ojSubtitleProblem(task))
+    return
+  end if
+  showToast("Adding subtitles...")
+  ' The server lists the new file after a moment: look every 3 seconds.
+  m.subWait = 30
+end sub
+
+sub waitForSubtitle()
+  if m.subWait <= 0 then return
+  m.subWait = m.subWait - 1
+  if m.subWait mod 3 <> 0 then return
+  if m.subWait = 0 then
+    showToast("Subtitles saved. They will be here the next time you play this.")
+    return
+  end if
+  params = { "userId": ojStr(ojField(m.sess, "userId", "")) }
+  if params.userId = "" then params = {}
+  params.AddReplace("fields", "Overview,MediaSources,MediaStreams")
+  startTask(ojApiRequest(m.sess, "GET", "/Items/" + m.itemId, params, invalid), "subcheck")
+end sub
+
+sub handleSubtitleCheck(task)
+  if m.subWait <= 0 or m.failed or task.ok <> true then return
+  data = ojParseJson(task.response)
+  if data = invalid or type(data) <> "roAssociativeArray" then return
+  if ojStr(ojField(data, "Id", "")) <> m.itemId then return
+  after = ojTracks(data, m.selectedSourceId)
+  added = ojNewSubtitle(m.tracks.subs, after.subs)
+  if added < 0 then return
+  m.subWait = 0
+  m.currentItem = data
+  m.audioIndex = ojSameTrack(m.tracks.audio, after.audio, m.audioIndex)
+  m.tracks = after
+  m.subtitleIndex = added
+  closeMenu()
+  m.attempt = 0
+  playFrom(currentPositionSeconds())
+  showOverlay()
+  showToast(ojChoiceLabel(after.subs, added))
 end sub
 
 ' ---- skip intro / outro / recap

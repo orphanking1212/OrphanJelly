@@ -3,7 +3,7 @@ import '../settings/app_settings.dart';
 import 'server_theme.dart';
 
 /// Which animated/static backdrop belongs to a theme.
-enum AppBackdropKind { system, sakura, mockflix, galaxy }
+enum AppBackdropKind { system, sakura, mockflix, galaxy, matrix, grid, stars }
 
 /// Extra colours and shape tokens shared by the app's custom widgets. Material
 /// widgets get their colours from [ColorScheme]; these cover the surfaces and
@@ -146,13 +146,138 @@ class AppThemeData {
     if (followsServerBranding(settings)) {
       return orphanStyleTheme(serverTheme);
     }
-    return switch (settings.personalTheme) {
-      PersonalThemePreset.systemPreference => systemTheme(platformBrightness),
-      PersonalThemePreset.uwuJapanese => sakuraTheme(),
-      PersonalThemePreset.mockflix => mockflixTheme(),
-      PersonalThemePreset.orphanStyle => orphanStyleTheme(serverTheme),
-    };
+    final theme = presetTheme(settings.personalTheme, platformBrightness);
+    return settings.accentColor == 0
+        ? theme
+        : withAccent(theme, Color(settings.accentColor));
   }
+
+  static ThemeData presetTheme(PersonalThemePreset preset,
+          [Brightness brightness = Brightness.dark]) =>
+      switch (preset) {
+        PersonalThemePreset.systemPreference => systemTheme(brightness),
+        PersonalThemePreset.uwuJapanese => sakuraTheme(),
+        PersonalThemePreset.mockflix => mockflixTheme(),
+        PersonalThemePreset.orphanStyle => orphanStyleTheme(ServerTheme.none),
+        _ => _lookBundle(preset).theme,
+      };
+
+  /// The same theme with its accent swapped for [accent].
+  static ThemeData withAccent(ThemeData base, Color accent) {
+    final old = base.extension<AppThemeTokens>()!;
+    final light = old.isLight;
+    // Pale accents are hard to read on light backgrounds.
+    final a = light && accent.computeLuminance() > 0.4
+        ? Color.lerp(accent, Colors.black, 0.35)!
+        : accent;
+    final soft = Color.lerp(a, light ? Colors.black : Colors.white, 0.3)!;
+    final tokens = old.copyWith(
+      heading: light ? a : Color.lerp(a, Colors.white, 0.55)!,
+      sectionStart: a,
+      sectionEnd: soft,
+      icon: soft,
+      selectedIcon: a,
+      wordmarkStart: a,
+      wordmarkEnd: soft,
+      hoverOutline: a,
+    );
+    final scheme = base.colorScheme;
+    return _buildTheme(
+      brightness: base.brightness,
+      tokens: tokens,
+      buttonRadius: tokens.controlRadius,
+      scheme: _scheme(
+        seed: a,
+        brightness: base.brightness,
+        primary: a,
+        secondary: soft,
+        surface: scheme.surface,
+        onSurface: scheme.onSurface,
+        muted: scheme.onSurfaceVariant,
+        outline: scheme.outline,
+        background: old.background,
+      ),
+    );
+  }
+
+  /// Dark looks that differ only in colour, corner shape and backdrop.
+  static _ThemeBundle _lookBundle(PersonalThemePreset preset) {
+    final look = _looks[preset]!;
+    final background = Color(look.background);
+    final surface = Color(look.surface);
+    final accent = Color(look.accent);
+    final second = Color(look.second);
+    final text = Color(look.text);
+    final muted = Color(look.muted);
+    final tokens = AppThemeTokens(
+      background: background,
+      surface: surface,
+      card: surface.withValues(alpha: 0.86),
+      cardBorder: Color.lerp(surface, accent, 0.28)!,
+      divider: Color.lerp(surface, text, 0.10)!,
+      heading: Color.lerp(accent, Colors.white, 0.45)!,
+      sectionStart: accent,
+      sectionEnd: second,
+      bodyText: Color.lerp(text, muted, 0.25)!,
+      muted: muted,
+      icon: accent,
+      selectedIcon: second,
+      selectedText: text,
+      wordmarkStart: accent,
+      wordmarkEnd: second,
+      hoverOutline: accent,
+      appBar: background.withValues(alpha: 0.92),
+      backdrop: look.backdrop,
+      wordmarkText: preset.wordmark,
+      cardRadius: look.radius,
+      controlRadius: look.radius,
+      isLight: false,
+    );
+    return _ThemeBundle(
+      tokens: tokens,
+      theme: _buildTheme(
+        brightness: Brightness.dark,
+        tokens: tokens,
+        buttonRadius: look.radius,
+        scheme: _scheme(
+          seed: accent,
+          brightness: Brightness.dark,
+          primary: accent,
+          secondary: second,
+          surface: surface,
+          onSurface: text,
+          muted: muted,
+          outline: Color.lerp(surface, muted, 0.4)!,
+          background: background,
+        ),
+      ),
+    );
+  }
+
+  static const _looks = <PersonalThemePreset, _Look>{
+    PersonalThemePreset.digitalRain: _Look(0xFF020603, 0xFF07150B, 0xFF22E06B,
+        0xFF9CFFB9, 0xFFD6FFE1, 0xFF7DB38D, 2, AppBackdropKind.matrix),
+    PersonalThemePreset.neonGrid: _Look(0xFF04070F, 0xFF0B1424, 0xFF22D3EE,
+        0xFFFF9F43, 0xFFE8FBFF, 0xFF8FB0C2, 6, AppBackdropKind.grid),
+    PersonalThemePreset.mousePlus: _Look(0xFF0A1030, 0xFF161F4A, 0xFF5B8CFF,
+        0xFF9AD0FF, 0xFFF5F8FF, 0xFFA7B4DA, 12, AppBackdropKind.system),
+    PersonalThemePreset.hoola: _Look(0xFF0B0C0F, 0xFF17191F, 0xFF1CE783,
+        0xFF8DF5C0, 0xFFF4F6F8, 0xFFA3A9B4, 8, AppBackdropKind.system),
+    PersonalThemePreset.maxxed: _Look(0xFF0B0618, 0xFF1A1036, 0xFF9B5CFF,
+        0xFF4F7BFF, 0xFFF6F1FF, 0xFFB0A3CF, 10, AppBackdropKind.system),
+    PersonalThemePreset.primeTime: _Look(0xFF0D1720, 0xFF182634, 0xFF35B2F2,
+        0xFF8AD8FF, 0xFFF2F7FA, 0xFF9DB1C0, 6, AppBackdropKind.system),
+    PersonalThemePreset.farGalaxy: _Look(0xFF030306, 0xFF12131A, 0xFFFFD43B,
+        0xFFFFF0A6, 0xFFFBF8EC, 0xFFB1AD9C, 4, AppBackdropKind.stars),
+    PersonalThemePreset.heroAssembly: _Look(0xFF0E0B10, 0xFF1E171D, 0xFFE23B3B,
+        0xFFF2B84B, 0xFFFBF3EF, 0xFFBCA6A4, 6, AppBackdropKind.system),
+    PersonalThemePreset.darkCity: _Look(0xFF090B0E, 0xFF15191E, 0xFFF0A92E,
+        0xFFFFD98A, 0xFFEEF1F4, 0xFF9AA4AE, 3, AppBackdropKind.system),
+    PersonalThemePreset.wizardSchool: _Look(0xFF14080B, 0xFF271217, 0xFFD9A441,
+        0xFFC2475A, 0xFFFBF0DC, 0xFFC3A892, 8, AppBackdropKind.stars),
+    PersonalThemePreset.ringQuest: _Look(0xFF0A100B, 0xFF182118, 0xFFC9A24B,
+        0xFF7FB069, 0xFFF3EEDC, 0xFFA9B39B, 10, AppBackdropKind.system),
+  };
 
   static ThemeData systemTheme(Brightness brightness) =>
       _systemBundle(brightness).theme;
@@ -166,12 +291,11 @@ class AppThemeData {
 
   /// Three colours used to preview a preset in setup and settings.
   static List<Color> previewColors(PersonalThemePreset preset) {
-    final theme = switch (preset) {
-      PersonalThemePreset.systemPreference => systemTheme(Brightness.light),
-      PersonalThemePreset.uwuJapanese => sakuraTheme(),
-      PersonalThemePreset.mockflix => mockflixTheme(),
-      PersonalThemePreset.orphanStyle => orphanStyleTheme(ServerTheme.none),
-    };
+    final theme = presetTheme(
+        preset,
+        preset == PersonalThemePreset.systemPreference
+            ? Brightness.light
+            : Brightness.dark);
     final scheme = theme.colorScheme;
     final tokens = theme.extension<AppThemeTokens>()!;
     return [tokens.background, scheme.primary, tokens.heading];
@@ -556,11 +680,17 @@ class AppThemeData {
         : RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(buttonRadius),
           );
-    final buttonStyle = shape == null
-        ? null
-        : ButtonStyle(
-            shape: WidgetStatePropertyAll<OutlinedBorder>(shape),
-          );
+    // A clear ring around whatever a remote or keyboard has selected.
+    final focusRing = WidgetStateProperty.resolveWith<BorderSide?>((states) =>
+        states.contains(WidgetState.focused)
+            ? BorderSide(color: scheme.onSurface, width: 2)
+            : null);
+    final buttonStyle = ButtonStyle(
+      shape: shape == null
+          ? null
+          : WidgetStatePropertyAll<OutlinedBorder>(shape),
+      side: focusRing,
+    );
     final inputBorder = OutlineInputBorder(
       borderRadius: BorderRadius.circular(tokens.controlRadius),
       borderSide: BorderSide(color: tokens.cardBorder),
@@ -583,6 +713,8 @@ class AppThemeData {
       elevatedButtonTheme: ElevatedButtonThemeData(style: buttonStyle),
       outlinedButtonTheme: OutlinedButtonThemeData(style: buttonStyle),
       textButtonTheme: TextButtonThemeData(style: buttonStyle),
+      iconButtonTheme: IconButtonThemeData(style: ButtonStyle(side: focusRing)),
+      focusColor: scheme.primary.withValues(alpha: 0.28),
       cardTheme: CardThemeData(
         color: tokens.surface,
         elevation: 0,
@@ -629,4 +761,12 @@ class _ThemeBundle {
   final ThemeData theme;
   final AppThemeTokens tokens;
   const _ThemeBundle({required this.theme, required this.tokens});
+}
+
+class _Look {
+  final int background, surface, accent, second, text, muted;
+  final double radius;
+  final AppBackdropKind backdrop;
+  const _Look(this.background, this.surface, this.accent, this.second,
+      this.text, this.muted, this.radius, this.backdrop);
 }

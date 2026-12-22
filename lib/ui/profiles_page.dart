@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../core/models/server_profile.dart';
 import '../core/providers/app_providers.dart';
 import 'downloads_page.dart';
+import 'request_account_page.dart';
 
 class ProfilesPage extends ConsumerWidget {
   const ProfilesPage({super.key});
@@ -16,6 +17,7 @@ class ProfilesPage extends ConsumerWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
+        scrollable: true,
         title: const Text('Add server'),
         content: SizedBox(
           width: 420,
@@ -24,14 +26,22 @@ class ProfilesPage extends ConsumerWidget {
             children: [
               TextField(
                   controller: name,
+                  autofocus: true,
+                  textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
                       labelText: 'Name', hintText: 'My Server')),
+              const SizedBox(height: 12),
               TextField(
                   controller: local,
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.next,
                   decoration: const InputDecoration(
                       labelText: 'Local URL', hintText: 'http://192.168.1.100:8096')),
+              const SizedBox(height: 12),
               TextField(
                   controller: remote,
+                  onSubmitted: (_) => Navigator.pop(ctx, true),
+                  keyboardType: TextInputType.url,
                   decoration: const InputDecoration(
                       labelText: 'Remote URL', hintText: 'https://jellyfin.example.com')),
             ],
@@ -66,6 +76,12 @@ class ProfilesPage extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('OrphanJelly - Servers'),
         actions: [
+          IconButton(
+            key: const Key('servers-request'),
+            tooltip: 'Request an account',
+            icon: const Icon(Icons.person_add_alt),
+            onPressed: () => openRequestAccount(context),
+          ),
           // Downloads play without a server, so they open from here too.
           TextButton.icon(
             key: const Key('servers-downloads'),
@@ -81,19 +97,34 @@ class ProfilesPage extends ConsumerWidget {
         error: (e, _) => Center(child: Text('Error: $e')),
         data: (list) {
           if (list.isEmpty) {
-            return const Center(
-                child: Text('No servers yet. Tap + to add one.'));
+            return Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('No servers yet.'),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    autofocus: true,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add your server'),
+                    onPressed: () => _showAdd(context, ref),
+                  ),
+                ],
+              ),
+            );
           }
           return ListView.builder(
             itemCount: list.length,
             itemBuilder: (context, i) {
               final p = list[i];
               return ListTile(
+                autofocus: i == 0,
                 leading: const Icon(Icons.dns),
                 title: Text(p.name),
                 subtitle: Text('Local: ${p.localUrl}\nRemote: ${p.remoteUrl}'),
                 isThreeLine: true,
                 trailing: IconButton(
+                  tooltip: 'Remove ${p.name}',
                   icon: const Icon(Icons.delete),
                   onPressed: () =>
                       ref.read(profilesProvider.notifier).remove(p.id),
@@ -109,6 +140,7 @@ class ProfilesPage extends ConsumerWidget {
         },
       ),
       floatingActionButton: FloatingActionButton(
+        tooltip: 'Add server',
         onPressed: () => _showAdd(context, ref),
         child: const Icon(Icons.add),
       ),

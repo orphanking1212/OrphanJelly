@@ -12,6 +12,7 @@ import 'core/theme/app_backdrop.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/server_theme.dart';
 import 'core/update_checker.dart';
+import 'ui/remote_text_fields.dart';
 import 'ui/boot_page.dart';
 import 'ui/connect_page.dart';
 import 'ui/controller_navigation.dart';
@@ -34,6 +35,12 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   await DeviceIdentity.init();
+  if (DeviceIdentity.isTv) {
+    // A remote always needs to see what is selected; Android starts out
+    // assuming touch, which hides it on list rows.
+    FocusManager.instance.highlightStrategy =
+        FocusHighlightStrategy.alwaysTraditional;
+  }
   RemoteControl.open = (id, title, ticks) async {
     final args = PlayArgs(itemId: id, title: title, startTicks: ticks);
     final playing = RemoteControl.player;
@@ -131,8 +138,10 @@ class OrphanJellyApp extends ConsumerWidget {
       lightTheme = theme;
       darkTheme = theme;
     } else if (settings.personalTheme == PersonalThemePreset.systemPreference) {
-      lightTheme = AppThemeData.systemTheme(Brightness.light);
-      darkTheme = AppThemeData.systemTheme(Brightness.dark);
+      ThemeData build(Brightness b) => AppThemeData.buildTheme(
+          settings: settings, serverTheme: serverTheme, platformBrightness: b);
+      lightTheme = build(Brightness.light);
+      darkTheme = build(Brightness.dark);
     } else {
       final theme = AppThemeData.buildTheme(
         settings: settings,
@@ -157,6 +166,8 @@ class OrphanJellyApp extends ConsumerWidget {
             AppBackdrop(
               tokens: tokens,
               reduceMotion: settings.reduceMotion,
+              matrixColors: settings.matrixColors,
+              matrixRain: settings.matrixRain,
             ),
             if (child != null)
               ControllerNavigation(
@@ -166,7 +177,10 @@ class OrphanJellyApp extends ConsumerWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    MobileShell(router: _router, child: child),
+                    MobileShell(
+                      router: _router,
+                      child: RemoteTextFields(child: child),
+                    ),
                     CastBar(router: _router),
                     PlayerHostView(
                       builder: (now) =>

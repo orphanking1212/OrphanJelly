@@ -27,6 +27,11 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
   static const useServerThemeKey = 'use_server_theme';
   static const personalThemeKey = 'personal_theme';
   static const reduceMotionKey = 'reduce_motion';
+  static const matrixColorsKey = 'matrix_colors';
+  static const matrixRainKey = 'matrix_rain';
+  static const accentColorKey = 'accent_color';
+  static const homeLayoutKey = 'home_layout';
+  static const savedLayoutsKey = 'saved_layouts';
   static const seerrUrlKey = 'seerr_url';
   static const seerrApiKeyKey = 'seerr_api_key';
   static const seerrSessionCookieKey = 'seerr_session_cookie';
@@ -48,6 +53,11 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
     useServerThemeKey,
     personalThemeKey,
     reduceMotionKey,
+    matrixColorsKey,
+    matrixRainKey,
+    accentColorKey,
+    homeLayoutKey,
+    savedLayoutsKey,
     seerrUrlKey,
     seerrApiKeyKey,
     seerrSessionCookieKey,
@@ -110,6 +120,19 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
         prefs.get(personalThemeKey),
       ),
       reduceMotion: _read<bool>(prefs, reduceMotionKey, d.reduceMotion),
+      matrixColors: _read<int>(prefs, matrixColorsKey, d.matrixColors)
+          .clamp(0, kMatrixColorLabels.length - 1)
+          .toInt(),
+      matrixRain: _read<int>(prefs, matrixRainKey, d.matrixRain)
+          .clamp(0, kMatrixRainLabels.length - 1)
+          .toInt(),
+      accentColor: kAccentOptions
+              .any((o) => o.$1 == _read<int>(prefs, accentColorKey, 0))
+          ? _read<int>(prefs, accentColorKey, 0)
+          : 0,
+      homeLayout: HomeLayout.decode(_read<String>(prefs, homeLayoutKey, '')),
+      savedLayouts:
+          HomeLayout.decodeList(_read<String>(prefs, savedLayoutsKey, '')),
       seerrUrl: _read<String>(prefs, seerrUrlKey, d.seerrUrl).trim(),
       seerrApiKey: _read<String>(prefs, seerrApiKeyKey, d.seerrApiKey).trim(),
       seerrSessionCookie:
@@ -139,6 +162,12 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
       prefs.setBool(useServerThemeKey, settings.useServerTheme),
       prefs.setString(personalThemeKey, settings.personalTheme.name),
       prefs.setBool(reduceMotionKey, settings.reduceMotion),
+      prefs.setInt(matrixColorsKey, settings.matrixColors),
+      prefs.setInt(matrixRainKey, settings.matrixRain),
+      prefs.setInt(accentColorKey, settings.accentColor),
+      prefs.setString(homeLayoutKey, settings.homeLayout.encode()),
+      prefs.setString(
+          savedLayoutsKey, HomeLayout.encodeList(settings.savedLayouts)),
       prefs.setString(seerrUrlKey, settings.seerrUrl),
       prefs.setString(seerrApiKeyKey, settings.seerrApiKey),
       prefs.setString(seerrSessionCookieKey, settings.seerrSessionCookie),

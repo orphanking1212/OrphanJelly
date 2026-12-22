@@ -57,6 +57,34 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       _update(_current.copyWith(personalTheme: v));
   Future<void> setReduceMotion(bool v) =>
       _update(_current.copyWith(reduceMotion: v));
+
+  /// Picks a personal look, which also turns server branding off.
+  Future<void> chooseTheme(PersonalThemePreset v) =>
+      _update(_current.copyWith(personalTheme: v, useServerTheme: false));
+  Future<void> setMatrixColors(int v) =>
+      _update(_current.copyWith(matrixColors: v));
+  Future<void> setMatrixRain(int v) =>
+      _update(_current.copyWith(matrixRain: v));
+  Future<void> setAccentColor(int v) =>
+      _update(_current.copyWith(accentColor: v));
+  Future<void> setHomeLayout(HomeLayout v) =>
+      _update(_current.copyWith(homeLayout: v));
+
+  /// Adds a named layout, replacing one with the same name.
+  Future<void> saveLayoutAs(HomeLayout v) => _update(_current.copyWith(
+        savedLayouts: [
+          for (final l in _current.savedLayouts)
+            if (l.name != v.name) l,
+          v,
+        ],
+      ));
+  Future<void> deleteLayout(String name) => _update(_current.copyWith(
+        savedLayouts: [
+          for (final l in _current.savedLayouts)
+            if (l.name != name) l,
+        ],
+      ));
+
   static String _trimUrl(String value) =>
       value.trim().replaceAll(RegExp(r'/+$'), '');
 
@@ -122,3 +150,20 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
 
 final settingsProvider =
     AsyncNotifierProvider<SettingsNotifier, AppSettings>(SettingsNotifier.new);
+
+/// A layout being tried out on the real home screen, not saved yet.
+class LayoutTrialNotifier extends Notifier<HomeLayout?> {
+  @override
+  HomeLayout? build() => null;
+  void start(HomeLayout v) => state = v;
+  void end() => state = null;
+}
+
+final layoutTrialProvider =
+    NotifierProvider<LayoutTrialNotifier, HomeLayout?>(LayoutTrialNotifier.new);
+
+/// The layout the home screen should show right now.
+final activeLayoutProvider = Provider<HomeLayout>((ref) =>
+    ref.watch(layoutTrialProvider) ??
+    ref.watch(settingsProvider.select((s) => s.value?.homeLayout)) ??
+    const HomeLayout());

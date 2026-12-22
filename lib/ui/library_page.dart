@@ -6,6 +6,7 @@ import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
 import 'widgets.dart';
 import '../core/theme/orphan_widgets.dart';
+import 'remote_text_fields.dart';
 
 class LibraryPage extends ConsumerStatefulWidget {
   final String libraryId;
@@ -94,29 +95,31 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           preferredSize: const Size.fromHeight(56),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: TextField(
-              controller: _searchCtrl,
-              decoration: InputDecoration(
-                hintText: 'Search this library',
-                prefixIcon: const Icon(Icons.search),
-                isDense: true,
-                border: const OutlineInputBorder(),
-                suffixIcon: _search.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.clear),
-                        onPressed: () {
-                          _searchCtrl.clear();
-                          _search = '';
-                          _load(reset: true);
-                        },
+            child: RemoteSearchGate(
+                builder: (focus) => TextField(
+                      focusNode: focus,
+                      controller: _searchCtrl,
+                      decoration: InputDecoration(
+                        hintText: 'Search this library',
+                        prefixIcon: const Icon(Icons.search),
+                        isDense: true,
+                        border: const OutlineInputBorder(),
+                        suffixIcon: _search.isEmpty
+                            ? null
+                            : IconButton(
+                                icon: const Icon(Icons.clear),
+                                onPressed: () {
+                                  _searchCtrl.clear();
+                                  _search = '';
+                                  _load(reset: true);
+                                },
+                              ),
                       ),
-              ),
-              onSubmitted: (v) {
-                _search = v.trim();
-                _load(reset: true);
-              },
-            ),
+                      onSubmitted: (v) {
+                        _search = v.trim();
+                        _load(reset: true);
+                      },
+                    )),
           ),
         ),
       ),
