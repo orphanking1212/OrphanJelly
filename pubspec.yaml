@@ -1,6 +1,6 @@
 name: orphanjelly
 description: A native Jellyfin client for Linux desktop.
-version: 0.5.3+5006
+version: 0.6.0+6000
 environment:
   sdk: ">=3.0.0 <4.0.0"
 

@@ -12,12 +12,24 @@ String normalizeSeerrUrl(String input) {
 }
 
 /// Connection details for an Overseerr / Jellyseerr / Seerr server.
+///
+/// Only [baseUrl] is required to reach the server. Authenticated calls use
+/// either a signed-in session cookie or an optional API key.
 class SeerrConfig {
   final String baseUrl;
   final String apiKey;
-  const SeerrConfig({required this.baseUrl, required this.apiKey});
+  final String sessionCookie;
+  const SeerrConfig({
+    required this.baseUrl,
+    this.apiKey = '',
+    this.sessionCookie = '',
+  });
 
   String get normalizedUrl => normalizeSeerrUrl(baseUrl);
+
+  bool get hasApiKey => apiKey.trim().isNotEmpty;
+  bool get hasSession => sessionCookie.trim().isNotEmpty;
+  bool get isAuthenticated => hasApiKey || hasSession;
 
   @override
   bool operator ==(Object other) =>
@@ -25,10 +37,42 @@ class SeerrConfig {
       other is SeerrConfig &&
           runtimeType == other.runtimeType &&
           normalizedUrl == other.normalizedUrl &&
-          apiKey == other.apiKey;
+          apiKey == other.apiKey &&
+          sessionCookie == other.sessionCookie;
 
   @override
-  int get hashCode => Object.hash(normalizedUrl, apiKey);
+  int get hashCode => Object.hash(normalizedUrl, apiKey, sessionCookie);
+}
+
+enum SeerrLoginMethod { jellyfin, local }
+
+class SeerrLoginResult {
+  final String sessionCookie;
+  final String? displayName;
+  final String? email;
+  final int? userId;
+  const SeerrLoginResult({
+    required this.sessionCookie,
+    this.displayName,
+    this.email,
+    this.userId,
+  });
+}
+
+/// Extracts the `connect.sid=...` pair from a login response's Set-Cookie
+/// headers. Returns null when no session cookie was issued.
+String? extractSeerrSessionCookie(Map<String, List<String>> headers) {
+  for (final entry in headers.entries) {
+    if (entry.key.toLowerCase() != 'set-cookie') continue;
+    for (final raw in entry.value) {
+      final pair = raw.split(';').first.trim();
+      if (pair.startsWith('connect.sid=') &&
+          pair.length > 'connect.sid='.length) {
+        return pair;
+      }
+    }
+  }
+  return null;
 }
 
 class SeerrApiException implements Exception {
@@ -215,6 +259,12 @@ class SeerrRequest {
 
 abstract class SeerrApiClient {
   Future<SeerrStatus> status(SeerrConfig config);
+  Future<SeerrLoginResult> login(
+    SeerrConfig config, {
+    required SeerrLoginMethod method,
+    required String identifier,
+    required String password,
+  });
   Future<List<SeerrMedia>> discover(
     SeerrConfig config,
     SeerrDiscover kind, {
@@ -236,18 +286,20 @@ class SeerrApi implements SeerrApiClient {
     if (base.isEmpty) {
       throw const SeerrApiException('Seerr server URL is not configured');
     }
-    if (config.apiKey.trim().isEmpty) {
-      throw const SeerrApiException('Seerr API key is not configured');
+    final headers = <String, String>{'Accept': 'application/json'};
+    // A signed-in user session takes precedence over the admin API key so
+    // requests are attributed to the signed-in account.
+    if (config.hasSession) {
+      headers['Cookie'] = config.sessionCookie.trim();
+    } else if (config.hasApiKey) {
+      headers['X-Api-Key'] = config.apiKey.trim();
     }
     return Dio(
       BaseOptions(
         baseUrl: base,
         connectTimeout: timeout,
         receiveTimeout: timeout,
-        headers: {
-          'X-Api-Key': config.apiKey.trim(),
-          'Accept': 'application/json',
-        },
+        headers: headers,
       ),
     );
   }
@@ -265,7 +317,7 @@ class SeerrApi implements SeerrApiClient {
     }
     if (status == 401 || status == 403) {
       throw SeerrApiException(
-        'The Seerr server rejected the API key.',
+        'The Seerr server rejected the API key or sign-in.',
         statusCode: status,
       );
     }
@@ -332,6 +384,79 @@ class SeerrApi implements SeerrApiClient {
     return SeerrStatus(
       version: (map['version'] ?? 'unknown').toString(),
       appTitle: appTitle,
+    );
+  }
+
+  @override
+  Future<SeerrLoginResult> login(
+    SeerrConfig config, {
+    required SeerrLoginMethod method,
+    required String identifier,
+    required String password,
+  }) async {
+    final id = identifier.trim();
+    if (id.isEmpty) {
+      throw SeerrApiException(
+        method == SeerrLoginMethod.local
+            ? 'Enter your Seerr account email.'
+            : 'Enter your Jellyfin username.',
+      );
+    }
+    final dio = _dio(
+      SeerrConfig(baseUrl: config.normalizedUrl),
+      timeout: const Duration(seconds: 15),
+    );
+    final path = switch (method) {
+      SeerrLoginMethod.local => '/api/v1/auth/local',
+      SeerrLoginMethod.jellyfin => '/api/v1/auth/jellyfin',
+    };
+    final body = switch (method) {
+      SeerrLoginMethod.local => {
+          'email': id,
+          'password': password,
+        },
+      SeerrLoginMethod.jellyfin => {
+          'username': id,
+          'email': id,
+          'password': password,
+        },
+    };
+    final response = await _guard(
+      () => dio.post<dynamic>(
+        path,
+        data: body,
+        options: Options(
+          headers: {'Content-Type': 'application/json'},
+          validateStatus: (status) =>
+              status != null && status >= 200 && status < 300,
+        ),
+      ),
+    );
+    final cookie = extractSeerrSessionCookie(response.headers.map);
+    if (cookie == null) {
+      throw const SeerrApiException(
+        'Signed in, but the Seerr server did not return a session cookie.',
+      );
+    }
+    final data = response.data;
+    final map = data is Map ? data : const <dynamic, dynamic>{};
+    String? displayName;
+    String? email;
+    int? userId;
+    if (data is Map) {
+      displayName = _string(map['displayName']) ??
+          _string(map['username']) ??
+          _string(map['jellyfinUsername']) ??
+          _string(map['plexUsername']) ??
+          _string(map['email']);
+      email = _string(map['email']);
+      userId = _int(map['id']);
+    }
+    return SeerrLoginResult(
+      sessionCookie: cookie,
+      displayName: displayName,
+      email: email,
+      userId: userId,
     );
   }
 

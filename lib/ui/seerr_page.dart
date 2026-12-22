@@ -27,7 +27,12 @@ class SeerrPage extends ConsumerWidget {
     final tokens = AppThemeTokens.of(context);
 
     if (embedded) {
-      if (config == null) return _NotConfigured(tokens: tokens);
+      if (config == null) {
+        return _NotConfigured(tokens: tokens, configured: false);
+      }
+      if (!config.isAuthenticated) {
+        return _NotConfigured(tokens: tokens, configured: true);
+      }
       return const _EmbeddedSeerr();
     }
 
@@ -37,7 +42,7 @@ class SeerrPage extends ConsumerWidget {
         appBar: AppBar(
           title: const OrphanTitle(label: 'Discover & Requests'),
           actions: [
-            if (config != null)
+            if (config?.isAuthenticated ?? false)
               IconButton(
                 tooltip: 'Refresh',
                 icon: const Icon(Icons.refresh),
@@ -58,13 +63,15 @@ class SeerrPage extends ConsumerWidget {
           bottom: _tabs,
         ),
         body: config == null
-            ? _NotConfigured(tokens: tokens)
-            : const TabBarView(
-                children: [
-                  _DiscoverTab(),
-                  _RequestsTab(),
-                ],
-              ),
+            ? _NotConfigured(tokens: tokens, configured: false)
+            : !config.isAuthenticated
+                ? _NotConfigured(tokens: tokens, configured: true)
+                : const TabBarView(
+                    children: [
+                      _DiscoverTab(),
+                      _RequestsTab(),
+                    ],
+                  ),
       ),
     );
   }
@@ -117,7 +124,8 @@ class _EmbeddedSeerrState extends State<_EmbeddedSeerr> {
 
 class _NotConfigured extends StatelessWidget {
   final AppThemeTokens tokens;
-  const _NotConfigured({required this.tokens});
+  final bool configured;
+  const _NotConfigured({required this.tokens, required this.configured});
 
   @override
   Widget build(BuildContext context) {
@@ -131,7 +139,9 @@ class _NotConfigured extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Connect your Seerr server',
+                configured
+                    ? 'Sign in to Seerr'
+                    : 'Connect your Seerr server',
                 style: theme.textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.w700,
                   color: tokens.heading,
@@ -139,9 +149,16 @@ class _NotConfigured extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                'Add your Overseerr, Jellyseerr or Seerr address and API key to '
-                'browse Discover and manage requests right inside the app. You '
-                'can also change this later in Settings → Requests.',
+                configured
+                    ? 'Your Seerr server is connected. Sign in with your '
+                        'Jellyfin / Emby account or a local Seerr account to '
+                        'browse Discover and manage requests. You can also add '
+                        'an API key below instead.'
+                    : 'Add your Overseerr, Jellyseerr or Seerr address to '
+                        'browse Discover and manage requests right inside the '
+                        'app. An API key is optional — after connecting you can '
+                        'sign in with Jellyfin or a local account. You can also '
+                        'change this later in Settings → Requests.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: tokens.bodyText,
                   height: 1.4,

@@ -146,6 +146,8 @@ void main() {
         reduceMotion: true,
         seerrUrl: 'https://requests.example.com',
         seerrApiKey: 'seerr-key',
+        seerrSessionCookie: 'connect.sid=session',
+        seerrUserName: 'Alex',
       );
 
       await repo.save(expected);
@@ -186,6 +188,8 @@ void main() {
         'personal_theme': 'not-a-theme',
         'seerr_url': 123,
         'seerr_api_key': false,
+        'seerr_session_cookie': false,
+        'seerr_user_name': 42,
       });
 
       final loaded = await SharedPreferencesSettingsRepository().load();
@@ -202,6 +206,8 @@ void main() {
       expect(loaded.personalTheme, defaults.personalTheme);
       expect(loaded.seerrUrl, '');
       expect(loaded.seerrApiKey, '');
+      expect(loaded.seerrSessionCookie, '');
+      expect(loaded.seerrUserName, '');
     });
   });
 
@@ -270,6 +276,50 @@ void main() {
       expect(state.seerrUrl, 'https://requests.example.com/');
       expect(state.seerrApiKey, 'secret-key');
       expect(state.hasSeerrConnection, isTrue);
+      expect(repo.value, state);
+    });
+
+    test('URL alone connects and a session can be saved or cleared', () async {
+      final repo = _MemorySettingsRepository();
+      final container = ProviderContainer(
+        overrides: [settingsRepositoryProvider.overrideWithValue(repo)],
+      );
+      addTearDown(container.dispose);
+
+      await container.read(settingsProvider.future);
+      final notifier = container.read(settingsProvider.notifier);
+      await notifier.setSeerrConnection(url: 'https://requests.example.com');
+
+      var state = container.read(settingsProvider).value!;
+      expect(state.seerrUrl, 'https://requests.example.com');
+      expect(state.seerrApiKey, '');
+      expect(state.hasSeerrConnection, isTrue);
+      expect(state.hasSeerrAuth, isFalse);
+
+      await notifier.setSeerrSession(
+        sessionCookie: '  connect.sid=abc  ',
+        userName: '  Alex  ',
+      );
+      state = container.read(settingsProvider).value!;
+      expect(state.seerrSessionCookie, 'connect.sid=abc');
+      expect(state.seerrUserName, 'Alex');
+      expect(state.hasSeerrAuth, isTrue);
+
+      // Changing the server address drops the old server's session.
+      await notifier.setSeerrConnection(url: 'https://other.example.com');
+      state = container.read(settingsProvider).value!;
+      expect(state.seerrSessionCookie, '');
+      expect(state.seerrUserName, '');
+
+      await notifier.setSeerrSession(
+        sessionCookie: 'connect.sid=abc',
+        userName: 'Alex',
+      );
+      await notifier.clearSeerrSession();
+      state = container.read(settingsProvider).value!;
+      expect(state.seerrSessionCookie, '');
+      expect(state.seerrUserName, '');
+      expect(state.hasSeerrAuth, isFalse);
       expect(repo.value, state);
     });
 

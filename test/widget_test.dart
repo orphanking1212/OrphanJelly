@@ -38,7 +38,6 @@ Widget _app(_MemorySettingsRepository repo) {
   );
 }
 
-/// The app's RequestsPill animates forever, so pumpAndSettle would time out.
 Future<void> _pumpRoute(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 400));

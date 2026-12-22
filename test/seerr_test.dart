@@ -7,7 +7,6 @@ import 'package:orphanjelly/core/providers/media_providers.dart';
 import 'package:orphanjelly/core/providers/seerr_providers.dart';
 import 'package:orphanjelly/core/providers/settings_provider.dart';
 import 'package:orphanjelly/core/settings/settings_repository.dart';
-import 'package:orphanjelly/core/theme/orphan_widgets.dart';
 import 'package:orphanjelly/ui/home_page.dart';
 import 'package:orphanjelly/ui/seerr_page.dart';
 import 'package:material_ui/material_ui.dart';
@@ -45,6 +44,9 @@ class _FakeSeerrApi implements SeerrApiClient {
   int statusCalls = 0;
   int discoverCalls = 0;
   int requestCalls = 0;
+  int loginCalls = 0;
+  SeerrLoginMethod? lastLoginMethod;
+  String? lastLoginIdentifier;
   final List<SeerrMedia> requested = [];
   List<SeerrMedia> discoverItems;
 
@@ -73,6 +75,23 @@ class _FakeSeerrApi implements SeerrApiClient {
   Future<SeerrStatus> status(SeerrConfig config) async {
     statusCalls++;
     return const SeerrStatus(version: '2.1.0', appTitle: 'Seerr');
+  }
+
+  @override
+  Future<SeerrLoginResult> login(
+    SeerrConfig config, {
+    required SeerrLoginMethod method,
+    required String identifier,
+    required String password,
+  }) async {
+    loginCalls++;
+    lastLoginMethod = method;
+    lastLoginIdentifier = identifier;
+    return const SeerrLoginResult(
+      sessionCookie: 'connect.sid=test-session',
+      displayName: 'Alex',
+      email: 'alex@example.com',
+    );
   }
 
   @override
@@ -190,6 +209,33 @@ void main() {
       expect(show.requestStatusLabel, 'Requested');
     });
 
+    test('extracts connect.sid from login response headers', () {
+      expect(
+        extractSeerrSessionCookie({
+          'set-cookie': [
+            'other=1; Path=/',
+            'connect.sid=s%3Aabc.def; Path=/; HttpOnly; SameSite=Lax',
+          ],
+        }),
+        'connect.sid=s%3Aabc.def',
+      );
+      expect(extractSeerrSessionCookie({'content-type': ['application/json']}),
+          isNull);
+    });
+
+    test('config is usable without an API key and auth is optional', () {
+      const config = SeerrConfig(baseUrl: 'https://seerr.example.com');
+      expect(config.isAuthenticated, isFalse);
+      expect(config.hasApiKey, isFalse);
+      expect(
+        const SeerrConfig(
+          baseUrl: 'https://seerr.example.com',
+          sessionCookie: 'connect.sid=abc',
+        ).isAuthenticated,
+        isTrue,
+      );
+    });
+
     test('request status labels match Seerr status codes', () {
       for (final (status, label) in [
         (1, 'Pending'),
@@ -228,7 +274,8 @@ void main() {
           child: const MaterialApp(home: HomePage()),
         );
 
-    testWidgets('main page gets Stream and Ask top tabs', (tester) async {
+    testWidgets('main page gets top tabs without the Requests pill',
+        (tester) async {
       final repo = _MemorySettingsRepository(
         const AppSettings(
           useServerTheme: false,
@@ -242,11 +289,11 @@ void main() {
       await _pumpFor(tester);
 
       expect(find.text('Stream'), findsOneWidget);
-      expect(find.text('Ask'), findsOneWidget);
-      expect(find.byKey(const Key('requests-pill')), findsNothing);
+      expect(find.text('Movie Orphanage'), findsOneWidget);
+      expect(find.text('Multiverse'), findsOneWidget);
       expect(find.text('REQUESTS'), findsNothing);
 
-      await tester.tap(find.text('Ask'));
+      await tester.tap(find.text('Movie Orphanage'));
       await _pumpFor(tester);
 
       expect(find.text('Discover'), findsOneWidget);
@@ -276,7 +323,7 @@ void main() {
       );
       await tester.pumpWidget(homeApp(repo: repo, api: api));
       await _pumpFor(tester);
-      await tester.tap(find.text('Ask'));
+      await tester.tap(find.text('Movie Orphanage'));
       await _pumpFor(tester);
 
       AnimatedSlide slide() => tester.widget<AnimatedSlide>(
@@ -293,55 +340,6 @@ void main() {
       expect(slide().offset, Offset.zero);
     });
 
-    testWidgets('OrphanStyle keeps the server-branded Requests pill',
-        (tester) async {
-      final repo = _MemorySettingsRepository(
-        const AppSettings(
-          useServerTheme: true,
-          personalTheme: PersonalThemePreset.orphanStyle,
-          seerrUrl: 'https://seerr.example.com',
-          seerrApiKey: 'key',
-        ),
-      );
-      final api = _FakeSeerrApi();
-      await tester.pumpWidget(homeApp(repo: repo, api: api));
-      await _pumpFor(tester);
-
-      expect(find.byKey(const Key('requests-pill')), findsOneWidget);
-      expect(find.text('REQUESTS'), findsOneWidget);
-      expect(find.text('Stream'), findsOneWidget);
-      expect(find.text('Ask'), findsOneWidget);
-
-      await tester.tap(find.text('Ask'));
-      await _pumpFor(tester);
-
-      expect(find.text('Discover'), findsOneWidget);
-      expect(find.text('Trending Movie'), findsOneWidget);
-    });
-
-    testWidgets('RequestsPill hides itself when server branding is off',
-        (tester) async {
-      final repo = _MemorySettingsRepository(
-        const AppSettings(
-          useServerTheme: false,
-          personalTheme: PersonalThemePreset.systemPreference,
-        ),
-      );
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [settingsRepositoryProvider.overrideWithValue(repo)],
-          child: MaterialApp(
-            home: Scaffold(
-              appBar: AppBar(actions: const [RequestsPill()]),
-            ),
-          ),
-        ),
-      );
-      await _pumpFor(tester, frames: 3);
-
-      expect(find.byKey(const Key('requests-pill')), findsNothing);
-      expect(find.text('REQUESTS'), findsNothing);
-    });
   });
 
   group('Discover & Requests page', () {
@@ -371,6 +369,60 @@ void main() {
       expect(repo.value.seerrApiKey, 'my-api-key');
       expect(api.statusCalls, 1);
       expect(find.text('Connected to Seerr v2.1.0'), findsOneWidget);
+      expect(find.text('Trending Movie'), findsOneWidget);
+    });
+
+    testWidgets('connects with URL only and signs in with a Jellyfin account',
+        (tester) async {
+      final repo = _MemorySettingsRepository();
+      final api = _FakeSeerrApi();
+      await tester.pumpWidget(_testApp(repo: repo, api: api));
+      await _pumpFor(tester);
+
+      await tester.enterText(
+        find.byKey(const Key('seerr-url-field')),
+        'https://requests.example.com/',
+      );
+      await tester.tap(find.byKey(const Key('seerr-save-test')));
+      await _pumpFor(tester);
+
+      expect(repo.value.seerrUrl, 'https://requests.example.com');
+      expect(repo.value.seerrApiKey, '');
+      expect(repo.value.hasSeerrConnection, isTrue);
+      expect(repo.value.hasSeerrAuth, isFalse);
+      expect(api.statusCalls, 1);
+      expect(api.discoverCalls, 0);
+      expect(find.text('Sign in to Seerr'), findsOneWidget);
+      expect(find.byKey(const Key('seerr-login-identifier')), findsOneWidget);
+      expect(find.byKey(const Key('seerr-login-password')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('seerr-login-identifier')),
+        'alex',
+      );
+      await tester.enterText(
+        find.byKey(const Key('seerr-login-password')),
+        'secret',
+      );
+      // Let the connection SnackBar dismiss so it does not cover the button.
+      await tester.pump(const Duration(seconds: 5));
+      await _pumpFor(tester);
+      await tester.ensureVisible(find.byKey(const Key('seerr-login-submit')));
+      await tester.drag(
+        find.byType(SingleChildScrollView),
+        const Offset(0, -160),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('seerr-login-submit')));
+      await _pumpFor(tester);
+
+      expect(api.loginCalls, 1);
+      expect(api.lastLoginMethod, SeerrLoginMethod.jellyfin);
+      expect(api.lastLoginIdentifier, 'alex');
+      expect(repo.value.seerrSessionCookie, 'connect.sid=test-session');
+      expect(repo.value.seerrUserName, 'Alex');
+      expect(repo.value.hasSeerrAuth, isTrue);
+      expect(api.discoverCalls, greaterThan(0));
       expect(find.text('Trending Movie'), findsOneWidget);
     });
 

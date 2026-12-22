@@ -56,13 +56,38 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
       _update(_current.copyWith(personalTheme: v));
   Future<void> setReduceMotion(bool v) =>
       _update(_current.copyWith(reduceMotion: v));
+  static String _trimUrl(String value) =>
+      value.trim().replaceAll(RegExp(r'/+$'), '');
+
   Future<void> setSeerrConnection({
     required String url,
-    required String apiKey,
+    String apiKey = '',
+  }) {
+    final current = _current;
+    final urlChanged =
+        _trimUrl(current.seerrUrl) != _trimUrl(url);
+    return _update(current.copyWith(
+      seerrUrl: url.trim(),
+      seerrApiKey: apiKey.trim(),
+      // A session cookie belongs to the previous server address.
+      seerrSessionCookie: urlChanged ? '' : current.seerrSessionCookie,
+      seerrUserName: urlChanged ? '' : current.seerrUserName,
+    ));
+  }
+
+  Future<void> setSeerrSession({
+    required String sessionCookie,
+    String? userName,
   }) =>
       _update(_current.copyWith(
-        seerrUrl: url.trim(),
-        seerrApiKey: apiKey.trim(),
+        seerrSessionCookie: sessionCookie.trim(),
+        seerrUserName: (userName ?? '').trim(),
+      ));
+
+  Future<void> clearSeerrSession() =>
+      _update(_current.copyWith(
+        seerrSessionCookie: '',
+        seerrUserName: '',
       ));
 
   /// Saves the choices made in first-run setup in one write. Recommended
