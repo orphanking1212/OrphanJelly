@@ -9,36 +9,95 @@
   </interface>
   <children>
     <Group id="mainGroup">
-    <Rectangle width="1280" height="720" color="0x0B1020FF" />
-    <Rectangle translation="[100,40]" width="1080" height="640" color="0x14213CFF" />
-    <Label id="title" translation="[150,72]" width="980" height="54" text="OrphanJelly" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
-    <Label id="stepLabel" translation="[150,128]" width="980" height="30" text="Step 1 of 3" font="font:SmallBoldSystemFont" color="0xFFD54AFF" />
-    <Label id="subtitle" translation="[150,160]" width="980" height="38" text="Connect to your Jellyfin server" font="font:MediumSystemFont" color="0xD8E0F2FF" />
-    <Label id="serverInfo" translation="[150,204]" width="980" height="32" text="" font="font:SmallSystemFont" color="0x8FA0C4FF" />
-    <Rectangle id="menuFocus" translation="[150,252]" width="980" height="48" color="0x263559FF" visible="false" />
-    <Group id="menuList" translation="[150,252]">
-      <Label id="menuLabel0" translation="[10,2]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
-      <Label id="menuLabel1" translation="[10,54]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
-      <Label id="menuLabel2" translation="[10,106]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
-      <Label id="menuLabel3" translation="[10,158]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
-      <Label id="menuLabel4" translation="[10,210]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
-      <Label id="menuLabel5" translation="[10,262]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
+      <Rectangle width="1280" height="720" color="0x0B1020FF" />
+      <Rectangle translation="[100,40]" width="1080" height="640" color="0x14213CFF" />
+      <Label id="title" translation="[150,72]" width="980" height="54" text="OrphanJelly" font="font:LargeBoldSystemFont" color="0xFFFFFFFF" />
+      <Label id="stepLabel" translation="[150,128]" width="980" height="30" text="Step 1 of 3" font="font:SmallBoldSystemFont" color="0xFFD54AFF" />
+      <Label id="subtitle" translation="[150,160]" width="980" height="38" text="Connect to your Jellyfin server" font="font:MediumSystemFont" color="0xD8E0F2FF" />
+      <Label id="serverInfo" translation="[150,204]" width="980" height="32" text="" font="font:SmallSystemFont" color="0x8FA0C4FF" />
+      <Rectangle id="menuFocus" translation="[150,252]" width="980" height="48" color="0x263559FF" visible="false" />
+      <Group id="menuList" translation="[150,252]">
+        <Label id="menuLabel0" translation="[10,2]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
+        <Label id="menuLabel1" translation="[10,54]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
+        <Label id="menuLabel2" translation="[10,106]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
+        <Label id="menuLabel3" translation="[10,158]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
+        <Label id="menuLabel4" translation="[10,210]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
+        <Label id="menuLabel5" translation="[10,262]" width="960" height="44" font="font:MediumSystemFont" color="0xFFFFFFFF" vertAlign="center" visible="false" />
+      </Group>
+      <Label id="status" translation="[150,566]" width="980" height="72" font="font:SmallSystemFont" color="0xFFD54AFF" wrap="true" />
+      <Label id="hint" translation="[150,640]" width="980" height="26" font="font:SmallSystemFont" color="0x8FA0C4FF" />
+      <Timer id="qcTimer" repeat="true" duration="3" />
+      <Timer id="focusTimer" repeat="false" duration="0.3" />
     </Group>
-    <Label id="status" translation="[150,566]" width="980" height="72" font="font:SmallSystemFont" color="0xFFD54AFF" wrap="true" />
-    <Label id="hint" translation="[150,640]" width="980" height="26" font="font:SmallSystemFont" color="0x8FA0C4FF" />
-    <Timer id="qcTimer" repeat="true" duration="3" />
-    <Timer id="focusTimer" repeat="false" duration="0.3" />
-    <Timer id="kbFocusTimer" repeat="false" duration="0.15" />
-    </Group>
-    <Group id="keyboardPanel" visible="false">
+    <Group id="textPanel" visible="false">
       <Rectangle translation="[0,0]" width="1280" height="720" color="0x0B1020FF" />
-      <Rectangle translation="[70,20]" width="1140" height="680" color="0x14213CFF" />
-      <Label id="kbTitle" translation="[120,40]" width="1040" height="42" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
-      <Label id="kbMessage" translation="[120,82]" width="1040" height="30" font="font:SmallSystemFont" color="0xB8C4DEFF" />
-      <Keyboard id="kb" translation="[175,120]" />
-      <Button id="kbDone" translation="[380,590]" width="240" height="56" text="Done" />
-      <Button id="kbCancel" translation="[660,590]" width="240" height="56" text="Cancel" />
-      <Label id="kbHint" translation="[120,664]" width="1040" height="26" font="font:SmallSystemFont" color="0x8FA0C4FF" text="Arrows: type    Down at bottom row: Done/Cancel    Back: cancel" />
+      <Rectangle translation="[60,20]" width="1160" height="680" color="0x14213CFF" />
+      <Label id="keyTitle" translation="[90,38]" width="1100" height="42" font="font:MediumBoldSystemFont" color="0xFFFFFFFF" />
+      <Label id="keyValue" translation="[90,86]" width="1100" height="44" font="font:MediumSystemFont" color="0xFFD54AFF" />
+      <Label id="keyMessage" translation="[90,134]" width="1100" height="28" font="font:SmallSystemFont" color="0xB8C4DEFF" />
+      <Rectangle id="keyFocusBox" translation="[90,210]" width="104" height="48" color="0x263559FF" />
+      <Label id="keyR0C0" translation="[90,210]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="a" />
+      <Label id="keyR0C1" translation="[200,210]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="b" />
+      <Label id="keyR0C2" translation="[310,210]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="c" />
+      <Label id="keyR0C3" translation="[420,210]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="d" />
+      <Label id="keyR0C4" translation="[530,210]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="e" />
+      <Label id="keyR0C5" translation="[640,210]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="f" />
+      <Label id="keyR0C6" translation="[750,210]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="g" />
+      <Label id="keyR0C7" translation="[860,210]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="h" />
+      <Label id="keyR0C8" translation="[970,210]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="i" />
+      <Label id="keyR0C9" translation="[1080,210]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="j" />
+      <Label id="keyR1C0" translation="[90,264]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="k" />
+      <Label id="keyR1C1" translation="[200,264]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="l" />
+      <Label id="keyR1C2" translation="[310,264]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="m" />
+      <Label id="keyR1C3" translation="[420,264]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="n" />
+      <Label id="keyR1C4" translation="[530,264]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="o" />
+      <Label id="keyR1C5" translation="[640,264]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="p" />
+      <Label id="keyR1C6" translation="[750,264]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="q" />
+      <Label id="keyR1C7" translation="[860,264]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="r" />
+      <Label id="keyR1C8" translation="[970,264]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="s" />
+      <Label id="keyR1C9" translation="[1080,264]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="t" />
+      <Label id="keyR2C0" translation="[90,318]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="u" />
+      <Label id="keyR2C1" translation="[200,318]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="v" />
+      <Label id="keyR2C2" translation="[310,318]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="w" />
+      <Label id="keyR2C3" translation="[420,318]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="x" />
+      <Label id="keyR2C4" translation="[530,318]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="y" />
+      <Label id="keyR2C5" translation="[640,318]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="z" />
+      <Label id="keyR2C6" translation="[750,318]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="0" />
+      <Label id="keyR2C7" translation="[860,318]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="1" />
+      <Label id="keyR2C8" translation="[970,318]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="2" />
+      <Label id="keyR2C9" translation="[1080,318]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="3" />
+      <Label id="keyR3C0" translation="[90,372]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="4" />
+      <Label id="keyR3C1" translation="[200,372]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="5" />
+      <Label id="keyR3C2" translation="[310,372]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="6" />
+      <Label id="keyR3C3" translation="[420,372]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="7" />
+      <Label id="keyR3C4" translation="[530,372]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="8" />
+      <Label id="keyR3C5" translation="[640,372]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="9" />
+      <Label id="keyR3C6" translation="[750,372]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="." />
+      <Label id="keyR3C7" translation="[860,372]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text=":" />
+      <Label id="keyR3C8" translation="[970,372]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="/" />
+      <Label id="keyR3C9" translation="[1080,372]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="-" />
+      <Label id="keyR4C0" translation="[90,426]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="_" />
+      <Label id="keyR4C1" translation="[200,426]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="@" />
+      <Label id="keyR4C2" translation="[310,426]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="?" />
+      <Label id="keyR4C3" translation="[420,426]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="=" />
+      <Label id="keyR4C4" translation="[530,426]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="&amp;" />
+      <Label id="keyR4C5" translation="[640,426]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="+" />
+      <Label id="keyR4C6" translation="[750,426]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="%" />
+      <Label id="keyR4C7" translation="[860,426]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="~" />
+      <Label id="keyR4C8" translation="[970,426]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="#" />
+      <Label id="keyR4C9" translation="[1080,426]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="," />
+      <Label id="keyR5C0" translation="[90,480]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="Shift" />
+      <Label id="keyR5C1" translation="[200,480]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="Del" />
+      <Label id="keyR5C2" translation="[310,480]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="Space" />
+      <Label id="keyR5C3" translation="[420,480]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="Clear" />
+      <Label id="keyR5C4" translation="[530,480]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="Done" />
+      <Label id="keyR5C5" translation="[640,480]" width="104" height="48" font="font:SmallBoldSystemFont" color="0xFFFFFFFF" horizAlign="center" vertAlign="center" text="Cancel" />
+      <Label id="keyR5C6" translation="[750,480]" width="104" height="48" visible="false" />
+      <Label id="keyR5C7" translation="[860,480]" width="104" height="48" visible="false" />
+      <Label id="keyR5C8" translation="[970,480]" width="104" height="48" visible="false" />
+      <Label id="keyR5C9" translation="[1080,480]" width="104" height="48" visible="false" />
+      <Label id="keyHint" translation="[90,564]" width="1100" height="30" font="font:SmallSystemFont" color="0x8FA0C4FF" text="Arrows: move    OK: type key    Back: cancel" />
+      <Label id="keyHint2" translation="[90,604]" width="1100" height="60" font="font:SmallSystemFont" color="0x8FA0C4FF" wrap="true" text="Choose Done on the bottom row to save this field, or Cancel to discard changes." />
     </Group>
   </children>
 </component>
