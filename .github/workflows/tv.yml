@@ -14,7 +14,7 @@ jobs:
       - run: flutter pub get
       - run: flutter build linux --release
       - run: flutter test
-      - run: tar -czf OrphanJelly-Linux-arm64.tar.gz -C build/linux/arm64/release/bundle .
+      - run: tar -czf OrphanJelly-RaspberryPi-ARM64.tar.gz -C build/linux/arm64/release/bundle .
       - name: Open it
         run: |
           file build/linux/arm64/release/bundle/orphanjelly
