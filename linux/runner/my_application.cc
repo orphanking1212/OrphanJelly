@@ -1,6 +1,7 @@
 #include "my_application.h"
 
 #include <flutter_linux/flutter_linux.h>
+#include <glib/gstdio.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -117,7 +118,21 @@ static void my_application_class_init(MyApplicationClass* klass) {
 
 static void my_application_init(MyApplication* self) {}
 
+// Settings and downloads live in a folder named after the application ID.
+// Brings along the one from before the ID changed.
+static void move_old_folder(const char* base) {
+  g_autofree gchar* from = g_build_filename(base, OLD_APPLICATION_ID, nullptr);
+  g_autofree gchar* to = g_build_filename(base, APPLICATION_ID, nullptr);
+  if (g_file_test(from, G_FILE_TEST_IS_DIR) &&
+      !g_file_test(to, G_FILE_TEST_EXISTS) && g_rename(from, to) != 0) {
+    g_warning("Could not move %s to %s", from, to);
+  }
+}
+
 MyApplication* my_application_new() {
+  move_old_folder(g_get_user_data_dir());
+  move_old_folder(g_get_user_cache_dir());
+
   // Set the program name to the application ID, which helps various systems
   // like GTK and desktop environments map this running application to its
   // corresponding .desktop file. This ensures better integration by allowing
