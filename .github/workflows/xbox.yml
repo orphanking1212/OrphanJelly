@@ -16,6 +16,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: dist-browser/orphanjelly
+          enableCrossOsArchive: true
           key: page-${{ hashFiles('lib/**', 'web/**', 'browser/**', 'assets/**', 'tv/src/**', 'tv/build.mjs', 'pubspec.lock', '.flutter-version') }}
       - if: steps.made.outputs.cache-hit != 'true'
         uses: subosito/flutter-action@v2
@@ -37,9 +38,18 @@ jobs:
         run: xbox/build.ps1
       - uses: actions/upload-artifact@v4
         with: { name: xbox-app, path: xbox/out }
+  try:
+    needs: xbox
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: xbox-app, path: xbox/out }
       - shell: bash
         run: tool/test-server.sh
-      - shell: pwsh
+      # Newer PowerShells cannot install apps on this Windows.
+      - shell: powershell
         run: xbox/test.ps1
       - if: always()
         uses: actions/upload-artifact@v4
