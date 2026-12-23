@@ -17,9 +17,9 @@ rm -rf "$W/ios/OrphanJelly/Images.xcassets/AppIcon.brandassets"; cp -R appletv/A
 node appletv/project.mjs "$W" "$V" "$ID"
 [ "${1:-}" ] || exit 0
 (cd "$W/ios" && pod install)
-if [ "$1" = simulator ]; then S=appletvsimulator; else S=appletvos; fi
+if [ "$1" = simulator ]; then S=appletvsimulator X="ARCHS=$(uname -m)"; else S=appletvos X=ARCHS=arm64; fi
 xcodebuild -workspace "$W/ios/OrphanJelly.xcworkspace" -scheme OrphanJelly -configuration Release -sdk $S -derivedDataPath build/xcode-$S \
-  CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO -quiet
+  CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO "$X" -quiet
 APP=build/xcode-$S/Build/Products/Release-$S/OrphanJelly.app
 [ -f "$APP/main.jsbundle" ]
 if [ "$1" = device ]; then

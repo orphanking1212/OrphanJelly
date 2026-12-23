@@ -1,0 +1,41 @@
+name: linux on arm
+# Raspberry Pi and other ARM computers. Built on Debian 12 so that it also runs on older systems. Publishes nothing.
+on:
+  push:
+    branches: ['tv-more']
+    paths: ['lib/**', 'linux/**', 'test/**', 'pubspec.*', '.github/workflows/arm.yml']
+jobs:
+  arm:
+    runs-on: ubuntu-24.04-arm
+    container: debian:bookworm
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: apt-get update && apt-get install -y git curl unzip xz-utils zip file ca-certificates clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev libmpv-dev libsecret-1-dev libudev-dev libasound2-dev xvfb x11-utils imagemagick dbus-x11 binutils
+      - uses: actions/checkout@v4
+      # Flutter has no ready download for Linux on ARM, but its source sets itself up.
+      - run: |
+          git config --global --add safe.directory '*'
+          git clone -q --depth 1 -b "$(cat .flutter-version)" https://github.com/flutter/flutter.git /opt/flutter
+          echo /opt/flutter/bin >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter build linux --release
+      - run: tar -czf OrphanJelly-RaspberryPi-ARM64.tar.gz -C build/linux/arm64/release/bundle .
+      - name: Open it, on a machine without a sound card
+        run: |
+          B=build/linux/arm64/release/bundle
+          echo "newest glibc needed: $(readelf -V $B/orphanjelly $B/lib/*.so | grep -oE 'GLIBC_2[.][0-9]+' | sort -uV | tail -1)"
+          cat > run.sh <<'S'
+          build/linux/arm64/release/bundle/orphanjelly > app.log 2>&1 & P=$!
+          sleep 20; import -window root screen-arm.png; kill -0 $P || { cat app.log; exit 1; }; kill $P
+          S
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session bash -e run.sh
+      - run: flutter test
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-arm
+          path: |
+            screen-*.png
+            OrphanJelly-*
+            app.log
+          if-no-files-found: ignore
