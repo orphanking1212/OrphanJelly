@@ -4,3 +4,4 @@ export const homeServer = '';
 export const inBrowser = false;
 export function closeApp() {}
 export const homeSeerr = '';
+export const asksBeforeClosing = false;
