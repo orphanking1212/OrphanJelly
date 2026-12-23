@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
+import 'controller_navigation.dart';
 import 'gamepad.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1689,7 +1690,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
           const SingleActivator(LogicalKeyboardKey.keyF): _toggleFullscreen,
           const SingleActivator(LogicalKeyboardKey.keyM): _toggleMute,
           const SingleActivator(LogicalKeyboardKey.escape): _onEscape,
-          const SingleActivator(LogicalKeyboardKey.goBack): _back,
+          if (!systemHandlesBackKey)
+            const SingleActivator(LogicalKeyboardKey.goBack): _back,
           const SingleActivator(LogicalKeyboardKey.browserBack): _back,
           const SingleActivator(LogicalKeyboardKey.gameButtonB): _back,
         },

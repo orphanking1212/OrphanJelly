@@ -1,7 +1,13 @@
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import 'gamepad.dart';
+
+/// Android turns its Back key into a system back by itself. Handling the key
+/// as well would go back twice, and the second time closes the app.
+bool get systemHandlesBackKey =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
 /// Root navigation support for keyboards, TV remotes and game controllers.
 ///
@@ -33,7 +39,8 @@ class ControllerNavigation extends StatelessWidget {
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.gameButtonB): _handleBack,
-        const SingleActivator(LogicalKeyboardKey.goBack): _handleBack,
+        if (!systemHandlesBackKey)
+          const SingleActivator(LogicalKeyboardKey.goBack): _handleBack,
         const SingleActivator(LogicalKeyboardKey.browserBack): _handleBack,
         const SingleActivator(LogicalKeyboardKey.escape): _handleBack,
       },
