@@ -13,7 +13,7 @@ import { useRemote } from './remote';
 import { start } from './storage';
 import { Overlay, ask, overlay, overlayKey, screen, useModel } from './ui';
 import { TICKS } from './util';
-import { sendKey, type Payload, type ViewName } from './views';
+import { firstScreen, sendKey, type Payload, type ViewName } from './views';
 
 const screens = { login: LoginView, home: HomeView, search: SearchView, details: DetailsView, settings: SettingsView, player: PlayerView };
 const names = Object.keys(screens) as ViewName[];
@@ -102,7 +102,7 @@ function Frame() {
     if (loggedIn(loadSession())) go('home', { refresh: true }); else go('login');
     return disconnect;
   }, []);
-  useRemote((k) => overlayKey(k) || (m.view ? sendKey(m.view, k) : false), closeApp);
+  useRemote((k) => overlayKey(k) || (m.view ? sendKey(m.view, k) : false), closeApp, () => !overlay.now && !!m.view && !!firstScreen.get(m.view)?.());
 
   return (
     <>

@@ -2,7 +2,7 @@ import { get, imageUrl, items, loadSession, posterUrl, type Reply } from './api'
 import { look, rainIndex, themeIndex } from './theme';
 import { Backdrop, Grid, GridState, Rows, RowsState, TabBar, Txt, useModel, type CardData } from './ui';
 import { itemSubtitle, type Item } from './util';
-import { useActivate, useKeys, type ViewProps } from './views';
+import { firstScreen, useActivate, useKeys, type ViewProps } from './views';
 
 type Entry = { kind: 'home' | 'favorites' | 'library' | 'search' | 'seerr' | 'sync' | 'universe' | 'settings'; title: string; id?: string; type?: string };
 const before: Entry[] = [{ kind: 'home', title: 'Stream' }, { kind: 'favorites', title: 'Favorites' }];
@@ -108,6 +108,7 @@ export function HomeView(p: ViewProps) {
     ], 6);
   }
 
+  firstScreen.set('home', () => !m.inContent);
   useKeys('home', (k) => {
     const content = m.grid ?? m.rows;
     if (!m.inContent) {

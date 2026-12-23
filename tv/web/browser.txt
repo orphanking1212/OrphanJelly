@@ -1,0 +1,11 @@
+OrphanJelly for TV browsers, Xbox and anything else that opens web pages
+
+1. Put this folder, named "orphanjelly", into the web folder of your Jellyfin server:
+     Linux:    /usr/share/jellyfin/web/
+     Windows:  C:\Program Files\Jellyfin\Server\jellyfin-web\
+     Docker:   mount it at /jellyfin/jellyfin-web/orphanjelly
+2. On the TV, open its web browser at
+     http://YOUR-SERVER:8096/web/orphanjelly/index.html
+
+A Jellyfin update can remove the folder: put it back then. With Docker it stays.
+Movie Orphanage (Seerr) only works when Seerr has the same address as Jellyfin.

@@ -2,7 +2,7 @@ import { load, save } from './storage';
 import { deviceName } from './platform';
 import { deviceId, normalizeServer, type Item, type Source, type Stream } from './util';
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
 export type Session = { server: string; token: string; userId: string; userName: string; serverName: string; lastUser: string };
 export type Seerr = { url: string; apiKey: string; signedIn: string; userName: string };
 export type Params = { [k: string]: string | number | boolean | undefined };

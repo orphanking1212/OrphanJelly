@@ -5,7 +5,7 @@ import type { Key } from './keys';
 
 const keys: Record<string, Key> = { up: 'up', down: 'down', left: 'left', right: 'right', select: 'ok', menu: 'options', play: 'play', pause: 'pause', playpause: 'playpause', playPause: 'playpause', stop: 'stop', skip_backward: 'rewind', rewind: 'rewind', skip_forward: 'forward', fast_forward: 'forward', fastForward: 'forward' };
 
-export function useRemote(onKey: (k: Key) => boolean, _onExit: () => void) {
+export function useRemote(onKey: (k: Key) => boolean, _onExit: () => void, _isFirst?: () => boolean) {
   const latest = useRef(onKey);
   latest.current = onKey;
   // True means Back was used; otherwise Fire TV closes the app, as it should on the first screen.
