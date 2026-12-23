@@ -25,6 +25,10 @@ class _FakeRoku {
   final launches = <Map<String, String>>[];
   final keys = <String>[];
   int failLaunches = 0;
+  String player = 'close';
+  bool hearsInput = true, hearsBridge = true;
+  String? _control;
+  final heard = <String>[];
 
   String get host => 'http://127.0.0.1:${server.port}';
 
@@ -37,20 +41,44 @@ class _FakeRoku {
       if (path == '/query/device-info') {
         body = '<device-info><power-mode>$power</power-mode></device-info>';
       }
-      if (path == '/query/media-player') body = '<player state="close"/>';
+      if (path == '/query/media-player') {
+        body = '<player state="$player"/>';
+      }
+      if (path == '/input' && hearsInput) {
+        heard.add('input ${req.uri.queryParameters['cmd']}');
+        player = 'close';
+      }
       if (path.startsWith('/keypress/')) keys.add(path.split('/').last);
       if (path == '/launch/dev') {
         if (failLaunches-- > 0) {
           code = 503;
         } else {
           launches.add(req.uri.queryParameters);
-          _report(req.uri.queryParameters['ojControl']);
+          _control = req.uri.queryParameters['ojControl'];
+          _report(_control);
         }
       }
       req.response.statusCode = code;
       req.response.write(body);
       await req.response.close();
     });
+  }
+
+  /// One round of what the channel does every second or so.
+  Future<void> collect() async {
+    final c = HttpClient();
+    try {
+      final r = await c.get(
+          '127.0.0.1', Uri.parse(_control!).port, '/poll?since=0');
+      final text = await utf8.decoder.bind(await r.close()).join();
+      for (final x in jsonDecode(text)['commands'] as List) {
+        if (!hearsBridge) continue;
+        heard.add('bridge ${x['cmd']}');
+        player = 'close';
+      }
+    } finally {
+      c.close();
+    }
   }
 
   Future<void> _report(String? control) async {
@@ -138,6 +166,41 @@ void main() {
       ];
       await expectLater(
           rx.start(_session, 'i', 'F', 0), throwsA(contains('codec trouble')));
+    });
+
+    group('stop', () {
+      setUp(() async {
+        roku.statuses = [
+          {'state': 'play', 'position': 1}
+        ];
+        await rx.start(_session, 'i', 'F', 0);
+        roku.player = 'play';
+        rx.directWait = const Duration(milliseconds: 700);
+        rx.bridgeWait = const Duration(milliseconds: 1500);
+      });
+
+      test('ends the video directly, and keeps the channel open', () async {
+        await rx.stop();
+        await roku.collect();
+        expect(roku.heard, ['input stop']);
+        expect(roku.keys, isEmpty);
+      });
+
+      test('uses the bridge when the Roku ignores direct requests', () async {
+        roku.hearsInput = false;
+        final stopping = rx.stop();
+        await Future<void>.delayed(const Duration(milliseconds: 1300));
+        await roku.collect();
+        await stopping;
+        expect(roku.heard, ['bridge stop']);
+        expect(roku.keys, isEmpty);
+      });
+
+      test('leaves the channel when nothing else works', () async {
+        roku.hearsInput = roku.hearsBridge = false;
+        await rx.stop();
+        expect(roku.keys, ['Home']);
+      });
     });
 
     test('wakes a TV in standby', () async {
