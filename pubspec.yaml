@@ -36,6 +36,10 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  config:
+    # media_kit's Apple player libraries only come as CocoaPods. Built as a Swift
+    # package its video part does not find them and quietly leaves the picture out.
+    enable-swift-package-manager: false
 
 dependency_overrides:
   # media_kit's own packages, only pointed at the full (GPL) player builds. The

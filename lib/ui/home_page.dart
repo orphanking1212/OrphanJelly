@@ -187,9 +187,14 @@ class _HomePageState extends ConsumerState<HomePage>
             titleSpacing: 16,
             title: Row(
               children: [
-                // Shrinks on narrow phones; next to the tabs it keeps its size.
+                // Shrinks on narrow phones; next to the tabs it keeps its size,
+                // unless a long server name would push them off the screen.
                 if (MediaQuery.sizeOf(context).width >= phoneWidth)
-                  const OrphanWordmark(size: 20)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(context).width * 0.3),
+                    child: const OrphanWordmark(size: 20),
+                  )
                 else
                   const Flexible(child: OrphanWordmark(size: 17)),
                 SizedBox(width: narrow ? 8 : 20),
