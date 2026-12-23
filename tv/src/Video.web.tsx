@@ -21,14 +21,14 @@ export function Video({ url, kind, start, onState, handle }: VideoProps) {
   tell.current = onState;
   useEffect(() => {
     const v = ref.current!;
-    let hls: Hls | undefined, gone = false;
+    let hls: Hls | undefined, gone = false, ready = false, begin = start; // a jump asked for before the video is ready changes where it begins
     const say: VideoProps['onState'] = (s, why) => { if (!gone) tell.current(s, why); };
     const on = (name: string, f: () => void) => v.addEventListener(name, f);
     on('playing', () => say('playing'));
     on('pause', () => { if (!v.ended) say('paused'); });
     on('waiting', () => say('buffering'));
     on('ended', () => say('finished'));
-    on('loadedmetadata', () => { if (!hls && start > 0) v.currentTime = start; });
+    on('loadedmetadata', () => { ready = true; if (hls ? begin !== start : begin > 0) v.currentTime = begin; });
     const withLibrary = () => {
       v.removeAttribute('src');
       hls = new HlsLight({ startPosition: start > 0 ? start : -1, maxBufferLength: 30, backBufferLength: 30 }) as unknown as Hls;
@@ -43,7 +43,7 @@ export function Video({ url, kind, start, onState, handle }: VideoProps) {
       say('error', v.error?.message || `video error ${v.error?.code}`);
     });
     const play = () => { v.play()?.catch((e: Error) => { if (e.name === 'NotAllowedError') say('paused'); }); };
-    handle.current = { play, pause: () => v.pause(), seek: (t) => { v.currentTime = t; }, position: () => v.currentTime, duration: () => (isFinite(v.duration) ? v.duration : 0) };
+    handle.current = { play, pause: () => v.pause(), seek: (t) => { if (ready) v.currentTime = t; else begin = t; }, position: () => (ready ? v.currentTime : begin), duration: () => (isFinite(v.duration) ? v.duration : 0) };
     say('buffering');
     if (native) v.src = url; else withLibrary();
     play();
