@@ -14,7 +14,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, target: windows }
-          - { os: macos-latest, target: macos }
+          - { os: macos-15-intel, target: macos }
           - { os: macos-15-intel, target: ios }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
@@ -32,6 +32,12 @@ jobs:
         with:
           channel: any
           flutter-version: ${{ steps.ver.outputs.v }}
+      # The Intel Macs are free sooner, but start with an older Xcode.
+      - if: matrix.target != 'windows'
+        run: |
+          ls -d /Applications/Xcode*.app
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | grep -viE 'beta|candidate' | sort -V | tail -1)"
+          xcodebuild -version; xcrun simctl list devices available | grep -E '^--|iPhone|iPad' | head -30
       - run: flutter create --platforms=${{ matrix.target }} .
       - if: github.event_name == 'push' && matrix.target != 'ios'
         run: flutter test
