@@ -155,16 +155,23 @@ Future<void> changePasswordDialog(
   if (ok == true && context.mounted) _say(context, 'Password changed');
 }
 
-Future<void> approveDeviceDialog(
-    BuildContext context, WidgetRef ref, Session session) async {
+/// Returns whether a code was approved.
+Future<bool> approveDeviceDialog(
+  BuildContext context,
+  WidgetRef ref,
+  Session session, {
+  String title = 'Sign in another device',
+  String intro = 'Choose Quick Connect on your TV or other device and type the '
+      'code it shows. Only do this for a device you have in front of you.',
+  String done = 'The device is signed in',
+}) async {
   final code = TextEditingController();
   final api = ref.read(accountApiProvider);
   final ok = await showDialog<bool>(
     context: context,
     builder: (_) => AccountDialog(
-      title: 'Sign in another device',
-      intro: 'Choose Quick Connect on your TV or other device and type the '
-          'code it shows. Only do this for a device you have in front of you.',
+      title: title,
+      intro: intro,
       action: 'Approve',
       fields: (submit) => [
         TextField(
@@ -184,7 +191,8 @@ Future<void> approveDeviceDialog(
       },
     ),
   );
-  if (ok == true && context.mounted) _say(context, 'The device is signed in');
+  if (ok == true && context.mounted) _say(context, done);
+  return ok == true;
 }
 
 /// A first password that is easy to read out. The person changes it later.

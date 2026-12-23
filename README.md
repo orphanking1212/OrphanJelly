@@ -36,6 +36,13 @@ ECP input commands and media-player queries. See
 [`roku-build/README.md`](roku-build/README.md#direct-connection-from-orphanjelly-no-casting)
 for the full flow and protocol.
 
+### Playing on frames in Minecraft
+
+With the Jellywater add-on for the [WaterFrames](https://github.com/SrRapero720/waterframes)
+mod, open Settings > WaterFrames and enter the code the game shows (press J in
+the game). While the game runs, titles and the player have a Send to WaterFrames
+button.
+
 ## Roku channel
 
 The full channel lives in [`roku-build/`](roku-build). It supports a three-step

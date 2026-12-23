@@ -10,8 +10,8 @@ class ActiveCast extends ChangeNotifier {
   static final current = ValueNotifier<ActiveCast?>(null);
 
   final Session session;
-  final String itemId;
-  final String title;
+  String itemId;
+  String title;
   final CastReceiver? rx;
   final CastTarget? tx;
 
@@ -53,6 +53,11 @@ class ActiveCast extends ChangeNotifier {
   Future<RemoteStatus?> _status() async {
     if (rx != null) return rx!.status();
     final c = await CastApi().state(session, tx!.sessionId);
+    // The device went on to the next episode by itself.
+    if (c != null && c.hasItem && c.itemId.isNotEmpty && c.itemId != itemId) {
+      itemId = c.itemId;
+      title = c.nowPlaying;
+    }
     return c == null
         ? null
         : RemoteStatus(c.paused, c.positionTicks, ended: !c.hasItem);
@@ -74,8 +79,9 @@ class ActiveCast extends ChangeNotifier {
       if (st.error != null) {
         problem = st.error;
       } else if (st.ended) {
-        // Once can be a gap between streams; three times is the end.
-        if (++_ended >= 3) {
+        // Once can be a gap between streams; three times is the end. A frame
+        // in Minecraft needs longer to open its next episode.
+        if (++_ended >= (tx?.client == 'WaterFrames' ? 8 : 3)) {
           release();
           return;
         }

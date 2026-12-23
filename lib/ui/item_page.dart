@@ -9,6 +9,7 @@ import '../core/providers/settings_provider.dart';
 import 'cast_sheet.dart';
 import 'sync_sheet.dart';
 import 'downloads_page.dart';
+import 'waterframes_button.dart';
 import 'widgets.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/orphan_widgets.dart';
@@ -135,6 +136,12 @@ class _Detail extends ConsumerWidget {
                 icon: const Icon(Icons.cast),
                 label: const Text('Cast'),
               ),
+              WaterFramesButton(
+                itemId: item.id,
+                type: item.type,
+                style: WaterFramesButtonStyle.labelled,
+                startTicks: () => canResume ? item.positionTicks : 0,
+              ),
               OutlinedButton.icon(
                 onPressed: () => showSyncSheet(
                   context,
@@ -151,6 +158,12 @@ class _Detail extends ConsumerWidget {
                   child: const Text('Go to series'),
                 ),
             ],
+          )
+        else if (item.type == 'Series')
+          WaterFramesButton(
+            itemId: item.id,
+            type: item.type,
+            style: WaterFramesButtonStyle.labelled,
           ),
       ],
     );
@@ -407,6 +420,11 @@ class _EpisodeTile extends ConsumerWidget {
                   padding: EdgeInsets.only(left: 8),
                   child: Icon(Icons.check_circle, color: Colors.greenAccent),
                 ),
+              WaterFramesButton(
+                itemId: item.id,
+                type: item.type,
+                startTicks: () => resume ? item.positionTicks : 0,
+              ),
             ],
           ),
         ),

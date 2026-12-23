@@ -6,6 +6,7 @@ import '../core/api/media_api.dart';
 import '../core/providers/settings_provider.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/orphan_widgets.dart';
+import 'waterframes_button.dart';
 
 Widget notLoggedIn(BuildContext context) => Scaffold(
       body: Center(
@@ -167,6 +168,15 @@ class _PosterCardState extends State<PosterCard> {
                         child: Icon(Icons.check_circle,
                             size: 18, color: Colors.greenAccent),
                       ),
+                    Positioned(
+                      top: 4,
+                      left: 4,
+                      child: WaterFramesButton(
+                        itemId: item.id,
+                        type: item.type,
+                        style: WaterFramesButtonStyle.card,
+                      ),
+                    ),
                   ],
                 ),
               ),

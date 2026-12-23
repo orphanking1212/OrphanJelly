@@ -14,7 +14,9 @@ class CastState {
   final bool paused;
   final int positionTicks;
   final String nowPlaying;
-  const CastState(this.hasItem, this.paused, this.positionTicks, this.nowPlaying);
+  final String itemId;
+  const CastState(this.hasItem, this.paused, this.positionTicks, this.nowPlaying,
+      [this.itemId = '']);
 }
 
 /// Plays on, and controls, other signed-in Jellyfin apps through the server.
@@ -73,6 +75,7 @@ class CastApi {
         play['IsPaused'] == true,
         (play['PositionTicks'] as num?)?.toInt() ?? 0,
         (item?['Name'] ?? '') as String,
+        (item?['Id'] ?? '') as String,
       );
     }
     return null;
