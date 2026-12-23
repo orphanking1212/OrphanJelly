@@ -25,3 +25,7 @@ target_link_libraries(${BINARY_NAME} PRIVATE flutter)
 target_link_libraries(${BINARY_NAME} PRIVATE PkgConfig::GTK)
 
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
+
+# The volume plugin serves the phone's touch controls only, and closes the app
+# at the start on computers without a sound card: my_application.cc skips it.
+target_link_options(${BINARY_NAME} PRIVATE "-Wl,--wrap=volume_controller_plugin_register_with_registrar")

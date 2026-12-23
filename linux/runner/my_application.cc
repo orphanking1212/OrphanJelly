@@ -5,6 +5,10 @@
 
 #include "flutter/generated_plugin_registrant.h"
 
+// See CMakeLists.txt: the generated code calls this in place of the plugin.
+extern "C" void __wrap_volume_controller_plugin_register_with_registrar(
+    FlPluginRegistrar* registrar) {}
+
 struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
