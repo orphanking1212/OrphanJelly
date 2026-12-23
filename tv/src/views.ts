@@ -11,6 +11,8 @@ export type ViewProps = { active: boolean; payload: Payload; go(view: ViewName, 
 const handlers = new Map<string, (k: Key) => boolean>();
 /** The shown screen gets every key. False from it on Back leaves the app. */
 export function useKeys(name: ViewName, handle: (k: Key) => boolean) { handlers.set(name, handle); }
+/** Screens the app starts on: true from one of these means Back leaves the app. Apple TV has to know before the key comes. */
+export const firstScreen = new Map<ViewName, () => boolean>();
 export const sendKey = (name: ViewName, k: Key) => handlers.get(name)?.(k) ?? false;
 export function useActivate(p: ViewProps, start: () => void) { useEffect(() => { if (p.active) start(); }, [p.payload.id]); }
 export type { VideoHandle };

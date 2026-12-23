@@ -1,0 +1,51 @@
+name: more systems
+# Apple TV and Linux on ARM. Builds and tries them; publishes nothing.
+on:
+  push:
+    branches: ['tv-more']
+jobs:
+  linux-arm:
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev libmpv-dev libsecret-1-dev libudev-dev xvfb imagemagick dbus-x11
+      # Flutter has no ready download for Linux on ARM, but its source sets itself up.
+      - run: git clone -q --depth 1 -b "$(cat .flutter-version)" https://github.com/flutter/flutter.git ~/flutter && echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      - run: flutter build linux --release
+      - run: flutter test
+      - run: tar -czf OrphanJelly-Linux-arm64.tar.gz -C build/linux/arm64/release/bundle .
+      - name: Open it
+        run: |
+          file build/linux/arm64/release/bundle/orphanjelly
+          cat > run.sh <<'S'
+          build/linux/arm64/release/bundle/orphanjelly > app.log 2>&1 & P=$!
+          sleep 20; import -window root screen-linux-arm.png; kill -0 $P || { cat app.log; exit 1; }; kill $P
+          S
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session bash -e run.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: linux-arm, path: "screen-*.png\nOrphanJelly-*\napp.log", if-no-files-found: ignore }
+  appletv:
+    strategy:
+      fail-fast: false
+      matrix: { kind: [simulator, device] }
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - if: matrix.kind == 'simulator'
+        run: brew install ffmpeg && brew install --cask jellyfin && xattr -cr /Applications/Jellyfin.app
+      - run: tv/appletv/build.sh ${{ matrix.kind }}
+      - if: matrix.kind == 'simulator'
+        run: tv/appletv/test-simulator.sh
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appletv-${{ matrix.kind }}
+          path: |
+            tv/build/shots
+            tv/build/jellyfin.log
+            tv/build/OrphanJelly-AppleTV-UNSIGNED.ipa
+          if-no-files-found: ignore

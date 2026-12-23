@@ -1,9 +1,10 @@
 import { Platform } from 'react-native';
 import { callServer, loadSeerr, loadSession, saveSeerr, saveSession, seerr, type Reply } from './api';
+import { homeServer, inBrowser } from './platform';
 import { look } from './theme';
 import { Box, Txt, typeText, useModel } from './ui';
 import { looksLikeServer, normalizeServer, plainText } from './util';
-import { useActivate, useKeys, type ViewProps } from './views';
+import { firstScreen, useActivate, useKeys, type ViewProps } from './views';
 
 type Method = 'jellyfin' | 'local' | 'apikey';
 const methodName = { jellyfin: 'Jellyfin account', local: 'Local Seerr account', apikey: 'API key' };
@@ -19,7 +20,7 @@ export function LoginView(p: ViewProps) {
 
   useActivate(p, () => {
     const s = loadSession(), se = loadSeerr();
-    Object.assign(m, { visit: m.visit + 1, busy: false, checking: false, secret: '', server: s.server || 'http://', serverName: s.serverName, user: s.lastUser, pass: '', sUrl: se.url, sUser: se.userName, sPass: '', sKey: se.apiKey, method: se.apiKey ? 'apikey' : firstMethod });
+    Object.assign(m, { visit: m.visit + 1, busy: false, checking: false, secret: '', server: s.server || homeServer || 'http://', serverName: s.serverName, user: s.lastUser, pass: '', sUrl: se.url, sUser: se.userName, sPass: '', sKey: se.apiKey, method: se.apiKey ? 'apikey' : firstMethod });
     step(1);
     say('Select Server URL and press OK to type.');
   });
@@ -104,7 +105,7 @@ export function LoginView(p: ViewProps) {
     const to = { url, apiKey: key ? m.sKey : '', signedIn: '', userName: '' };
     const up = await wait(`Checking Seerr at ${url}...`, seerr(to, 'GET', '/api/v1/status'));
     if (!up) return;
-    if (!up.ok) return say(`Could not reach Seerr: ${up.error}`);
+    if (!up.ok) return say(inBrowser && !up.status ? 'Could not reach Seerr. In a browser it only works when Seerr is served from the same address as this page.' : `Could not reach Seerr: ${up.error}`);
     if (!key) {
       const body = m.method === 'local' ? { email: m.sUser, password: m.sPass } : { username: m.sUser, email: m.sUser, password: m.sPass };
       const r = await wait('Signing in to Seerr...', seerr(to, 'POST', `/api/v1/auth/${m.method}`, undefined, body));
@@ -144,6 +145,7 @@ export function LoginView(p: ViewProps) {
   ];
   function changeServer() { stopQuick(); step(1); say('Update the server URL if needed, then choose Connect.'); }
 
+  firstScreen.set('login', () => m.step === 1 && !m.busy);
   useKeys('login', (k) => {
     if (k === 'up') m.at = Math.max(0, m.at - 1);
     else if (k === 'down') m.at = Math.min(rows.length - 1, m.at + 1);
