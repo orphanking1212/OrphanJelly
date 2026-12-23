@@ -11,7 +11,6 @@ for (const [out, target] of [['lg', 'chrome68'], ['samsung', 'chrome69'], ['brow
     define: { 'process.env.NODE_ENV': '"production"', global: 'window' }, metafile: true });
   writeFileSync(`dist/${out}/index.html`, html);
   copyFileSync('web/icon.png', `dist/${out}/icon.png`);
-  if (out === 'browser') writeFileSync('dist/browser/README.txt', readFileSync('web/browser.txt', 'utf8'));
   console.log(out, Math.round(Object.values(r.metafile.outputs).reduce((n, o) => n + o.bytes, 0) / 1024) + ' KB');
 }
 writeFileSync('dist/lg/appinfo.json', JSON.stringify({ id: 'io.github.orphanking1212.orphanjelly.tv', version, vendor: 'OrphanKing', type: 'web', main: 'index.html', title: 'OrphanJelly', icon: 'icon.png', largeIcon: 'icon.png', resolution: '1920x1080', disableBackHistoryAPI: true }, null, 2));

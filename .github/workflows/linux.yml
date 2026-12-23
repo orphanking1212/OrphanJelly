@@ -1,12 +1,18 @@
-name: linux on arm
-# Raspberry Pi and other ARM computers. Built on Debian 12 so that it also runs on older systems. Publishes nothing.
+name: linux
+# PCs and Raspberry Pi. Built on Debian 12 so that it also runs on older systems. Publishes nothing.
 on:
   push:
     branches: ['tv-more']
-    paths: ['lib/**', 'linux/**', 'test/**', 'pubspec.*', '.github/workflows/arm.yml']
+    paths: ['lib/**', 'linux/**', 'test/**', 'pubspec.*', '.github/workflows/linux.yml']
 jobs:
-  arm:
-    runs-on: ubuntu-24.04-arm
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04-arm, arch: arm64, file: RaspberryPi-ARM64, guide: raspberry-pi }
+          - { os: ubuntu-24.04, arch: x64, file: Linux-x64, guide: linux }
+    runs-on: ${{ matrix.os }}
     container: debian:bookworm
     defaults: { run: { shell: bash } }
     steps:
@@ -19,21 +25,23 @@ jobs:
           echo /opt/flutter/bin >> "$GITHUB_PATH"
       - run: flutter pub get
       - run: flutter build linux --release
-      - run: tar -czf OrphanJelly-RaspberryPi-ARM64.tar.gz -C build/linux/arm64/release/bundle .
+      - run: |
+          cat docs/install/{${{ matrix.guide }},first-start,seerr}.md > build/linux/${{ matrix.arch }}/release/bundle/README.txt
+          tar -czf OrphanJelly-${{ matrix.file }}.tar.gz -C build/linux/${{ matrix.arch }}/release/bundle .
       - name: Open it, on a machine without a sound card
         run: |
-          B=build/linux/arm64/release/bundle
+          B=build/linux/${{ matrix.arch }}/release/bundle
           echo "newest glibc needed: $(readelf -V $B/orphanjelly $B/lib/*.so | grep -oE 'GLIBC_2[.][0-9]+' | sort -uV | tail -1)"
           cat > run.sh <<'S'
-          build/linux/arm64/release/bundle/orphanjelly > app.log 2>&1 & P=$!
-          sleep 20; import -window root screen-arm.png; kill -0 $P || { cat app.log; exit 1; }; kill $P
+          build/linux/${{ matrix.arch }}/release/bundle/orphanjelly > app.log 2>&1 & P=$!
+          sleep 20; import -window root screen-${{ matrix.arch }}.png; kill -0 $P || { cat app.log; exit 1; }; kill $P
           S
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session bash -e run.sh
       - run: flutter test
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: linux-arm
+          name: linux-${{ matrix.arch }}
           path: |
             screen-*.png
             OrphanJelly-*

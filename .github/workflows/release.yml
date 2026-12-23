@@ -37,6 +37,7 @@ jobs:
       - if: matrix.target == 'windows'
         run: |
           flutter build windows --release
+          cat docs/install/{windows,first-start,seerr}.md > build/windows/x64/runner/Release/README.txt
           cd build/windows/x64/runner/Release
           7z a "$GITHUB_WORKSPACE/OrphanJelly-$TAG-Windows.zip" .
       - if: matrix.target == 'macos'
@@ -48,6 +49,8 @@ jobs:
           done
           flutter build macos --release
           ditto -c -k --keepParent build/macos/Build/Products/Release/*.app "OrphanJelly-$TAG-Mac-unsigned.zip"
+          cat docs/install/{mac,first-start,seerr}.md > README.txt
+          zip -q "OrphanJelly-$TAG-Mac-unsigned.zip" README.txt
       - if: matrix.target == 'ios'
         run: |
           P=ios/Runner/Info.plist

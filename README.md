@@ -1,7 +1,9 @@
 # OrphanJelly
 
-A Jellyfin client for Android, desktop and Roku, with direct local-network
-playback to Roku channels (no Google Cast required).
+A Jellyfin client for phones, computers, TVs, Roku and Xbox, with direct
+local-network playback to Roku channels (no Google Cast required).
+
+**Want to install it? Go to the [step-by-step guides](docs/install/README.md): one for every device, written for beginners.**
 
 ## What's here
 
@@ -12,7 +14,9 @@ playback to Roku channels (no Google Cast required).
   the bridge protocol.
 - `tv/` – the same app as the Roku channel for LG, Samsung, Vega OS Fire TVs,
   Apple TV and web browsers (Hisense, Vizio, Xbox and more); see
-  [`tv/README.md`](tv/README.md) for what to install on which device.
+  [`tv/README.md`](tv/README.md).
+- `browser/` – the main app and the TV app for browsers and the Xbox, with an
+  optional Docker helper that also connects Seerr.
 - Older minimal Roku receiver reference in `roku/` (not the full channel).
 
 ## Flutter app
