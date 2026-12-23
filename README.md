@@ -72,6 +72,7 @@ Send videos to **Roku, Chromecast, DLNA TVs** and other Jellyfin apps. Roku need
 | Watch together (SyncPlay) | ✅ | ✅ | ✅ | ✅ |
 | Request movies (Seerr, optional) | ✅ | ✅ | ✅ with the helper | ✅ |
 | Skip intros, recaps and credits | ✅ | ✅ | ✅ | ✅ |
+| Favorites, mark as watched | ✅ | ✅ | ✅ | ✅ |
 | Next episode by itself | ✅ | ✅ | ✅ | ✅ |
 | Find subtitles online | ✅ | ✅ | ✅ | ✅ |
 | 15 themes | ✅ | ✅ | ✅ | ✅ |

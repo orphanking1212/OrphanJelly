@@ -16,6 +16,13 @@ final nextUpProvider = FutureProvider.autoDispose<List<MediaItem>>((ref) async {
   return ref.read(mediaApiProvider).nextUp(s);
 });
 
+final favoritesProvider =
+    FutureProvider.autoDispose<List<MediaItem>>((ref) async {
+  final s = ref.watch(sessionProvider);
+  if (s == null) return <MediaItem>[];
+  return ref.read(mediaApiProvider).favorites(s);
+});
+
 final latestProvider = FutureProvider.autoDispose
     .family<List<MediaItem>, String>((ref, parentId) async {
   final s = ref.watch(sessionProvider);

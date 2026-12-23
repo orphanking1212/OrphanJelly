@@ -12,7 +12,7 @@ ffmpeg -v error -y $V -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a ac3 "
 wait
 J=/Applications/Jellyfin.app/Contents; BIN=$(find $J/MacOS -maxdepth 1 -name 'jellyfin' | head -1); WEB=$(find $J -type d -name 'jellyfin-web' | head -1)
 "$BIN" --datadir build/jf ${WEB:+--webdir "$WEB"} --ffmpeg "$(command -v ffmpeg)" > build/jellyfin.log 2>&1 &
-for i in $(seq 60); do call GET /System/Info/Public | grep -q '"Version"' && break; sleep 1; done; sleep 3
+for i in $(seq 120); do call GET /System/Info/Public | grep -q '"Version"' && break; sleep 1; done; sleep 3
 for i in $(seq 20); do [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: $A" $B/Startup/User)" = 200 ] && break; sleep 1; done
 call POST /Startup/Configuration '{"UICulture":"en-US","MetadataCountryCode":"US","PreferredMetadataLanguage":"en"}'
 call GET /Startup/User >/dev/null; call POST /Startup/User '{"Name":"tvtest","Password":"tvtest"}'; call POST /Startup/RemoteAccess '{"EnableRemoteAccess":true,"EnableAutomaticPortMapping":false}'; call POST /Startup/Complete
@@ -20,15 +20,16 @@ R=$(call POST /Users/AuthenticateByName '{"Username":"tvtest","Pw":"tvtest"}'); 
 call POST "/Library/VirtualFolders?name=Films&collectionType=movies&refreshLibrary=true" "{\"LibraryOptions\":{\"PathInfos\":[{\"Path\":\"$M/Films\"}]}}"
 for i in $(seq 40); do n=$(call GET "/Items?recursive=true&includeItemTypes=Movie" | jq -r .TotalRecordCount); [ "$n" = 2 ] && break; sleep 1; done; check "test server has two films ($n)" $([ "$n" = 2 ] && echo 1 || echo 0)
 TV=$(xcrun simctl list devices available | grep -m1 'Apple TV' | grep -oE '[0-9A-F-]{36}'); xcrun simctl bootstatus "$TV" -b >/dev/null
-xcrun simctl install "$TV" "$APP"; xcrun simctl launch "$TV" $ID; sleep 12; xcrun simctl io "$TV" screenshot "$OUT/1-first-start.png"
+xcrun simctl install "$TV" "$APP"; xcrun simctl launch "$TV" $ID; sleep 25; xcrun simctl io "$TV" screenshot "$OUT/1-first-start.png"
 xcrun simctl terminate "$TV" $ID
 # The app's own session, as if someone had signed in. A second sign-in gives it its own token.
 A2='MediaBrowser Client="OrphanJelly", Device="Apple TV", DeviceId="appletvci", Version="1"'
 S=$(curl -s -X POST -H "Authorization: $A2" -H 'Content-Type: application/json' $B/Users/AuthenticateByName -d '{"Username":"tvtest","Pw":"tvtest"}')
 w(){ xcrun simctl spawn "$TV" defaults write $ID "oj.$1" -string "$2"; }
 w server $B; w token "$(jq -r .AccessToken <<<"$S")"; w userId "$(jq -r .User.Id <<<"$S")"; w userName tvtest; w deviceId appletvci
-xcrun simctl launch "$TV" $ID; sleep 12; xcrun simctl io "$TV" screenshot "$OUT/2-home.png"
 sess(){ call GET /Sessions | jq -r "[.[]|select(.DeviceId==\"appletvci\")][0]|$1"; }
+xcrun simctl launch "$TV" $ID
+for i in $(seq 90); do [ "$(sess .SupportsRemoteControl)" = true ] && break; sleep 1; done; sleep 5; xcrun simctl io "$TV" screenshot "$OUT/2-home.png"
 SID=$(sess .Id); check "the server can control the app" $([ "$(sess .SupportsRemoteControl)" = true ] && echo 1 || echo 0)
 at(){ sess '(.PlayState.PositionTicks // 0)/10000000|floor'; }
 for F in "Copper Moon" "Star Harbor"; do

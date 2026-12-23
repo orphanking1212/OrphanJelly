@@ -148,6 +148,7 @@ class _HomePageState extends ConsumerState<HomePage>
   void _refresh() {
     ref.invalidate(resumeProvider);
     ref.invalidate(nextUpProvider);
+    ref.invalidate(favoritesProvider);
     ref.invalidate(latestProvider);
     ref.invalidate(librariesProvider);
     ref.invalidate(homeSectionsProvider);
@@ -569,6 +570,7 @@ final homeRowsProvider = Provider.autoDispose<List<(String, String)>>((ref) {
             'section:${d['Section']}|${d['AdditionalData'] ?? ''}',
             '${d['DisplayText'] ?? d['Section']}'
           ),
+    ('favorites', 'Favorites'),
   ];
 });
 
@@ -581,6 +583,7 @@ class _StreamingFeed extends ConsumerWidget {
     final items = switch (id.split(':').first) {
       'resume' => ref.watch(resumeProvider),
       'nextup' => ref.watch(nextUpProvider),
+      'favorites' => ref.watch(favoritesProvider),
       'latest' => ref.watch(latestProvider(id.substring(7))),
       _ => () {
           final key = id.substring(8);
