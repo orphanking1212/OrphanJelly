@@ -389,7 +389,7 @@ function ojImageUrl(sess, itemId, maxHeight)
   params = {}
   params.AddReplace("maxHeight", ojInt(maxHeight, 400))
   params.AddReplace("quality", 90)
-  params.AddReplace("api_key", ojStr(ojField(sess, "token", "")))
+  params.AddReplace("ApiKey", ojStr(ojField(sess, "token", "")))
   return ojMakeUrl(ojField(sess, "server", ""), "/Items/" + id + "/Images/Primary", params)
 end function
 

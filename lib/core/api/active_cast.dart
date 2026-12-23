@@ -132,8 +132,6 @@ class ActiveCast extends ChangeNotifier {
       await (rx != null
           ? rx!.stop()
           : CastApi().command(session, tx!.sessionId, 'Stop'));
-      // The Roku collects the command from us: stay up until it has.
-      if (rx is RokuReceiver) await Future.delayed(const Duration(seconds: 2));
     } catch (_) {}
     release();
   }
