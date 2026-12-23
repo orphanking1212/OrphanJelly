@@ -90,12 +90,12 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.orphanflix" "\0"
-            VALUE "FileDescription", "orphanjelly" "\0"
+            VALUE "FileDescription", "OrphanJelly" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
             VALUE "InternalName", "orphanjelly" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.orphanflix. All rights reserved." "\0"
             VALUE "OriginalFilename", "orphanjelly.exe" "\0"
-            VALUE "ProductName", "orphanjelly" "\0"
+            VALUE "ProductName", "OrphanJelly" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END
