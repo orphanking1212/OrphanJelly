@@ -106,7 +106,7 @@ The same walk through the app runs automatically on Android, iPhone, iPad, Windo
 
 **We do not endorse, recommend or support piracy.** OrphanJelly is only a player:
 
-- It comes with no films, shows, links or sources, and it does not download anything from the internet for you to watch.
+- It comes with no films, shows, links or sources, and it does not search the internet for any. Offline downloads come only from your own Jellyfin server.
 - It only plays what is already on a Jellyfin server you have access to.
 - Seerr is a separate, optional program. OrphanJelly only passes your request on to a Seerr server that you or a friend run.
 
