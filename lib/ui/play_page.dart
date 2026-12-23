@@ -119,6 +119,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     }));
     _subs.add(_player.stream.error.listen((e) {
       if (e.isEmpty || _closing || _switching || _errorHandled) return;
+      // No working sound output says nothing about the file: keep playing it.
+      if (e.toLowerCase().contains('audio device')) return;
       _errorHandled = true;
       _onPlayerError(e);
     }));
