@@ -8,7 +8,7 @@
 PRODUCT_NAME = orphanjelly
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.orphanflix.orphanjelly
+PRODUCT_BUNDLE_IDENTIFIER = io.github.orphanking1212.OrphanJelly
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 com.orphanflix. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 OrphanKing. All rights reserved.

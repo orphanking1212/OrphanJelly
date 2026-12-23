@@ -83,6 +83,11 @@ jobs:
         if: github.event_name == 'push' && matrix.target == 'windows'
         shell: pwsh
         run: |
+          # Settings from before the ID changed have to come along.
+          $old = "$env:APPDATA/com.orphanflix/orphanjelly"
+          $new = "$env:APPDATA/io.github.orphanking1212/OrphanJelly"
+          New-Item -ItemType Directory -Force $old | Out-Null
+          Set-Content "$old/shared_preferences.json" '{"flutter.device_id":"orphanjelly-keepme"}'
           $p = Start-Process build/windows/x64/runner/Release/orphanjelly.exe -PassThru
           Start-Sleep 25
           Add-Type -AssemblyName System.Windows.Forms,System.Drawing
@@ -93,6 +98,8 @@ jobs:
           $p.Refresh()
           if ($p.HasExited) { throw "The app closed with code $($p.ExitCode)" }
           Stop-Process $p
+          if (Test-Path $old) { throw "The old settings folder is still there" }
+          if (-not (Select-String -Quiet keepme "$new/shared_preferences.json")) { throw "The settings were lost" }
       - name: Open the Mac app
         if: github.event_name == 'push' && matrix.target == 'macos'
         run: |
