@@ -10,6 +10,8 @@ playback to Roku channels (no Google Cast required).
   direct-connection control bridge for the Flutter app. See
   [`roku-build/README.md`](roku-build/README.md) for features, sideloading and
   the bridge protocol.
+- `tv/` – the same app as the Roku channel for LG, Samsung and Vega OS Fire TVs;
+  see [`tv/README.md`](tv/README.md) for installing and building.
 - Older minimal Roku receiver reference in `roku/` (not the full channel).
 
 ## Flutter app

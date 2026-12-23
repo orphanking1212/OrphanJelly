@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { callServer, loadSeerr, loadSession, saveSeerr, saveSession, seerr, type Reply } from './api';
 import { look } from './theme';
 import { Box, Txt, typeText, useModel } from './ui';
@@ -6,17 +7,19 @@ import { useActivate, useKeys, type ViewProps } from './views';
 
 type Method = 'jellyfin' | 'local' | 'apikey';
 const methodName = { jellyfin: 'Jellyfin account', local: 'Local Seerr account', apikey: 'API key' };
+/** Web apps on LG and Samsung TVs do not keep Seerr's sign-in cookie, so a password can't work there. */
+const firstMethod: Method = Platform.OS === 'web' ? 'apikey' : 'jellyfin';
 const nextMethod: { [k in Method]: Method } = { jellyfin: 'local', local: 'apikey', apikey: 'jellyfin' };
 
 export function LoginView(p: ViewProps) {
-  const [m, redraw] = useModel(() => ({ step: 1, at: 0, status: '', busy: false, server: '', serverName: '', user: '', pass: '', visit: 0, secret: '', checking: false, method: 'jellyfin' as Method, sUrl: '', sUser: '', sPass: '', sKey: '' }));
+  const [m, redraw] = useModel(() => ({ step: 1, at: 0, status: '', busy: false, server: '', serverName: '', user: '', pass: '', visit: 0, secret: '', checking: false, method: firstMethod, sUrl: '', sUser: '', sPass: '', sKey: '' }));
   const say = (text: string) => { m.status = text; redraw(); };
   const step = (n: number) => { m.step = n; m.at = 0; };
   const stopQuick = () => { m.secret = ''; };
 
   useActivate(p, () => {
     const s = loadSession(), se = loadSeerr();
-    Object.assign(m, { visit: m.visit + 1, busy: false, checking: false, secret: '', server: s.server || 'http://', serverName: s.serverName, user: s.lastUser, pass: '', sUrl: se.url, sUser: se.userName, sPass: '', sKey: se.apiKey, method: se.apiKey ? 'apikey' : 'jellyfin' });
+    Object.assign(m, { visit: m.visit + 1, busy: false, checking: false, secret: '', server: s.server || 'http://', serverName: s.serverName, user: s.lastUser, pass: '', sUrl: se.url, sUser: se.userName, sPass: '', sKey: se.apiKey, method: se.apiKey ? 'apikey' : firstMethod });
     step(1);
     say('Select Server URL and press OK to type.');
   });
