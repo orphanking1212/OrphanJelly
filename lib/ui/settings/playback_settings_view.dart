@@ -1,6 +1,7 @@
-import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/platform.dart';
 import '../../core/providers/settings_provider.dart';
 import 'settings_widgets.dart';
 
@@ -45,7 +46,8 @@ class PlaybackSettingsView extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 24),
-        SettingsSection(
+        // These need the app's own video engine, which browsers do not have.
+        if (!kIsWeb) SettingsSection(
           title: 'Picture & sound',
           subtitle:
               'Enhancements run on this device and can also be changed while watching.',

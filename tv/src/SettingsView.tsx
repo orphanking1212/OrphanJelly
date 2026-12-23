@@ -13,6 +13,7 @@ export function SettingsView(p: ViewProps) {
     [`Theme:  <  ${themes[themeIndex()].n}  >`, 'theme'],
     ...(themeIndex() === matrixTheme ? [[`Rain colors:  <  ${rainNames[rainIndex()]}  >`, 'rain'] as [string, string]] : []),
     ['Sign Out', 'signOut'],
+    [seerrConnected(se) ? 'Change Seerr' : 'Connect Seerr (optional)', 'seerr'],
     ...(se.url ? [['Disconnect Seerr', 'clearSeerr'] as [string, string]] : []),
     ['Back', 'back'],
   ];
@@ -28,6 +29,7 @@ export function SettingsView(p: ViewProps) {
     else if (k === 'ok') {
       if (turn) turn(1);
       else if (action === 'signOut') { clearSession(); p.go('login'); }
+      else if (action === 'seerr') p.go('login', { connectSeerr: true });
       else if (action === 'clearSeerr') { saveSeerr({ url: '', apiKey: '', signedIn: '', userName: '' }); m.at = 0; }
       else p.back();
     } else return false;

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'gamepad.dart';
 import 'package:flutter/services.dart';
@@ -142,6 +143,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
 
   /// mpv properties can change while playing, so no restart is needed.
   Future<void> _applyEnhancement() async {
+    if (kIsWeb) return;
     for (final e in videoProps(_videoLevel).entries) {
       final ok = await _setProp(e.key, e.value);
       if (!ok && e.key == 'vf' && e.value.contains('deblock')) {
@@ -250,7 +252,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       _bitrate = isLocal ? settings.localBitrate : settings.remoteBitrate;
       _videoLevel = settings.videoEnhance;
       _voiceMode = settings.voiceMode;
-      await _setProp('hwdec', settings.hardwareDecode.platformValue);
+      if (!kIsWeb) await _setProp('hwdec', settings.hardwareDecode.platformValue);
       await _applyEnhancement();
 
       _item = await ref.read(mediaApiProvider).item(s, widget.args.itemId);
@@ -500,7 +502,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   }
 
   Future<void> _close() async {
-    if (_closing) return;
+    if (_closing || !mounted) return;
     _closing = true;
     if (SyncPlay.active) SyncPlay.leave();
     _progressTimer?.cancel();
@@ -511,13 +513,16 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       } catch (_) {}
       _fullscreen = false;
     }
-    await _reportStopQuiet();
-    if (!mounted) return;
-    ref.invalidate(resumeProvider);
-    ref.invalidate(nextUpProvider);
-    ref.invalidate(itemProvider);
-    ref.invalidate(episodesProvider);
+    // A server that is converting takes seconds to answer: close right away
+    // and refresh the lists once it has saved the position.
+    final app = ProviderScope.containerOf(context, listen: false);
+    final told = _reportStopQuiet();
     PlayerHost.close();
+    await told;
+    app.invalidate(resumeProvider);
+    app.invalidate(nextUpProvider);
+    app.invalidate(itemProvider);
+    app.invalidate(episodesProvider);
   }
 
   /// Leaves the window as it is for whatever plays next.
@@ -897,6 +902,9 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   // --------------------------------------------------------------- menus
   bool get _transcoding => _decision?.transcoding ?? false;
 
+  /// Browsers cannot switch tracks inside a file, so the server does it.
+  bool get _serverTracks => kIsWeb || _transcoding;
+
   String get _modeLabel {
     final d = _decision;
     if (d == null) return '';
@@ -935,7 +943,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     final item = _item;
     if (item == null) return;
 
-    if (_transcoding) {
+    if (_serverTracks) {
       if (item.audioStreams.isEmpty) {
         _snack('No audio tracks found');
         return;
@@ -994,7 +1002,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     final item = _item;
     if (item == null) return;
 
-    if (_transcoding) {
+    if (_serverTracks) {
       final choice = await _menuAt<int>(ctx, [
         const PopupMenuItem<int>(
             value: -2, child: Text('Find subtitles online...')),
@@ -1081,6 +1089,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   }
 
   Widget _enhanceButton() {
+    // Needs the app's own video engine.
+    if (kIsWeb) return const SizedBox.shrink();
     return PopupMenuButton<String>(
       icon: const Icon(Icons.auto_fix_high),
       tooltip: 'Video polish & voice mode',
@@ -1281,7 +1291,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
             tooltip: 'Playback info',
             onPressed: _showInfo,
           ),
-          IconButton(
+          if (!kIsWeb) IconButton(
             icon: const Icon(Icons.download),
             tooltip: 'Download',
             onPressed: _download,

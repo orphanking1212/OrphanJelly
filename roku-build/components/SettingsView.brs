@@ -47,6 +47,12 @@ sub onActivate()
   end if
   rows.Push("Sign Out")
   actions.Push("signOut")
+  if ojSeerrConnected(seerr) then
+    rows.Push("Change Seerr")
+  else
+    rows.Push("Connect Seerr (optional)")
+  end if
+  actions.Push("connectSeerr")
   if su <> "" then
     rows.Push("Disconnect Seerr")
     actions.Push("clearSeerr")
@@ -76,6 +82,8 @@ sub onItemSelected()
     ev = {}
     ev.action = "signOut"
     m.top.viewEvent = ev
+  else if action = "connectSeerr" then
+    m.top.viewEvent = { "action": "connectSeerr" }
   else if action = "clearSeerr" then
     ojClearSeerr()
     onActivate()

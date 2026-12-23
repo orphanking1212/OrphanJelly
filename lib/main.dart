@@ -1,4 +1,5 @@
 import 'dart:ui' show PointerDeviceKind;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +7,8 @@ import 'package:media_kit/media_kit.dart';
 import 'core/api/device_identity.dart';
 import 'core/api/media_api.dart';
 import 'core/api/remote_control.dart';
+import 'core/browser.dart';
+import 'core/browser_setup.dart';
 import 'core/providers/app_providers.dart';
 import 'core/providers/settings_provider.dart';
 import 'core/theme/app_backdrop.dart';
@@ -16,6 +19,7 @@ import 'ui/remote_text_fields.dart';
 import 'ui/boot_page.dart';
 import 'ui/connect_page.dart';
 import 'ui/controller_navigation.dart';
+import 'ui/gamepad.dart';
 import 'ui/home_page.dart';
 import 'ui/item_page.dart';
 import 'ui/library_page.dart';
@@ -52,12 +56,21 @@ Future<void> main() async {
     }
   };
   PlayerHost.router = _router;
-  runApp(const ProviderScope(child: OrphanJellyApp()));
+  final app = ProviderContainer();
+  await browserSetup(app);
+  // A browser's Back (B on an Xbox controller) goes back inside the app.
+  guardBack(() {
+    if (!Gamepad.justWentBack) Gamepad.onBack?.call();
+  });
+  runApp(UncontrolledProviderScope(
+      container: app, child: const OrphanJellyApp()));
   UpdateChecker.start(_router);
 }
 
 final _router = GoRouter(
   initialLocation: '/boot',
+  // Refreshing a browser page must load the sign-in first, too.
+  overridePlatformDefaultLocation: kIsWeb,
   routes: [
     GoRoute(path: '/boot', builder: (context, state) => const BootPage()),
     GoRoute(

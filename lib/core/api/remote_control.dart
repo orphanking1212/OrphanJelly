@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:dio/dio.dart';
+import '../browser.dart';
 import 'device_identity.dart';
 import 'jellyfin_api.dart';
 import 'sync_play.dart';
@@ -15,7 +15,7 @@ class RemoteControl {
   /// Set by the app: open the player on an item.
   static void Function(String itemId, String title, int ticks)? open;
 
-  static WebSocket? _socket;
+  static LiveSocket? _socket;
   static Timer? _alive;
   static int _generation = 0;
 
@@ -46,7 +46,7 @@ class RemoteControl {
       try {
         final url = '${s.baseUrl.replaceFirst('http', 'ws')}/socket'
             '?deviceId=${DeviceIdentity.id}';
-        final ws = await WebSocket.connect(url, headers: {
+        final ws = await openSocket(url, {
           'Authorization': '${DeviceIdentity.authHeader}, Token="${s.token}"'
         }).timeout(const Duration(seconds: 10));
         if (g != _generation) {

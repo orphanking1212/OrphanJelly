@@ -73,6 +73,7 @@ sub onActivate()
   m.userInfo.text = ojStr(ojField(sess, "userName", "")) + " · " + ojStr(ojField(sess, "server", ""))
 
   if m.entries.Count() = 0 then buildDefaultEntries()
+  updateSeerrTab()
   m.nav.setFocus(true)
   m.inContent = false
 
@@ -86,6 +87,35 @@ sub onActivate()
 
   if m.currentSection < 0 or m.currentSection >= m.entries.Count() then m.currentSection = 0
   loadSection(m.entries[m.currentSection])
+end sub
+
+function seerrTab()
+  return { "kind": "seerr", "title": "Movie Orphanage" }
+end function
+
+' Without a Seerr server Movie Orphanage has nothing to do, so it stays away
+' until one is connected in Settings.
+sub updateSeerrTab()
+  has = false
+  for each e in m.entries
+    if e.kind = "seerr" then has = true
+  end for
+  want = ojSeerrConnected(ojLoadSeerr())
+  if want = has then return
+  cursor = ojClampInt(m.nav.itemFocused, 0, m.entries.Count() - 1)
+  entries = []
+  at = 0
+  for i = 0 to m.entries.Count() - 1
+    e = m.entries[i]
+    if e.kind <> "seerr" then
+      if i = cursor then at = entries.Count()
+      entries.Push(e)
+      if e.kind = "search" and want then entries.Push(seerrTab())
+    end if
+  end for
+  m.entries = entries
+  refreshNav()
+  m.nav.jumpToItem = at
 end sub
 
 sub buildDefaultEntries()
@@ -102,7 +132,7 @@ sub buildDefaultEntries()
   e2.kind = "search"
   e2.title = "Search"
   m.entries.Push(e2)
-  m.entries.Push({ "kind": "seerr", "title": "Movie Orphanage" })
+  if ojSeerrConnected(ojLoadSeerr()) then m.entries.Push(seerrTab())
   m.entries.Push({ "kind": "sync", "title": "SyncPlay" })
   m.entries.Push({ "kind": "universe", "title": "Multiverse" })
   e3 = {}

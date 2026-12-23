@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:bonsoir/bonsoir.dart';
 // Only the parts of the cast package that still work with current Bonsoir.
 import 'package:cast/device.dart' as gc;
 import 'package:cast/session.dart' as gc;
 import 'package:cast/session_manager.dart' as gc;
 import 'package:dio/dio.dart';
+import '../platform.dart';
 import 'cast_urls.dart';
 import 'jellyfin_api.dart';
 import 'ssdp.dart';
@@ -768,6 +769,8 @@ Future<List<CastReceiver>> _dlnas() async {
 /// Google Cast wins over DLNA, when one device
 /// answers more than one way.
 Future<List<CastReceiver>> discoverReceivers() async {
+  // Browsers cannot search the network; other Jellyfin apps still show up.
+  if (kIsWeb) return const [];
   final lists = await Future.wait([_chromecasts(), _rokus(), _dlnas()]);
   final seen = <String>{};
   final out = <CastReceiver>[];

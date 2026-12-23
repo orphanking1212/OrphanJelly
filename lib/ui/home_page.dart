@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'gamepad.dart';
 import 'mobile_shell.dart';
@@ -42,7 +43,7 @@ class _HomePageState extends ConsumerState<HomePage>
     with TickerProviderStateMixin {
   static const _headerHeight = 52.0;
   bool _headerVisible = true;
-  late List<String> _tabs = ref.read(activeLayoutProvider).visibleTabs;
+  late List<String> _tabs = ref.read(visibleTabsProvider);
   late TabController _tabController = _newTabs(homeTab.value);
 
   TabController _newTabs(int index) {
@@ -167,7 +168,7 @@ class _HomePageState extends ConsumerState<HomePage>
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     if (session == null) return notLoggedIn(context);
-    ref.listen(activeLayoutProvider, (_, l) => _useTabs(l.visibleTabs));
+    ref.listen(visibleTabsProvider, (_, tabs) => _useTabs(tabs));
     final tokens = AppThemeTokens.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
     final narrow = MediaQuery.sizeOf(context).width < 640;
@@ -219,7 +220,7 @@ class _HomePageState extends ConsumerState<HomePage>
               ],
             ),
             actions: [
-              IconButton(
+              if (!kIsWeb) IconButton(
                 key: const Key('home-downloads'),
                 tooltip: 'Downloads',
                 icon: const Icon(Icons.download),

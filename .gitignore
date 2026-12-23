@@ -50,3 +50,5 @@ app.*.map.json
 /OrphanJelly-*.apk
 /OrphanJelly-*.tar.gz
 /OrphanJelly-*.zip
+/dist-browser/
+/web/flutter_bootstrap.js

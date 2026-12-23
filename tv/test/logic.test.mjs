@@ -35,3 +35,11 @@ test('Fire TV playlist reading', async () => {
   assert.equal(p.init, 'http://s:1/Videos/9/hls1/main/-1.mp4?a=1');
   assert.deepEqual(p.pieces, [{ url: 'http://s:1/Videos/9/hls1/main/0.mp4?a=1', from: 0, to: 6 }, { url: 'http://s:1/x/1.mp4', from: 6, to: 9.5 }]);
 });
+
+test('what people type leads to Seerr', async () => {
+  const { seerrAddresses } = await load('src/util.ts');
+  for (const [typed, want] of Object.entries({ '192.168.1.10': 'http://192.168.1.10:5055', 'nas:5055/': 'http://nas:5055', 'seerr.example.com': 'https://seerr.example.com', 'HTTPS://seerr.example.com/login?x=1': 'https://seerr.example.com',
+    'https://example.com/seerr/discover/movies': 'https://example.com/seerr', 'example.com/requests/': 'https://example.com/requests', '[fd00::1]:5055': 'http://[fd00::1]:5055' })) assert.ok(seerrAddresses(typed).includes(want), typed);
+  assert.ok(seerrAddresses('https://a.b/x').every((a) => a.startsWith('https://')));
+  assert.deepEqual([seerrAddresses(' '), seerrAddresses('http://')], [[], []]);
+});

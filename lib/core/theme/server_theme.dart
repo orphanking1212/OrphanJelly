@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io';
+import 'package:dio/dio.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -146,16 +146,16 @@ ServerTheme parseServerCss(String css) {
 }
 
 Future<String?> _httpGet(String url) async {
-  final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+  if (!url.startsWith('http')) return null;
   try {
-    final req = await client.getUrl(Uri.parse(url));
-    final res = await req.close().timeout(const Duration(seconds: 6));
-    if (res.statusCode != 200) return null;
-    return await res.transform(utf8.decoder).join();
+    final r = await Dio(BaseOptions(
+      connectTimeout: const Duration(seconds: 4),
+      receiveTimeout: const Duration(seconds: 6),
+      responseType: ResponseType.plain,
+    )).get<String>(url);
+    return r.data;
   } catch (_) {
     return null;
-  } finally {
-    client.close(force: true);
   }
 }
 

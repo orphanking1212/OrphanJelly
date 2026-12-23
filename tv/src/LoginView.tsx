@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
-import { callServer, loadSeerr, loadSession, saveSeerr, saveSession, seerr, type Reply } from './api';
-import { homeServer, inBrowser } from './platform';
+import { callServer, findSeerr, loadSeerr, loadSession, saveSeerr, saveSession, seerr, type Reply } from './api';
+import { homeSeerr, homeServer, inBrowser } from './platform';
 import { look } from './theme';
 import { Box, Txt, typeText, useModel } from './ui';
 import { looksLikeServer, normalizeServer, plainText } from './util';
@@ -9,7 +9,7 @@ import { firstScreen, useActivate, useKeys, type ViewProps } from './views';
 type Method = 'jellyfin' | 'local' | 'apikey';
 const methodName = { jellyfin: 'Jellyfin account', local: 'Local Seerr account', apikey: 'API key' };
 /** Web apps on LG and Samsung TVs do not keep Seerr's sign-in cookie, so a password can't work there. */
-const firstMethod: Method = Platform.OS === 'web' ? 'apikey' : 'jellyfin';
+const firstMethod: Method = Platform.OS === 'web' && !inBrowser ? 'apikey' : 'jellyfin';
 const nextMethod: { [k in Method]: Method } = { jellyfin: 'local', local: 'apikey', apikey: 'jellyfin' };
 
 export function LoginView(p: ViewProps) {
@@ -20,7 +20,12 @@ export function LoginView(p: ViewProps) {
 
   useActivate(p, () => {
     const s = loadSession(), se = loadSeerr();
-    Object.assign(m, { visit: m.visit + 1, busy: false, checking: false, secret: '', server: s.server || homeServer || 'http://', serverName: s.serverName, user: s.lastUser, pass: '', sUrl: se.url, sUser: se.userName, sPass: '', sKey: se.apiKey, method: se.apiKey ? 'apikey' : firstMethod });
+    Object.assign(m, { visit: m.visit + 1, busy: false, checking: false, secret: '', server: s.server || homeServer || 'http://', serverName: s.serverName, user: s.lastUser, pass: '', sUrl: se.url || homeSeerr, sUser: se.userName, sPass: '', sKey: se.apiKey, method: se.apiKey ? 'apikey' : firstMethod });
+    if (p.payload.connectSeerr) { // from Settings, already signed in
+      m.user = s.userName; m.sUser ||= s.userName;
+      step(3);
+      return say('Enter the address of your Seerr server, for example 192.168.1.10:5055.');
+    }
     step(1);
     say('Select Server URL and press OK to type.');
   });
@@ -96,16 +101,17 @@ export function LoginView(p: ViewProps) {
   }
 
   async function connectSeerr() {
-    const url = normalizeServer(m.sUrl), key = m.method === 'apikey';
-    if (!looksLikeServer(url)) return say('Enter a Seerr server URL first, or choose Skip for now.');
-    m.sUrl = url;
+    const key = m.method === 'apikey';
+    if (!looksLikeServer(normalizeServer(m.sUrl))) return say('Enter a Seerr server URL first, or choose Skip for now.');
     if (key && !m.sKey) return say('Enter your Seerr API key.');
     if (!key && !m.sUser) return say(m.method === 'local' ? 'Enter your Seerr account email.' : 'Enter your Jellyfin username for Seerr.');
     if (!key && !m.sPass) return say('Enter your Seerr password.');
-    const to = { url, apiKey: key ? m.sKey : '', signedIn: '', userName: '' };
-    const up = await wait(`Checking Seerr at ${url}...`, seerr(to, 'GET', '/api/v1/status'));
+    let url = '';
+    const up = await wait(`Looking for Seerr at ${m.sUrl}...`, findSeerr(m.sUrl).then((f) => { url = f.url; return f.reply; }));
     if (!up) return;
-    if (!up.ok) return say(inBrowser && !up.status ? 'Could not reach Seerr. In a browser it only works when Seerr is served from the same address as this page.' : `Could not reach Seerr: ${up.error}`);
+    if (!up.ok) return say(inBrowser && !up.status ? 'Could not reach Seerr. A browser needs the OrphanJelly helper for this; its guide shows how to add Seerr.' : `Could not reach Seerr: ${up.error}`);
+    m.sUrl = url;
+    const to = { url, apiKey: key ? m.sKey : '', signedIn: '', userName: '' };
     if (!key) {
       const body = m.method === 'local' ? { email: m.sUser, password: m.sPass } : { username: m.sUser, email: m.sUser, password: m.sPass };
       const r = await wait('Signing in to Seerr...', seerr(to, 'POST', `/api/v1/auth/${m.method}`, undefined, body));
@@ -135,7 +141,7 @@ export function LoginView(p: ViewProps) {
     ['Sign In', signIn], ['Quick Connect', quickConnect],
     ['Change Server', changeServer], ['No account?', accountHelp],
   ] : [
-    [`Seerr URL: ${m.sUrl || '(not set)'}`, field('Seerr server URL', m.sUrl || 'http://', 'Enter your Overseerr, Jellyseerr or Seerr address', (v) => { m.sUrl = v; m.status = 'Seerr URL updated.'; })],
+    [`Seerr URL: ${m.sUrl || '(not set)'}`, field('Seerr server URL', m.sUrl, 'Any address works, for example 192.168.1.10:5055 or seerr.example.com', (v) => { m.sUrl = v; m.status = 'Seerr URL updated.'; })],
     [`Method: ${methodName[m.method]}  (OK to change)`, () => { m.method = nextMethod[m.method]; say(`Seerr sign-in method: ${methodName[m.method]}`); }],
     ...(key ? [[`API key: ${m.sKey ? `(set, ${m.sKey.length} characters)` : '(not set)'}`, field('Seerr API key', m.sKey, 'Enter your Seerr API key', (v) => { m.sKey = v.trim(); m.status = 'Seerr API key updated.'; }, true)] as [string, () => void]] : [
       [`Seerr username/email: ${m.sUser || '(not set)'}`, field('Seerr username or email', m.sUser, 'Enter your Jellyfin username or Seerr email', (v) => { m.sUser = v; m.status = 'Seerr username updated.'; })],

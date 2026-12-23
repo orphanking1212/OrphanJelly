@@ -1,5 +1,5 @@
-import 'dart:io';
 import 'package:material_ui/material_ui.dart';
+import '../core/platform.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/api/media_api.dart';
 import '../core/downloads.dart';

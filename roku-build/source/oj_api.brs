@@ -668,3 +668,37 @@ function ojSameTrack(before, after, index)
   end for
   return index
 end function
+
+' Every address worth trying for what someone typed, likeliest first; the same
+' rules as the phone app's seerr_address.dart.
+function ojSeerrAddresses(typed)
+  out = []
+  parts = CreateObject("roRegex", "^((?:https?://)?)([^/?#]+)([^?#]*)", "i").Match(ojTrim(ojStr(typed)))
+  if parts.Count() < 3 then return out
+  scheme = LCase(parts[1])
+  host = parts[2]
+  if LCase(host) = "http:" or LCase(host) = "https:" then return out
+  path = ""
+  if parts.Count() > 3 then path = parts[3]
+  path = CreateObject("roRegex", "/+$", "").Replace(path, "")
+  short = CreateObject("roRegex", "/(login|setup|discover|requests|issues|users|profile|settings|movie|tv|api/v1)(/.*)?$", "").Replace(path, "")
+  port = CreateObject("roRegex", ":[0-9]+$", "").IsMatch(host)
+  name = CreateObject("roRegex", "[a-z]", "i").IsMatch(host) and ojIndexOf(host, ".") >= 0 and not ojStartsWith(host, "[")
+  schemes = ["http://", "https://"]
+  if scheme = "https://" then
+    schemes = ["https://"]
+  else if scheme <> "" and port then
+    schemes = ["http://"]
+  else if name and not port then
+    schemes = ["https://", "http://"]
+  end if
+  paths = [path]
+  if short <> path then paths.Push(short)
+  for each p in paths
+    for each s in schemes
+      out.Push(s + host + p)
+    end for
+  end for
+  if not port and scheme <> "https://" then out.Push("http://" + host + ":5055")
+  return out
+end function

@@ -1,6 +1,6 @@
 import { load, save } from './storage';
 import { deviceName } from './platform';
-import { deviceId, normalizeServer, type Item, type Source, type Stream } from './util';
+import { deviceId, normalizeServer, seerrAddresses, type Item, type Source, type Stream } from './util';
 
 export const VERSION = '1.0.1';
 export type Session = { server: string; token: string; userId: string; userName: string; serverName: string; lastUser: string };
@@ -70,6 +70,19 @@ export const items = (r: Reply): Item[] => (Array.isArray(r.data) ? r.data : r.d
 /** Seerr signs in with a cookie. The TV keeps it; the app never sees it. */
 export function seerr(s: Seerr, method: string, path: string, params?: Params, body?: unknown) {
   return request(method, makeUrl(s.url, path, params), s.apiKey ? { 'X-Api-Key': s.apiKey } : {}, body, 20000, !s.apiKey);
+}
+
+/** The first address where Seerr answers. All are asked at once. */
+export async function findSeerr(typed: string): Promise<{ url: string; reply: Reply }> {
+  const urls = seerrAddresses(typed);
+  const asked = urls.map((url) => seerr({ url, apiKey: '', signedIn: '', userName: '' }, 'GET', '/api/v1/status'));
+  let first: Reply | undefined;
+  for (let i = 0; i < urls.length; i++) {
+    const reply = await asked[i];
+    if (reply.ok && reply.data?.version) return { url: urls[i], reply };
+    first ??= reply.ok ? { ...reply, ok: false, error: 'That address did not respond like a Seerr server.' } : reply;
+  }
+  return { url: normalizeServer(typed), reply: first ?? { ok: false, status: 0, error: 'Enter a Seerr server URL.' } };
 }
 
 export const imageUrl = (id: string, maxHeight: number, kind = 'Primary') => { const s = loadSession(); return id ? makeUrl(s.server, `/Items/${id}/Images/${kind}`, { maxHeight, quality: 90, ApiKey: s.token }) : ''; };

@@ -1,8 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import 'platform.dart';
 import 'api/jellyfin_api.dart';
 import 'api/media_api.dart';
 

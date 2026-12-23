@@ -1,5 +1,6 @@
-import 'dart:ffi' show Abi;
-import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import '../browser.dart';
+import '../platform.dart';
 import '../settings/app_settings.dart';
 
 enum SystemCheckStatus { ok, warning, unavailable }
@@ -266,6 +267,7 @@ class SystemRequirementsService {
   const SystemRequirementsService();
 
   Future<SystemReport> inspect() async {
+    if (kIsWeb) return _browser();
     final os = Platform.operatingSystem;
     final memoryMb = await _detectMemoryMb();
     final hasRenderNode = Platform.isLinux ? _hasLinuxRenderNode() : null;
@@ -283,6 +285,37 @@ class SystemRequirementsService {
       storageWritable: storageWritable,
       hasNetwork: hasNetwork,
     ));
+  }
+
+  /// A browser hides the device, but can say what it plays.
+  SystemReport _browser() {
+    SystemCheckResult check(String id, String title, bool ok, String yes, String no) =>
+        SystemCheckResult(
+          id: id,
+          title: title,
+          detail: ok ? yes : no,
+          status: ok
+              ? SystemCheckStatus.ok
+              : id == 'hevc'
+                  ? SystemCheckStatus.unavailable
+                  : SystemCheckStatus.warning,
+        );
+    return SystemReport(
+      platformLabel: browserName,
+      architectureLabel: 'web',
+      cpuCores: Platform.numberOfProcessors,
+      memoryMb: null,
+      checks: [
+        check('video', 'Standard video (H.264)',
+            browserPlays('video/mp4; codecs="avc1.640028"'),
+            'Plays as it is.', 'Not supported by this browser.'),
+        check('hevc', 'HEVC / 4K HDR video',
+            browserPlays('video/mp4; codecs="hvc1.2.4.L153.B0"'),
+            'Plays as it is.', 'Your Jellyfin server converts it for you.'),
+      ],
+      recommendedHardwareDecode: HardwareDecodeMode.auto,
+      recommendedVideoEnhance: 0,
+    );
   }
 
   String _currentArchitecture() {

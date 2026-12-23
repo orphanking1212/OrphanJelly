@@ -21,6 +21,17 @@ final seerrConfigProvider = Provider<SeerrConfig?>((ref) {
   );
 });
 
+/// The home tabs to show. Without a Seerr server there is nothing for Movie
+/// Orphanage to do, so it stays away until one is connected, during setup or
+/// later in Settings.
+final visibleTabsProvider = Provider<List<String>>((ref) {
+  final seerr = ref.watch(seerrConfigProvider.select((c) => c?.isAuthenticated ?? false));
+  return [
+    for (final t in ref.watch(activeLayoutProvider).visibleTabs)
+      if (t != 'orphanage' || seerr) t,
+  ];
+});
+
 final seerrStatusProvider =
     FutureProvider.autoDispose<SeerrStatus>((ref) async {
   final config = ref.watch(seerrConfigProvider);

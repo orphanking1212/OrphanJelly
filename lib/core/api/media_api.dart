@@ -1,4 +1,6 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import '../browser.dart';
 import 'device_identity.dart';
 import '../search_rank.dart';
 import 'jellyfin_api.dart';
@@ -48,6 +50,59 @@ class StreamInfo {
     required this.isDefault,
   });
 }
+
+/// The files this browser plays by itself; the server converts the rest.
+List<Map<String, String>> _browserFiles() {
+  final hevc = browserPlays('video/mp4; codecs="hvc1.2.4.L153.B0"');
+  final av1 = browserPlays('video/mp4; codecs="av01.0.08M.10"');
+  final audio = [
+    'aac', 'mp3', 'flac', 'opus',
+    if (browserPlays('audio/mp4; codecs="ac-3"')) 'ac3',
+    if (browserPlays('audio/mp4; codecs="ec-3"')) 'eac3',
+  ].join(',');
+  return [
+    {
+      'Type': 'Video',
+      'Container': 'mp4,m4v',
+      'VideoCodec': ['h264', if (hevc) 'hevc', if (av1) 'av1'].join(','),
+      'AudioCodec': audio,
+    },
+    if (browserPlays('video/webm; codecs="vp9"'))
+      {
+        'Type': 'Video',
+        'Container': 'webm',
+        'VideoCodec': 'vp8,vp9,av1',
+        'AudioCodec': 'opus,vorbis',
+      },
+  ];
+}
+
+const _browserLimits = [
+  {
+    'Type': 'Video',
+    'Codec': 'h264',
+    'Conditions': [
+      {
+        'Condition': 'LessThanEqual',
+        'Property': 'VideoBitDepth',
+        'Value': '8',
+        'IsRequired': false,
+      },
+    ],
+  },
+  {
+    // Browsers always play a file's first sound track.
+    'Type': 'VideoAudio',
+    'Conditions': [
+      {
+        'Condition': 'Equals',
+        'Property': 'IsSecondaryAudio',
+        'Value': 'false',
+        'IsRequired': false,
+      },
+    ],
+  },
+];
 
 class MediaItem {
   final String id;
@@ -519,10 +574,12 @@ class MediaApi {
       'MaxStreamingBitrate': maxBitrate,
       'MaxStaticBitrate': maxBitrate,
       'MusicStreamingTranscodingBitrate': 192000,
-      'DirectPlayProfiles': [
-        {'Type': 'Video'},
-        {'Type': 'Audio'},
-      ],
+      'DirectPlayProfiles': kIsWeb
+          ? _browserFiles()
+          : [
+              {'Type': 'Video'},
+              {'Type': 'Audio'},
+            ],
       'TranscodingProfiles': [
         {
           'Container': 'ts',
@@ -537,7 +594,7 @@ class MediaApi {
         },
       ],
       'ContainerProfiles': [],
-      'CodecProfiles': [],
+      'CodecProfiles': kIsWeb ? _browserLimits : [],
       'ResponseProfiles': [],
       'SubtitleProfiles': [],
     };

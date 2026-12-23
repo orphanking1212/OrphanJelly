@@ -102,6 +102,15 @@ sub onActivate()
   m.editRow = 0
   m.editCol = 0
   m.editShift = false
+  payload = m.top.activate
+  if payload <> invalid and ojField(payload, "connectSeerr", false) = true then
+    ' From Settings, already signed in to Jellyfin.
+    m.username = ojTrim(ojStr(ojField(sess, "userName", "")))
+    if m.seerrUser = "" then m.seerrUser = m.username
+    gotoStep(3, 0)
+    m.status.text = "Enter the address of your Seerr server, for example 192.168.1.10:5055."
+    return
+  end if
   m.step = 1
   gotoStep(1, 0)
   m.status.text = "Select Server URL and press OK to type."
@@ -282,9 +291,7 @@ sub onNavSelected(idx)
     end if
   else
     if idx = 0 then
-      initial = m.seerrUrl
-      if initial = "" then initial = "http://"
-      openTextField("seerr_url", "Seerr server URL", initial, false, "Enter your Overseerr, Jellyseerr or Seerr address", idx)
+      openTextField("seerr_url", "Seerr server URL", m.seerrUrl, false, "Any address works, for example 192.168.1.10:5055 or seerr.example.com", idx)
     else if idx = 1 then
       if m.seerrMethod = "jellyfin" then
         m.seerrMethod = "local"
@@ -502,7 +509,7 @@ sub applyFieldText(target, txt)
     m.password = txt
     m.status.text = "Password updated in memory for this sign-in."
   else if target = "seerr_url" then
-    ns = ojNormalizeServer(txt)
+    ns = ojTrim(txt)
     if ns = "http://" or ns = "https://" then ns = ""
     if ns <> m.seerrUrl then
       m.seerrUrl = ns
@@ -718,12 +725,12 @@ sub handleQcAuth(task)
 end sub
 
 sub connectSeerr()
-  url = ojNormalizeServer(m.seerrUrl)
-  if not looksLikeServerUrl(url) then
+  m.seerrTries = ojSeerrAddresses(m.seerrUrl)
+  if m.seerrTries.Count() = 0 or not looksLikeServerUrl(m.seerrTries[0]) then
     m.status.text = "Enter a Seerr server URL first, or choose Skip for now."
     return
   end if
-  m.seerrUrl = url
+  m.seerrProblem = ""
   if m.seerrMethod = "apikey" then
     if m.seerrApiKey = "" then
       m.status.text = "Enter your Seerr API key."
@@ -744,27 +751,44 @@ sub connectSeerr()
     end if
   end if
 
+  trySeerr()
+end sub
+
+' Asks the next address on the list whether Seerr is there.
+sub trySeerr()
   m.busy = true
-  m.status.text = "Checking Seerr at " + url + "..."
+  m.seerrAt = m.seerrTries.Shift()
+  m.status.text = "Looking for Seerr at " + m.seerrAt + "..."
   temp = {}
-  temp.url = url
+  temp.url = m.seerrAt
   temp.apiKey = ""
   temp.sessionCookie = ""
-  req = ojSeerrRequest(temp, "GET", "/api/v1/status", invalid, invalid, 15000)
+  req = ojSeerrRequest(temp, "GET", "/api/v1/status", invalid, invalid, 8000)
   startTask(req, "seerr_status")
 end sub
 
 sub handleSeerrStatus(task)
   m.busy = false
+  problem = ""
+  data = invalid
   if task.ok <> true then
-    m.status.text = "Could not reach Seerr: " + ojTaskError(task)
+    problem = "Could not reach Seerr: " + ojTaskError(task)
+  else
+    data = ojParseJson(task.response)
+    if data = invalid or type(data) <> "roAssociativeArray" or ojStr(ojField(data, "version", "")) = "" then
+      problem = "That address did not respond like a Seerr server."
+    end if
+  end if
+  if problem <> "" then
+    if m.seerrProblem = "" then m.seerrProblem = problem
+    if m.seerrTries.Count() > 0 then
+      trySeerr()
+    else
+      m.status.text = m.seerrProblem
+    end if
     return
   end if
-  data = ojParseJson(task.response)
-  if data = invalid or type(data) <> "roAssociativeArray" then
-    m.status.text = "That address did not respond like a Seerr server."
-    return
-  end if
+  m.seerrUrl = m.seerrAt
   title = ojTrim(ojStr(ojField(data, "appTitle", "")))
   if title = "" then title = "Seerr"
   ojSaveSeerr(m.seerrUrl, m.seerrApiKey, m.seerrSessionCookie, m.seerrUserName)

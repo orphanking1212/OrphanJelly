@@ -2,11 +2,11 @@
 library;
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:gamepads/gamepads.dart';
 import 'package:material_ui/material_ui.dart';
+import '../core/platform.dart';
 
 import 'pad_keyboard.dart';
 
@@ -21,6 +21,11 @@ class Gamepad {
   /// Called about 30 times a second with right/left stick and triggers.
   static void Function(double x, double y, double zoom)? analog;
   static VoidCallback? onBack;
+  static DateTime _back = DateTime(0);
+
+  /// On an Xbox, B reaches the page twice: as a button and as Back.
+  static bool get justWentBack =>
+      DateTime.now().difference(_back) < const Duration(milliseconds: 600);
   static void Function(int step)? onTab;
   static final ValueNotifier<bool> connected = ValueNotifier(false);
 
@@ -222,6 +227,7 @@ class Gamepad {
   static void _press(PadButton b) {
     FocusManager.instance.highlightStrategy =
         FocusHighlightStrategy.alwaysTraditional;
+    if (b == PadButton.b) _back = DateTime.now();
     for (final h in handlers.reversed) {
       if (h(b)) return;
     }

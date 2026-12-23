@@ -8,7 +8,17 @@ export const deviceName = !inBrowser ? (isSamsung ? 'Samsung TV' : 'LG TV') : (k
 export const moreKey = 'Right';
 /** Opened from Jellyfin's own web folder, the server's address is already known. */
 const at = location.pathname.lastIndexOf('/web/');
-export const homeServer = inBrowser && at >= 0 ? location.origin + location.pathname.slice(0, at) : '';
+export let homeServer = inBrowser && at >= 0 ? location.origin + location.pathname.slice(0, at) : '';
+export let homeSeerr = '';
+/** The helper that serves this page knows the addresses too. */
+export async function askHelper() {
+  if (!inBrowser) return;
+  try {
+    const h = await (await fetch(new URL('../helper.json', location.href).href)).json();
+    if (h.jellyfin) homeServer = h.jellyfin;
+    if (h.seerr) homeSeerr = new URL('../seerr', location.href).href;
+  } catch { /* served without a helper */ }
+}
 
 if (isSamsung) {
   try { tizen!.tvinputdevice.registerKeyBatch(['MediaPlay', 'MediaPause', 'MediaPlayPause', 'MediaStop', 'MediaRewind', 'MediaFastForward']); } catch (e) { console.warn('media keys', e); }

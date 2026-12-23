@@ -1,5 +1,6 @@
-import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/foundation.dart' show listEquals;
+import '../platform.dart';
 import 'home_layout.dart';
 
 export 'home_layout.dart';
@@ -284,7 +285,7 @@ Map<String, String> videoProps(int level) {
   final v = level.clamp(0, 3).toInt();
   final home = Platform.environment['HOME'] ?? '';
   final fsrcnnx = '$home/.config/mpv/shaders/FSRCNNX_x2_8-0-4-1.glsl';
-  final haveFsrcnnx = File(fsrcnnx).existsSync();
+  final haveFsrcnnx = !kIsWeb && File(fsrcnnx).existsSync();
   const denoise = [
     '',
     'hqdn3d=2:1.5:3:2',

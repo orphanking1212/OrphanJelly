@@ -4,3 +4,4 @@ export const moreKey = 'Menu or Right';
 export function closeApp() {}
 export const homeServer = '';
 export const inBrowser = false;
+export const homeSeerr = '';

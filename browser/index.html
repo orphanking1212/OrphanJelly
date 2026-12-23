@@ -1,0 +1,7 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>OrphanJelly</title><style>body{background:#0B0B10;color:#B9A7FF;font:24px sans-serif;text-align:center;padding-top:20vh}a{color:#fff;display:block;margin:24px}</style></head><body>OrphanJelly
+<a href="app/index.html">Computer, Xbox, phone</a><a href="tv/index.html">TV with a remote</a>
+<script>
+// TVs get the version made for a remote, everything else the full app.
+var tv = /smart-?tv|smarttv|vidaa|hisense|vizio|smartcast|titan|philips|viera|panasonic|bravia|netcast|web0s|webos|tizen|hbbtv/i.test(navigator.userAgent);
+location.replace((tv ? 'tv' : 'app') + '/index.html');
+</script></body></html>

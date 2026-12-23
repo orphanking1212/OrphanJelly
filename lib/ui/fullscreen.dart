@@ -1,6 +1,8 @@
-import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
+import '../core/browser.dart';
 import 'package:window_manager/window_manager.dart' show WindowManager;
+import '../core/platform.dart';
 
 final bool isMobile = Platform.isAndroid || Platform.isIOS;
 
@@ -17,6 +19,7 @@ void setFullscreen(bool on) {
         : const []);
     return;
   }
+  if (kIsWeb) return browserFullscreen(on);
   try {
     WindowManager.instance.getCurrent()?.isFullScreen = on;
   } catch (_) {}

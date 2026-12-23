@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 /// Normalizes a Seerr server address so it can be used as an API base URL.
 String normalizeSeerrUrl(String input) {
@@ -289,7 +290,9 @@ class SeerrApi implements SeerrApiClient {
     final headers = <String, String>{'Accept': 'application/json'};
     // A signed-in user session takes precedence over the admin API key so
     // requests are attributed to the signed-in account.
-    if (config.hasSession) {
+    if (kIsWeb && config.hasSession) {
+      // The browser keeps and sends the sign-in itself.
+    } else if (config.hasSession) {
       headers['Cookie'] = config.sessionCookie.trim();
     } else if (config.hasApiKey) {
       headers['X-Api-Key'] = config.apiKey.trim();
@@ -337,7 +340,10 @@ class SeerrApi implements SeerrApiClient {
     }
     if (error.type == DioExceptionType.connectionError) {
       throw SeerrApiException(
-        'Could not connect to the Seerr server.',
+        kIsWeb
+            ? 'This page may not talk to that address. Ask whoever set it up to '
+                'add Seerr to the OrphanJelly helper (see its guide).'
+            : 'Could not connect to the Seerr server.',
         statusCode: status,
       );
     }
@@ -432,7 +438,9 @@ class SeerrApi implements SeerrApiClient {
         ),
       ),
     );
-    final cookie = extractSeerrSessionCookie(response.headers.map);
+    // Browsers hide the sign-in from the page but do send it.
+    final cookie = extractSeerrSessionCookie(response.headers.map) ??
+        (kIsWeb ? 'connect.sid=browser' : null);
     if (cookie == null) {
       throw const SeerrApiException(
         'Signed in, but the Seerr server did not return a session cookie.',
