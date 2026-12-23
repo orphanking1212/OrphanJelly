@@ -4,6 +4,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show ImageByteFormat;
+import 'package:flutter/rendering.dart' show OffsetLayer;
+import 'package:flutter/scheduler.dart' show timeDilation;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -16,12 +19,16 @@ import 'package:material_ui/material_ui.dart';
 
 const server = String.fromEnvironment('SERVER', defaultValue: 'http://127.0.0.1:8096');
 const user = 'tvtest';
+/// SLOW=10 plays every animation ten times slower, like the simulators on GitHub's Macs.
+const slow = int.fromEnvironment('SLOW', defaultValue: 1);
+final patience = slow > 1 || Platform.isMacOS || Platform.isIOS ? 4 : 1;
 final results = <String>[];
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
       LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   testWidgets('same everywhere', (t) async {
+    timeDilation = slow.toDouble();
     final failed = <String>[];
     void check(String what, bool ok) {
       final line = '${ok ? 'ok  ' : 'FAIL'} ${Platform.operatingSystem}: $what';
@@ -32,7 +39,7 @@ void main() {
     }
 
     Future<bool> until(FutureOr<bool> Function() ready, [int seconds = 15]) async {
-      final end = DateTime.now().add(Duration(seconds: seconds));
+      final end = DateTime.now().add(Duration(seconds: seconds * patience));
       while (DateTime.now().isBefore(end)) {
         await t.pump(const Duration(milliseconds: 100));
         if (await ready()) return true;
@@ -51,6 +58,36 @@ void main() {
       await t.tapAt(t.getCenter(seen(f.hitTestable()) ? f.hitTestable().first : f.first));
       await t.pump(const Duration(milliseconds: 500));
       return true;
+    }
+
+    /// Taps, and waits for what the tap leads to. A page that is still sliding in may swallow the first tap.
+    Future<bool> go(Finder what, bool Function() there) async {
+      for (var i = 0; i < 4; i++) {
+        if (there()) return true;
+        await tap(what, 5);
+        if (await until(there, 5)) return true;
+        // ignore: avoid_print
+        print('     tapped again: $what');
+      }
+      return false;
+    }
+
+    /// What the app itself draws, for systems whose screen cannot be photographed.
+    Future<void> picture(String name) async {
+      if (!Platform.isMacOS) return;
+      try {
+        final view = t.binding.renderViews.first;
+        // ignore: invalid_use_of_protected_member
+        final image = await (view.layer! as OffsetLayer).toImage(view.paintBounds);
+        final png = await image.toByteData(format: ImageByteFormat.png);
+        final file = File('${Directory.systemTemp.path}/same-$name.png');
+        await file.writeAsBytes(png!.buffer.asUint8List());
+        // ignore: avoid_print
+        print('picture ${file.path}');
+      } catch (e) {
+        // ignore: avoid_print
+        print('no picture: $e');
+      }
     }
 
     // ---- a pretend Seerr inside this test
@@ -107,18 +144,25 @@ void main() {
     await tap(find.text('Add your server'));
     final boxes = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
     await until(() => boxes.evaluate().length >= 2);
-    await t.enterText(boxes.at(0), 'Test');
+    await t.enterText(boxes.at(0), 'My server');
     await t.enterText(boxes.at(1), server);
-    await tap(find.text('Save'));
-    await tap(find.text('Test'));
-    await tap(find.text('Connect'));
-    await tap(find.text('Continue to login'), 20);
+    await go(find.text('Save'), () => !seen(find.byType(AlertDialog)));
+    await go(find.text('My server'), () => seen(find.text('Connect')));
+    await go(find.text('Connect'), () => seen(find.text('Continue to login')));
+    final signIn = await go(find.text('Continue to login'), () => seen(find.widgetWithText(TextField, 'Username')));
+    await picture('sign-in');
+    if (!signIn) {
+      // ignore: avoid_print
+      print('     on screen: ${find.byType(Text).evaluate().map((e) => (e.widget as Text).data).toList()}');
+    }
+    check('sign-in page opens', signIn);
     check('Quick Connect offered', await until(() => seen(find.byKey(const Key('quick-connect')))));
     await t.enterText(find.widgetWithText(TextField, 'Username'), user);
     await t.enterText(find.widgetWithText(TextField, 'Password'), user);
     FocusManager.instance.primaryFocus?.unfocus();
     await tap(find.text('Log in'));
     check('home shows the films', await until(() => seen(find.textContaining('Copper Moon')), 30));
+    await picture('home');
     check('no requests tab without Seerr', !seen(find.textContaining(RegExp(r'^(Movie )?Orphanage$'))));
 
     // ---- playing, driven from the server like a phone would
@@ -163,6 +207,7 @@ void main() {
       }
       await tell('/Pause');
       check('pauses', await until(() => video()?.controller.player.state.playing == false));
+      if (patience == 1) check('the server hears of the pause at once', await until(() async => await session() && me?['PlayState']?['IsPaused'] == true, 4));
       await tell('/Unpause');
       await tell('/Seek?seekPositionTicks=700000000');
       check('jumps and plays on', await until(() => shown() > const Duration(seconds: 71), 25));
@@ -287,7 +332,7 @@ void main() {
     // ignore: avoid_print
     print('SUMMARY ${Platform.operatingSystem} mobile=$isMobile ${results.length} checks, ${failed.length} failed');
     expect(failed, isEmpty);
-  }, timeout: const Timeout(Duration(minutes: 8)));
+  }, timeout: const Timeout(Duration(minutes: 30)));
 }
 
 extension on Finder {

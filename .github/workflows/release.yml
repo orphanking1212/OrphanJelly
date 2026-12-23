@@ -55,12 +55,14 @@ jobs:
             done
           done
           flutter build macos --release
+          grep -rqa VideoOutputManager.Create build/macos/Build/Products/Release/*.app/Contents/Frameworks/media_kit_video.framework
           ditto -c -k --keepParent build/macos/Build/Products/Release/*.app "OrphanJelly-$TAG-Mac-unsigned.zip"
           cat docs/install/{mac,first-start,seerr}.md > README.txt
           zip -q "OrphanJelly-$TAG-Mac-unsigned.zip" README.txt
       - if: matrix.target == 'ios'
         run: |
           flutter build ios --release --no-codesign
+          grep -rqa VideoOutputManager.Create build/ios/iphoneos/Runner.app/Frameworks/media_kit_video.framework
           mkdir Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
           zip -qr "OrphanJelly-$TAG-iOS-UNSIGNED.ipa" Payload
@@ -134,7 +136,7 @@ jobs:
         run: set -o pipefail; flutter test integration_test -d windows 2>&1 | tee same-windows.log
       - name: Same everywhere (Mac)
         if: github.event_name == 'push' && matrix.target == 'macos'
-        run: set -o pipefail; flutter test integration_test -d macos 2>&1 | tee same-macos.log
+        run: set -o pipefail; r=0; flutter test integration_test -d macos 2>&1 | tee same-macos.log || r=$?; grep -oE 'picture /.*' same-macos.log | cut -c9- | while read -r p; do cp "$p" "screen-$(basename "$p")" || true; done; exit $r
       - name: Same everywhere (iPhone and iPad)
         if: github.event_name == 'push' && matrix.target == 'ios'
         run: |
