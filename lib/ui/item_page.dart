@@ -38,6 +38,77 @@ class ItemPage extends ConsumerWidget {
   }
 }
 
+/// Favorite and watched, as in the TV apps.
+class _Marks extends ConsumerStatefulWidget {
+  final MediaItem item;
+  final Session session;
+  const _Marks({super.key, required this.item, required this.session});
+
+  @override
+  ConsumerState<_Marks> createState() => _MarksState();
+}
+
+class _MarksState extends ConsumerState<_Marks> {
+  late bool _favorite = widget.item.favorite, _played = widget.item.played;
+  bool _busy = false;
+
+  @override
+  void didUpdateWidget(_Marks old) {
+    super.didUpdateWidget(old);
+    if (_busy) return;
+    _favorite = widget.item.favorite;
+    _played = widget.item.played;
+  }
+
+  Future<void> _set({bool? favorite, bool? played}) async {
+    if (_busy) return;
+    final wasFavorite = _favorite, wasPlayed = _played;
+    final app = ProviderScope.containerOf(context);
+    setState(() {
+      _busy = true;
+      _favorite = favorite ?? _favorite;
+      _played = played ?? _played;
+    });
+    final api = ref.read(mediaApiProvider), id = widget.item.id;
+    try {
+      if (favorite != null) await api.setFavorite(widget.session, id, favorite);
+      if (played != null) await api.setPlayed(widget.session, id, played);
+      app.invalidate(favoritesProvider);
+      app.invalidate(itemProvider);
+      if (played != null) {
+        app.invalidate(resumeProvider);
+        app.invalidate(nextUpProvider);
+        app.invalidate(episodesProvider);
+      }
+    } catch (_) {
+      if (!mounted) return;
+      _favorite = wasFavorite;
+      _played = wasPlayed;
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('The server did not save that.')));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+        spacing: 4,
+        runSpacing: 4,
+        children: [
+          TextButton.icon(
+            onPressed: () => _set(favorite: !_favorite),
+            icon: Icon(_favorite ? Icons.favorite : Icons.favorite_border),
+            label: Text(_favorite ? 'Remove from favorites' : 'Add to favorites'),
+          ),
+          TextButton.icon(
+            onPressed: () => _set(played: !_played),
+            icon: Icon(_played ? Icons.check_circle : Icons.check_circle_outline),
+            label: Text(_played ? 'Mark as unplayed' : 'Mark as played'),
+          ),
+        ],
+      );
+}
+
 class _Detail extends ConsumerWidget {
   final MediaItem item;
   final Session session;
@@ -166,6 +237,10 @@ class _Detail extends ConsumerWidget {
             type: item.type,
             style: WaterFramesButtonStyle.labelled,
           ),
+        if (item.type != 'Folder') ...[
+          const SizedBox(height: 8),
+          _Marks(key: ValueKey(item.id), item: item, session: session),
+        ],
       ],
     );
 

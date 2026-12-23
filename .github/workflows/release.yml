@@ -17,7 +17,7 @@ jobs:
           - { os: macos-15-intel, target: macos }
           - { os: macos-15-intel, target: ios }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    timeout-minutes: 150
     env:
       TAG: ${{ github.event.release.tag_name || 'trial' }}
       GH_TOKEN: ${{ github.token }}

@@ -119,6 +119,7 @@ class MediaItem {
   final int runTimeTicks;
   final int positionTicks;
   final bool played;
+  final bool favorite;
   final List<String> genres;
   final List<Person> people;
   final String? mediaSourceId;
@@ -141,6 +142,7 @@ class MediaItem {
     this.runTimeTicks = 0,
     this.positionTicks = 0,
     this.played = false,
+    this.favorite = false,
     this.genres = const [],
     this.people = const [],
     this.mediaSourceId,
@@ -226,6 +228,7 @@ class MediaItem {
       runTimeTicks: (j['RunTimeTicks'] as num?)?.toInt() ?? 0,
       positionTicks: (ud['PlaybackPositionTicks'] as num?)?.toInt() ?? 0,
       played: (ud['Played'] as bool?) ?? false,
+      favorite: (ud['IsFavorite'] as bool?) ?? false,
       genres: ((j['Genres'] as List?) ?? const [])
           .map((e) => e.toString())
           .toList(),
@@ -442,6 +445,39 @@ class MediaApi {
       'fields': 'PrimaryImageAspectRatio',
     });
     return _parse(r.data);
+  }
+
+  Future<List<MediaItem>> favorites(Session s) async {
+    final r = await _dio(s).get('/Items', queryParameters: {
+      'userId': s.userId,
+      'recursive': true,
+      'filters': 'IsFavorite',
+      'includeItemTypes': 'Movie,Series,Episode,BoxSet',
+      'sortBy': 'SortName',
+      'limit': 120,
+      'fields': 'PrimaryImageAspectRatio',
+    });
+    return _parse(r.data);
+  }
+
+  Future<void> setFavorite(Session s, String id, bool on) =>
+      _mark(s, 'UserFavoriteItems', 'FavoriteItems', id, on);
+
+  Future<void> setPlayed(Session s, String id, bool on) =>
+      _mark(s, 'UserPlayedItems', 'PlayedItems', id, on);
+
+  /// Servers before 10.9 only know the second path.
+  Future<void> _mark(
+      Session s, String path, String old, String id, bool on) async {
+    Future<void> send(String url) => _dio(s).request('$url/$id',
+        queryParameters: {'userId': s.userId},
+        options: Options(method: on ? 'POST' : 'DELETE'));
+    try {
+      await send('/$path');
+    } on DioException catch (e) {
+      if (e.response?.statusCode != 404) rethrow;
+      await send('/Users/${s.userId}/$old');
+    }
   }
 
   Future<List<MediaItem>> latest(Session s, String parentId) async {

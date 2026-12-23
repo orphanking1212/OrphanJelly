@@ -229,6 +229,32 @@ void main() {
     }
     check('player is gone', PlayerHost.state.value == null);
 
+    // ---- favorite and watched, as in the TV apps
+    final film = (await api('GET', '/Items?recursive=true&includeItemTypes=Movie&searchTerm=Copper%20Moon'))['Items'][0]['Id'];
+    Future<Map> marks() async => (await api('GET', '/Items?ids=$film&enableUserData=true'))['Items'][0]['UserData'] as Map;
+    await api('DELETE', '/UserFavoriteItems/$film');
+    await api('DELETE', '/UserPlayedItems/$film');
+    await tap(find.text('Copper Moon'));
+    check('title page has favorite and watched', await until(() => seen(find.text('Add to favorites')) && seen(find.text('Mark as played'))));
+    await tap(find.text('Add to favorites'));
+    check('favorite reaches the server', await until(() async => (await marks())['IsFavorite'] == true) && await until(() => seen(find.text('Remove from favorites'))));
+    await tap(find.text('Mark as played'));
+    check('watched reaches the server', await until(() async => (await marks())['Played'] == true) && await until(() => seen(find.text('Mark as unplayed'))));
+    await tap(find.text('Mark as unplayed'));
+    check('watched can be taken back', await until(() async => (await marks())['Played'] == false));
+    await tap(find.byType(BackButton));
+    final row = find.text('Favorites');
+    for (var i = 0; i < 6 && !await until(() => seen(row), 2); i++) {
+      await t.dragFrom(Offset(t.view.physicalSize.width / t.view.devicePixelRatio / 2, 400), const Offset(0, -300));
+    }
+    check('home has a Favorites row', seen(row));
+    // The top bar with the menu hides while a phone scrolls down.
+    for (var i = 0; i < 9 && !seen(find.byTooltip('Menu').hitTestable()); i++) {
+      await t.dragFrom(Offset(t.view.physicalSize.width / t.view.devicePixelRatio / 2, 250), const Offset(0, 300));
+      await t.pump(const Duration(milliseconds: 500));
+    }
+    await api('DELETE', '/UserFavoriteItems/$film');
+
     // ---- every settings page, then Seerr
     await tap(find.byTooltip('Menu'), 5);
     if (!await tap(find.text('Settings'), 5)) await tap(find.byIcon(Icons.settings), 5);
