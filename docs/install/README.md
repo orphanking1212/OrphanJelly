@@ -45,3 +45,7 @@ Then add `http://` in front and `:8096` behind.
 ## What has been tested
 
 See [the main page](../../README.md#how-well-tested-is-it). If something is wrong on your device, please [open an issue](https://github.com/orphanking1212/OrphanJelly/issues) and say which model you have.
+
+## Please note
+
+OrphanJelly is only a player and comes with no films or shows. Its names are just creative expression: [we do not endorse or recommend piracy](../../README.md#about-the-name-and-piracy).
