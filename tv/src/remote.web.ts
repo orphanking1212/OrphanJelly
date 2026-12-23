@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { Key } from './keys';
-import { inBrowser } from './platform';
+import { inBrowser, maker } from './platform';
 
 // LG sends 461 for Back, Samsung 10009. 457 is LG's Info button, 10253 Samsung's Menu. 179, 178, 177 and 176 are keyboard media keys.
 const keys: Record<number, Key> = { 37: 'left', 38: 'up', 39: 'right', 40: 'down', 13: 'ok', 27: 'back', 461: 'back', 10009: 'back', 415: 'play', 19: 'pause', 10252: 'playpause', 179: 'playpause', 413: 'stop', 178: 'stop', 412: 'rewind', 177: 'rewind', 417: 'forward', 176: 'forward', 457: 'options', 10253: 'options', 93: 'options' };
@@ -21,16 +21,16 @@ export function useRemote(onKey: (k: Key) => boolean, onExit: () => void, _isFir
       if (k === 'char: ') press('playpause');
       if (k !== 'back' && k !== 'char:\b') return;
       if (browser?.tooSoon()) return;
-      if (!press('back')) { browser?.leave(); latest.current.onExit(); }
+      if (!press('back')) { if (browser) browser.leave(); else latest.current.onExit(); }
     };
-    const browser = inBrowser ? browserExtras(press) : undefined;
+    const browser = inBrowser ? browserExtras(press, () => latest.current.onExit()) : undefined;
     document.addEventListener('keydown', h);
     return () => { document.removeEventListener('keydown', h); browser?.stop(); };
   }, []);
 }
 
 /** What only the browser version needs: the browser's own Back, game controllers, and buttons for a mouse or a finger. */
-function browserExtras(press: (k: Key) => boolean) {
+function browserExtras(press: (k: Key) => boolean, exit: () => void) {
   const undo: (() => void)[] = [];
   const on = (target: Window | Document, name: string, f: (e: any) => void) => { target.addEventListener(name, f); undo.push(() => target.removeEventListener(name, f)); };
 
@@ -38,11 +38,11 @@ function browserExtras(press: (k: Key) => boolean) {
   let caught = history.state?.orphanjelly === true, leaving = false, last = 0;
   const guard = () => { if (!caught && !leaving) { caught = true; history.pushState({ orphanjelly: true }, ''); } };
   const tooSoon = () => { const now = Date.now(), soon = now - last < 250; last = now; return soon; };
-  const leave = () => { leaving = true; history.go(caught ? -2 : -1); setTimeout(() => { leaving = false; }, 1500); };
+  const leave = () => { if (maker) return exit(); leaving = true; history.go(caught ? -2 : -1); setTimeout(() => { leaving = false; }, 1500); };
   on(window, 'popstate', () => {
     caught = false;
     if (leaving) return;
-    if (tooSoon() || press('back')) guard(); else { leaving = true; history.back(); setTimeout(() => { leaving = false; }, 1500); }
+    if (tooSoon() || press('back')) guard(); else if (maker) { guard(); exit(); } else { leaving = true; history.back(); setTimeout(() => { leaving = false; }, 1500); }
   });
   on(document, 'keyup', guard); on(document, 'click', guard);
 

@@ -13,6 +13,8 @@ namespace OrphanJelly
             Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--autoplay-policy=no-user-gesture-required " +
                 // Without this a page may not reach addresses in the home network, which is where Jellyfin is.
                 "--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksWarn,BlockInsecurePrivateNetworkRequests");
+            // Otherwise the screen flashes white while the page loads.
+            Environment.SetEnvironmentVariable("WEBVIEW2_DEFAULT_BACKGROUND_COLOR", "FF0B0B10");
             InitializeComponent();
             // No mouse pointer: the controller moves through the app itself.
             RequiresPointerMode = ApplicationRequiresPointerMode.WhenRequested;

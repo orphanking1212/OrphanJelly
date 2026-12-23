@@ -8,7 +8,7 @@ import { SearchView } from './SearchView';
 import { SettingsView } from './SettingsView';
 import { api, get, loadSession, loggedIn, signedOut } from './api';
 import { connect, disconnect, group, player, syncSend, type Message } from './live';
-import { closeApp } from './platform';
+import { asksBeforeClosing, closeApp } from './platform';
 import { useRemote } from './remote';
 import { start } from './storage';
 import { Overlay, ask, overlay, overlayKey, screen, useModel } from './ui';
@@ -102,7 +102,8 @@ function Frame() {
     if (loggedIn(loadSession())) go('home', { refresh: true }); else go('login');
     return disconnect;
   }, []);
-  useRemote((k) => overlayKey(k) || (m.view ? sendKey(m.view, k) : false), closeApp, () => !overlay.now && !!m.view && !!firstScreen.get(m.view)?.());
+  const exit = () => { if (asksBeforeClosing) ask('OrphanJelly', 'Do you want to exit?', ['Exit', 'Stay'], (i) => { if (i === 0) closeApp(); }); else closeApp(); };
+  useRemote((k) => overlayKey(k) || (m.view ? sendKey(m.view, k) : false), exit, () => !overlay.now && !!m.view && !!firstScreen.get(m.view)?.());
 
   return (
     <>

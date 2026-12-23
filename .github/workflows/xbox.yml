@@ -12,9 +12,16 @@ jobs:
       - uses: actions/checkout@v4
       - id: v
         run: echo "v=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
-      - uses: subosito/flutter-action@v2
+      - id: made
+        uses: actions/cache@v4
+        with:
+          path: dist-browser/orphanjelly
+          key: page-${{ hashFiles('lib/**', 'web/**', 'browser/**', 'assets/**', 'tv/src/**', 'tv/build.mjs', 'pubspec.lock', '.flutter-version') }}
+      - if: steps.made.outputs.cache-hit != 'true'
+        uses: subosito/flutter-action@v2
         with: { flutter-version: '${{ steps.v.outputs.v }}', cache: true }
-      - run: flutter pub get && bash browser/build.sh
+      - if: steps.made.outputs.cache-hit != 'true'
+        run: flutter pub get && bash browser/build.sh
       - uses: actions/upload-artifact@v4
         with: { name: page, path: dist-browser/orphanjelly }
   xbox:
