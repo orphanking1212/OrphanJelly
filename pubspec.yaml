@@ -26,6 +26,7 @@ dependencies:
   cast: ^2.1.0
   bonsoir: ^7.1.6
   path_provider: ^2.1.7
+  web: ^1.1.1
 
 dev_dependencies:
   flutter_test:

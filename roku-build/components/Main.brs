@@ -229,6 +229,8 @@ sub onSettingsEvent()
   action = ojStr(ojField(d, "action", ""))
   if action = "signOut" then
     showView("login", {})
+  else if action = "connectSeerr" then
+    showView("login", { "connectSeerr": true })
   else if action = "back" then
     p = {}
     p.refresh = false

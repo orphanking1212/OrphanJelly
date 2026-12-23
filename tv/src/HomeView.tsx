@@ -1,4 +1,4 @@
-import { get, imageUrl, items, loadSession, posterUrl, type Reply } from './api';
+import { get, imageUrl, items, loadSeerr, loadSession, posterUrl, seerrConnected, type Reply } from './api';
 import { look, rainIndex, themeIndex } from './theme';
 import { Backdrop, Grid, GridState, Rows, RowsState, TabBar, Txt, useModel, type CardData } from './ui';
 import { itemSubtitle, type Item } from './util';
@@ -6,7 +6,8 @@ import { firstScreen, useActivate, useKeys, type ViewProps } from './views';
 
 type Entry = { kind: 'home' | 'favorites' | 'library' | 'search' | 'seerr' | 'sync' | 'universe' | 'settings'; title: string; id?: string; type?: string };
 const before: Entry[] = [{ kind: 'home', title: 'Stream' }, { kind: 'favorites', title: 'Favorites' }];
-const after: Entry[] = [{ kind: 'search', title: 'Search' }, { kind: 'seerr', title: 'Movie Orphanage' }, { kind: 'sync', title: 'SyncPlay' }, { kind: 'universe', title: 'Multiverse' }, { kind: 'settings', title: 'Settings' }];
+/** Without a Seerr server Movie Orphanage has nothing to do, so it stays away until one is connected. */
+const after = (): Entry[] => [{ kind: 'search', title: 'Search' }, ...(seerrConnected(loadSeerr()) ? [{ kind: 'seerr', title: 'Movie Orphanage' } as Entry] : []), { kind: 'sync', title: 'SyncPlay' }, { kind: 'universe', title: 'Multiverse' }, { kind: 'settings', title: 'Settings' }];
 
 export const cardOf = (it: Item, w: number, h: number): CardData => ({ id: it.Id, type: it.Type ?? '', title: it.Name ?? 'Untitled', sub: itemSubtitle(it), poster: posterUrl(it), w, h });
 const homeCard = (it: Item): CardData => ({
@@ -16,12 +17,13 @@ const homeCard = (it: Item): CardData => ({
 export const lookKey = () => `${themeIndex()}.${rainIndex()}`;
 
 export function HomeView(p: ViewProps) {
-  const [m, redraw] = useModel(() => ({ user: '', entries: [...before, ...after], nav: 0, section: 0, inContent: false, header: '', status: '', rows: null as RowsState | null, grid: null as GridState | null, all: false, seq: 0, haveViews: false, lib: [] as Item[], libType: '' }));
+  const [m, redraw] = useModel(() => ({ user: '', entries: [...before, ...after()], nav: 0, section: 0, inContent: false, header: '', status: '', rows: null as RowsState | null, grid: null as GridState | null, all: false, seq: 0, haveViews: false, lib: [] as Item[], libType: '' }));
   const session = loadSession();
 
   useActivate(p, () => {
     const user = `${session.server}|${session.userId}|${session.token}`;
-    if (user !== m.user) Object.assign(m, { user, entries: [...before, ...after], nav: 0, section: 0, rows: null, grid: null, all: false, haveViews: false });
+    if (user !== m.user) Object.assign(m, { user, entries: [...before, ...after()], nav: 0, section: 0, rows: null, grid: null, all: false, haveViews: false });
+    else arrange([...m.entries.filter((e) => before.includes(e) || e.kind === 'library'), ...after()]);
     m.inContent = false;
     if (!m.haveViews) loadViews();
     if (p.payload.refresh !== false || (!m.rows && !m.grid)) loadSection();
@@ -35,11 +37,15 @@ export function HomeView(p: ViewProps) {
     const libs = items(r).filter((l) => !['music', 'books'].includes((l.CollectionType ?? '').toLowerCase()))
       .map((l): Entry => ({ kind: 'library', title: l.Name ?? 'Library', id: l.Id, type: (l.CollectionType ?? '').toLowerCase() }));
     // The tab under the cursor keeps the cursor when libraries are added.
-    const on = m.entries[m.nav], open = m.entries[m.section];
-    m.entries = [...before, ...libs, ...after];
-    const find = (e: Entry) => Math.max(0, m.entries.findIndex((x) => x.kind === e.kind && x.id === e.id));
-    m.nav = find(on); m.section = find(open);
+    arrange([...before, ...libs, ...after()]);
     redraw();
+  }
+
+  function arrange(entries: Entry[]) {
+    const on = m.entries[m.nav], open = m.entries[m.section];
+    m.entries = entries;
+    const find = (e: Entry) => Math.max(0, entries.findIndex((x) => x.kind === e.kind && x.id === e.id));
+    m.nav = find(on); m.section = find(open);
   }
 
   async function loadSection() {

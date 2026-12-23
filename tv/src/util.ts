@@ -62,3 +62,17 @@ export function deviceId() {
   if (!id) { id = randomHex(32); save('deviceId', id); }
   return id;
 }
+
+/** Every address worth trying for what someone typed, likeliest first; the same rules as the phone app's seerr_address.dart. */
+export function seerrAddresses(input: string): string[] {
+  const m = /^(https?:\/\/)?([^/]+)(\/.*)?$/i.exec(input.trim().split(/[?#]/)[0]);
+  if (!m || /^https?:$/i.test(m[2])) return [];
+  const [, scheme, host] = m, path = (m[3] ?? '').replace(/\/+$/, '');
+  const short = path.replace(/\/(login|setup|discover|requests|issues|users|profile|settings|movie|tv|api\/v1)(\/.*)?$/, '');
+  const port = /:\d+$/.test(host), name = /[a-z]/i.test(host) && host.includes('.') && host[0] !== '[';
+  const schemes = scheme?.toLowerCase() === 'https://' ? ['https://'] : scheme && port ? ['http://'] : name && !port ? ['https://', 'http://'] : ['http://', 'https://'];
+  const all: string[] = [];
+  for (const p of [path, short]) for (const s of schemes) all.push(s + host + p);
+  if (!port && schemes.length > 1) all.push(`http://${host}:5055`);
+  return all.filter((a, i) => all.indexOf(a) === i);
+}

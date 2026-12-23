@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -124,7 +125,7 @@ class _Detail extends ConsumerWidget {
                   child: const Text('Start over'),
                 ),
               if (item.type == 'Movie' || item.type == 'Episode')
-                DownloadButton(item: item, session: session),
+                if (!kIsWeb) DownloadButton(item: item, session: session),
               OutlinedButton.icon(
                 onPressed: () => showCastSheet(
                   context,

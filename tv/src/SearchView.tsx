@@ -24,7 +24,7 @@ export function SearchView(p: ViewProps) {
     m.seq++;
     Object.assign(m, { mode: p.payload.universe ? 'universe' : p.payload.seerr ? 'seerr' : 'search', query: '', grid: null, inGrid: false, tab: 0, open: null, status: 'Select the search box to find movies, shows and episodes.' });
     if (m.mode === 'universe') loadUniverses();
-    if (m.mode === 'seerr') { if (seerrConnected(loadSeerr())) discover('/api/v1/discover/trending'); else m.status = 'Seerr is not connected. Sign out, sign in again and complete step 3.'; }
+    if (m.mode === 'seerr') { if (seerrConnected(loadSeerr())) discover('/api/v1/discover/trending'); else m.status = 'Seerr is not connected. Connect it in Settings.'; }
     redraw();
   });
 

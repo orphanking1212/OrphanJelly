@@ -1,8 +1,9 @@
-import 'dart:io';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:window_manager/window_manager.dart'
     show WindowManager, NativeSizeToSize, SizeToNative;
+import '../core/platform.dart';
 
 /// Picture in picture outside the app. Android uses the system window, with
 /// its own rewind, play and forward buttons. Desktop shrinks the app window
@@ -17,7 +18,7 @@ class Pip {
     required Future<void> Function() onClosed,
     required void Function(String action) onAction,
   }) async {
-    if (Platform.isIOS) return;
+    if (Platform.isIOS || kIsWeb) return;
     if (!Platform.isAndroid) {
       supported = true;
       return;

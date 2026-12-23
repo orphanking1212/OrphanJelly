@@ -301,6 +301,28 @@ void main() {
       expect(find.text('Trending Movie'), findsOneWidget);
     });
 
+    testWidgets('home gets Movie Orphanage only while Seerr is connected',
+        (tester) async {
+      final repo = _MemorySettingsRepository();
+      await tester.pumpWidget(homeApp(repo: repo, api: _FakeSeerrApi()));
+      await _pumpFor(tester);
+      expect(find.text('Movie Orphanage'), findsNothing);
+      expect(find.text('Multiverse'), findsOneWidget);
+
+      final settings = ProviderScope.containerOf(
+              tester.element(find.byType(HomePage)))
+          .read(settingsProvider.notifier);
+      await settings.setSeerrConnection(url: 'https://s.example', apiKey: '');
+      await _pumpFor(tester);
+      expect(find.text('Movie Orphanage'), findsNothing); // not signed in yet
+      await settings.setSeerrSession(sessionCookie: 'c=1', userName: 'Alex');
+      await _pumpFor(tester);
+      expect(find.text('Movie Orphanage'), findsOneWidget);
+      await settings.setSeerrConnection(url: '', apiKey: '');
+      await _pumpFor(tester);
+      expect(find.text('Movie Orphanage'), findsNothing);
+    });
+
     testWidgets('main header hides on scroll down and returns on scroll up',
         (tester) async {
       final repo = _MemorySettingsRepository(

@@ -1,0 +1,19 @@
+# The OrphanJelly helper: serves the browser version and, if you want,
+# connects it to Seerr. Change the two addresses, then run:
+#   docker compose up -d
+services:
+  orphanjelly:
+    image: docker.io/library/nginx:stable-alpine
+    container_name: orphanjelly
+    restart: unless-stopped
+    ports:
+      - "8097:80"
+    environment:
+      # Your Jellyfin, as your TV or Xbox would reach it. Never "localhost".
+      JELLYFIN_URL: "http://192.168.1.10:8096"
+      # Your Seerr, at any address. Leave it empty if you do not use Seerr.
+      SEERR_URL: ""
+    volumes:
+      - ./orphanjelly:/orphanjelly:ro,z
+      - ./start.sh:/start.sh:ro,z
+    entrypoint: ["sh", "/start.sh"]

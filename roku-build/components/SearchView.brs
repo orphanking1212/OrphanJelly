@@ -88,7 +88,7 @@ sub onActivate()
     if ojSeerrConnected(m.seerr) then
       loadSeerr("/api/v1/discover/trending", {})
     else
-      m.status.text = "Seerr is not connected. Sign out, sign in again and complete step 3."
+      m.status.text = "Seerr is not connected. Connect it in Settings."
     end if
   end if
 end sub

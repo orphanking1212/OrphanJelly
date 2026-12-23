@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +7,7 @@ import '../core/startup/startup_repository.dart';
 import '../core/startup/system_requirements.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/orphan_widgets.dart';
+import 'seerr_connection_form.dart';
 import 'settings/settings_widgets.dart';
 import 'settings/theme_picker.dart';
 
@@ -23,14 +25,18 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
     'Welcome',
     'Branding',
     'System check',
+    'Movie requests (optional)',
     'Ready',
   ];
+
+  static final _last = _stepTitles.length - 1;
 
   int _step = 0;
   bool _useServerBranding = true;
   PersonalThemePreset _personalTheme = PersonalThemePreset.systemPreference;
   bool _applyRecommendations = true;
   bool _saving = false;
+  bool _seerrConnected = false;
 
   void _goBack() {
     if (_saving || _step == 0) return;
@@ -62,7 +68,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   }
 
   Future<void> _onPrimary(AsyncValue<SystemReport> report) async {
-    if (_step < 3) {
+    if (_step < _last) {
       setState(() => _step++);
       return;
     }
@@ -78,6 +84,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
   @override
   Widget build(BuildContext context) {
     final report = ref.watch(systemRequirementsProvider);
+    _seerrConnected = ref.watch(settingsProvider).value?.hasSeerrAuth ?? false;
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
 
@@ -181,13 +188,15 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
                                   ? () => _onPrimary(report)
                                   : null,
                               icon: Icon(
-                                _step == 3 ? Icons.check : Icons.arrow_forward,
+                                _step == _last ? Icons.check : Icons.arrow_forward,
                                 size: compact ? 18 : 24,
                               ),
                               label: Text(
-                                _step == 3
+                                _step == _last
                                     ? (_saving ? 'Saving...' : 'Finish setup')
-                                    : 'Continue',
+                                    : _step == 3 && !_seerrConnected
+                                        ? 'Skip for now'
+                                        : 'Continue',
                               ),
                             ),
                           ],
@@ -209,6 +218,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
       0 => _welcomeStep(),
       1 => _brandingStep(),
       2 => _systemStep(report),
+      3 => _seerrStep(),
       _ => _readyStep(report),
     };
   }
@@ -262,6 +272,35 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
             ),
           ],
         ),
+      ],
+    );
+  }
+
+  Widget _seerrStep() {
+    final theme = Theme.of(context);
+    final tokens = AppThemeTokens.of(context);
+    return Column(
+      key: const Key('onboarding-step-seerr'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Request movies and shows?',
+          style: theme.textTheme.headlineMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'If you use Seerr, connect it here and the home screen gets a Movie '
+          'Orphanage tab. No Seerr? Skip this: the tab stays away, and you '
+          'can connect one any time in Settings > Requests & Seerr.',
+          style: theme.textTheme.bodyLarge?.copyWith(
+            color: tokens.bodyText,
+            height: 1.4,
+          ),
+        ),
+        const SizedBox(height: 20),
+        const SeerrConnectionForm(showOpenButton: false),
       ],
     );
   }
@@ -428,7 +467,9 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
           boxed: true,
           title: 'Requirements',
           subtitle:
-              '${report.platformLabel} · ${report.architectureLabel} · ${report.cpuCores} cores',
+              kIsWeb
+                  ? report.platformLabel
+                  : '${report.platformLabel} · ${report.architectureLabel} · ${report.cpuCores} cores',
           children: [
             for (final check in report.checks) _CheckRow(check: check),
           ],
@@ -502,19 +543,24 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage> {
               label: 'Branding',
               value: branding,
             ),
-            SettingsInfoTile(
+            if (!kIsWeb) SettingsInfoTile(
               icon: Icons.memory,
               label: 'Hardware decoding',
               value: apply
                   ? report.recommendedHardwareDecode.label
                   : 'Keep current setting',
             ),
-            SettingsInfoTile(
+            if (!kIsWeb) SettingsInfoTile(
               icon: Icons.auto_fix_high,
               label: 'Video polish',
               value: apply
                   ? kVideoLevelLabels[report.recommendedVideoEnhance]
                   : 'Keep current setting',
+            ),
+            SettingsInfoTile(
+              icon: Icons.explore_outlined,
+              label: 'Movie requests',
+              value: _seerrConnected ? 'Seerr connected' : 'Not used',
             ),
             const SettingsInfoTile(
               icon: Icons.dns_outlined,

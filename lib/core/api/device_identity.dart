@@ -1,7 +1,9 @@
-import 'dart:io';
 import 'dart:math';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import '../browser.dart';
+import '../platform.dart';
 import '../theme/orphan_config.dart';
 
 /// Who this install is, as the Jellyfin server sees it. One shared id for
@@ -34,7 +36,9 @@ class DeviceIdentity {
     try {
       final info = DeviceInfoPlugin();
       String n = '';
-      if (Platform.isAndroid) {
+      if (kIsWeb) {
+        n = browserName;
+      } else if (Platform.isAndroid) {
         final android = await info.androidInfo;
         n = android.model;
         isTv = android.systemFeatures.any((f) =>

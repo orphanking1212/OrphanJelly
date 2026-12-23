@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../core/api/seerr_address.dart';
+import '../core/browser_setup.dart' show helperSeerr;
 import '../core/api/seerr_api.dart';
 import '../core/providers/seerr_providers.dart';
 import '../core/providers/settings_provider.dart';
@@ -48,7 +50,8 @@ class _SeerrConnectionFormState extends ConsumerState<SeerrConnectionForm> {
     super.initState();
     final current = ref.read(settingsProvider).value;
     if (current != null) {
-      _urlCtrl.text = current.seerrUrl;
+      _urlCtrl.text =
+          current.hasSeerrConnection ? current.seerrUrl : helperSeerr;
       _keyCtrl.text = current.seerrApiKey;
     }
   }
@@ -80,12 +83,38 @@ class _SeerrConnectionFormState extends ConsumerState<SeerrConnectionForm> {
       return;
     }
 
-    final url = normalizeSeerrUrl(rawUrl);
+    var url = normalizeSeerrUrl(rawUrl);
     setState(() {
       _busy = true;
       _message = null;
       _messageOk = null;
     });
+
+    SeerrStatus? found;
+    Object? problem;
+    try {
+      final answer =
+          await findSeerr(ref.read(seerrApiProvider), rawUrl, apiKey: apiKey);
+      url = answer.$1;
+      found = answer.$2;
+      if (apiKey.isNotEmpty) {
+        // Seerr greets anyone; only a real request proves the key.
+        await ref
+            .read(seerrApiProvider)
+            .requests(SeerrConfig(baseUrl: url, apiKey: apiKey), take: 1);
+      }
+    } catch (e) {
+      problem = e;
+    }
+    if (!mounted) return;
+    if (problem != null) {
+      setState(() {
+        _busy = false;
+        _messageOk = false;
+        _message = '$problem';
+      });
+      return;
+    }
 
     try {
       await ref.read(settingsProvider.notifier).setSeerrConnection(
@@ -104,35 +133,35 @@ class _SeerrConnectionFormState extends ConsumerState<SeerrConnectionForm> {
       return;
     }
 
-    final saved = ref.read(settingsProvider).value;
-    final config = SeerrConfig(
-      baseUrl: url,
-      apiKey: apiKey,
-      sessionCookie: saved?.seerrSessionCookie ?? '',
+    _invalidateSeerr();
+    if (!mounted) return;
+    final message = apiKey.isEmpty
+        ? 'Found Seerr v${found!.version}. Sign in below to finish.'
+        : 'Connected to Seerr v${found!.version}';
+    setState(() {
+      _busy = false;
+      _messageOk = true;
+      _message = message;
+    });
+    // A pop-up here would cover the sign-in button that comes next.
+    if (apiKey.isNotEmpty) ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(message)),
     );
-    try {
-      final status = await ref.read(seerrApiProvider).status(config);
-      _invalidateSeerr();
-      if (!mounted) return;
-      final message = 'Connected to Seerr v${status.version}';
-      setState(() {
-        _busy = false;
-        _messageOk = true;
-        _message = message;
+    widget.onConnected?.call();
+  }
+
+  Future<void> _disconnect() async {
+    await ref
+        .read(settingsProvider.notifier)
+        .setSeerrConnection(url: '', apiKey: '');
+    _edited = false;
+    _urlCtrl.clear();
+    _keyCtrl.clear();
+    _invalidateSeerr();
+    if (mounted) setState(() {
+        _message = null;
+        _messageOk = null;
       });
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text(message)),
-      );
-      widget.onConnected?.call();
-    } catch (e) {
-      ref.invalidate(seerrStatusProvider);
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _messageOk = false;
-        _message = 'Connection saved, but the test failed: $e';
-      });
-    }
   }
 
   Future<void> _login() async {
@@ -430,7 +459,7 @@ class _SeerrConnectionFormState extends ConsumerState<SeerrConnectionForm> {
     ref.listen(settingsProvider, (previous, next) {
       final value = next.value;
       if (value != null && !_edited) {
-        _urlCtrl.text = value.seerrUrl;
+        if (value.hasSeerrConnection) _urlCtrl.text = value.seerrUrl;
         _keyCtrl.text = value.seerrApiKey;
       }
     });
@@ -447,7 +476,7 @@ class _SeerrConnectionFormState extends ConsumerState<SeerrConnectionForm> {
           textInputAction: TextInputAction.next,
           decoration: const InputDecoration(
             labelText: 'Seerr server URL',
-            hintText: 'https://requests.example.com',
+            hintText: '192.168.1.10:5055 or https://requests.example.com',
             prefixIcon: Icon(Icons.link),
           ),
         ),
@@ -491,6 +520,13 @@ class _SeerrConnectionFormState extends ConsumerState<SeerrConnectionForm> {
                   : const Icon(Icons.link),
               label: Text(_busy ? 'Connecting...' : 'Save & test'),
             ),
+            if (configured)
+              TextButton.icon(
+                key: const Key('seerr-disconnect'),
+                onPressed: _busy ? null : _disconnect,
+                icon: const Icon(Icons.link_off),
+                label: const Text('Disconnect'),
+              ),
             if (widget.showOpenButton && configured)
               OutlinedButton.icon(
                 key: const Key('seerr-open-page'),
@@ -509,7 +545,9 @@ class _SeerrConnectionFormState extends ConsumerState<SeerrConnectionForm> {
         ),
         const SizedBox(height: 12),
         Text(
-          'Works with Overseerr, Jellyseerr and Seerr. The API key is optional: '
+          'Works with Overseerr, Jellyseerr and Seerr at any address: a computer '
+          'or Docker (usually port 5055), your own domain, or a sub-folder. '
+          'The API key is optional: '
           'save the server URL and sign in with Jellyfin or a local account.',
           style: theme.textTheme.bodySmall?.copyWith(
             color: tokens.muted,

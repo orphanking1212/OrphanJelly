@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -83,7 +84,7 @@ class ProfilesPage extends ConsumerWidget {
             onPressed: () => openRequestAccount(context),
           ),
           // Downloads play without a server, so they open from here too.
-          TextButton.icon(
+          if (!kIsWeb) TextButton.icon(
             key: const Key('servers-downloads'),
             icon: const Icon(Icons.download),
             label: const Text('Downloads'),

@@ -3,3 +3,4 @@ export const moreKey = 'Right';
 export const homeServer = '';
 export const inBrowser = false;
 export function closeApp() {}
+export const homeSeerr = '';

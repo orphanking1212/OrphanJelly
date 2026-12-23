@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/server_profile.dart';
 
 class StoredSession {
@@ -17,28 +19,33 @@ class StoredSession {
 
 /// Stores the login token in the system keyring (KDE Wallet / libsecret).
 /// Every call is wrapped so a missing keyring never crashes the app.
+/// Browsers have no keyring, and only offer encryption on https pages, so
+/// there it is kept the way Jellyfin's own web page keeps it.
 class SessionStorage {
   static const _key = 'orphanjelly_session';
   final FlutterSecureStorage _store = FlutterSecureStorage();
 
+  Future<void> _write(String value) async => kIsWeb
+      ? (await SharedPreferences.getInstance()).setString(_key, value)
+      : _store.write(key: _key, value: value);
+
   Future<void> save(ServerProfile profile, String token, String userId,
       String userName) async {
     try {
-      await _store.write(
-        key: _key,
-        value: jsonEncode({
+      await _write(jsonEncode({
           'profile': profile.toJson(),
           'token': token,
           'userId': userId,
           'userName': userName,
-        }),
-      );
+        }));
     } catch (_) {}
   }
 
   Future<StoredSession?> load() async {
     try {
-      final raw = await _store.read(key: _key);
+      final raw = kIsWeb
+          ? (await SharedPreferences.getInstance()).getString(_key)
+          : await _store.read(key: _key);
       if (raw == null) return null;
       final m = jsonDecode(raw) as Map<String, dynamic>;
       return StoredSession(
@@ -54,7 +61,9 @@ class SessionStorage {
 
   Future<void> clear() async {
     try {
-      await _store.delete(key: _key);
+      kIsWeb
+          ? await (await SharedPreferences.getInstance()).remove(_key)
+          : await _store.delete(key: _key);
     } catch (_) {}
   }
 }

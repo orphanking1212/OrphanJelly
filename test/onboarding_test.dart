@@ -149,6 +149,9 @@ void main() {
 
     await tester.tap(find.byKey(const Key('onboarding-primary')));
     await tester.pumpAndSettle();
+    expect(find.text('Skip for now'), findsOneWidget); // Seerr
+    await tester.tap(find.byKey(const Key('onboarding-primary')));
+    await tester.pumpAndSettle();
     expect(find.text('Ready to go'), findsOneWidget);
     expect(
       find.text('Personal choice · UwU Japanese Theme'),
@@ -196,6 +199,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('onboarding-primary')));
     await tester.pumpAndSettle();
+    expect(find.text('Skip for now'), findsOneWidget); // Seerr
+    await tester.tap(find.byKey(const Key('onboarding-primary')));
+    await tester.pumpAndSettle();
 
     expect(find.text('Server branding'), findsOneWidget);
     expect(find.text('Keep current setting'), findsNWidgets(2));
@@ -237,6 +243,8 @@ void main() {
     await tester.tap(find.byKey(const Key('onboarding-primary')));
     await tester.pumpAndSettle();
     expect(find.text('System check'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('onboarding-primary')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('onboarding-primary')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('onboarding-primary')));
