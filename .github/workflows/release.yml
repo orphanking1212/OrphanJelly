@@ -111,6 +111,7 @@ jobs:
           sleep 25
           screencapture -x screen-macos.png || true
           pgrep -fl "$APP/Contents/MacOS"
+          pkill -f "$APP/Contents/MacOS"
       - name: Open the iPhone app in a simulator
         if: github.event_name == 'push' && matrix.target == 'ios'
         run: |
@@ -123,6 +124,7 @@ jobs:
           sleep 30
           xcrun simctl io "$ID" screenshot screen-ios.png
           xcrun simctl spawn "$ID" launchctl list | grep "$BUNDLE"
+          xcrun simctl shutdown all
       # The same walk through the app on every system, see integration_test/.
       - name: Test server
         if: github.event_name == 'push'

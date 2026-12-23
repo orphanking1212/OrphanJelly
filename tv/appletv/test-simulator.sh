@@ -19,7 +19,7 @@ call POST /Startup/Configuration '{"UICulture":"en-US","MetadataCountryCode":"US
 call GET /Startup/User >/dev/null; call POST /Startup/User '{"Name":"tvtest","Password":"tvtest"}'; call POST /Startup/RemoteAccess '{"EnableRemoteAccess":true,"EnableAutomaticPortMapping":false}'; call POST /Startup/Complete
 R=$(call POST /Users/AuthenticateByName '{"Username":"tvtest","Pw":"tvtest"}'); A="$A, Token=\"$(jq -r .AccessToken <<<"$R")\""
 call POST "/Library/VirtualFolders?name=Films&collectionType=movies&refreshLibrary=true" "{\"LibraryOptions\":{\"PathInfos\":[{\"Path\":\"$M/Films\"}]}}"
-for i in $(seq 40); do n=$(call GET "/Items?recursive=true&includeItemTypes=Movie" | jq -r .TotalRecordCount); [ "$n" = 2 ] && break; sleep 1; done; check "test server has two films ($n)" $([ "$n" = 2 ] && echo 1 || echo 0)
+for i in $(seq 120); do n=$(call GET "/Items?recursive=true&includeItemTypes=Movie" | jq -r .TotalRecordCount); [ "$n" = 2 ] && break; [ $((i % 30)) = 15 ] && call POST /Library/Refresh; sleep 1; done; check "test server has two films ($n)" $([ "$n" = 2 ] && echo 1 || echo 0)
 TV=$(xcrun simctl list devices available | grep -m1 'Apple TV' | grep -oE '[0-9A-F-]{36}'); xcrun simctl bootstatus "$TV" -b >/dev/null
 xcrun simctl install "$TV" "$APP"; xcrun simctl launch "$TV" $ID; sleep 25; xcrun simctl io "$TV" screenshot "$OUT/1-first-start.png"
 xcrun simctl terminate "$TV" $ID
