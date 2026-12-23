@@ -60,7 +60,7 @@ Send videos to **Roku, Chromecast, DLNA TVs** and other Jellyfin apps. Roku need
 
 ## What each version can do
 
-| Feature | Phones | Windows, Mac, Linux, Pi | Xbox and browsers | Roku and TV apps |
+| Feature | Phones, tablets, Google TV | Windows, Mac, Linux, Pi | Xbox and browsers | Roku and TV apps |
 | --- | :-: | :-: | :-: | :-: |
 | The Multiverse | ✅ star map | ✅ star map | ✅ star map | ✅ timeline |
 | Send to Minecraft | ✅ | ✅ | ✅ | – |
@@ -68,7 +68,7 @@ Send videos to **Roku, Chromecast, DLNA TVs** and other Jellyfin apps. Roku need
 | Video polish | ✅ light | ✅ full | ✅ | – |
 | Send videos to a TV | ✅ | ✅ | other Jellyfin apps | receives them |
 | Downloads for offline | ✅ | ✅ | – | – |
-| Picture in picture | ✅ | ✅ | where the browser can | – |
+| Picture in picture | ✅ phones and tablets | ✅ | where the browser can | – |
 | Watch together (SyncPlay) | ✅ | ✅ | ✅ | ✅ |
 | Request movies (Seerr, optional) | ✅ | ✅ | ✅ with the helper | ✅ |
 | Skip intros, recaps and credits | ✅ | ✅ | ✅ | ✅ |
@@ -96,7 +96,7 @@ OrphanJelly is a hobby project made with a lot of help from AI. If your device's
 
 ## How well tested is it?
 
-The same walk through the app runs automatically on Android, iPhone, iPad, Windows, Mac and Linux: setup, sign-in, three kinds of video, pausing, jumping, picture in picture, night mode and Seerr. The TV apps were tested on LG's, Samsung's, Amazon's and Apple's virtual TVs, and the browser version in Chrome posing as an Xbox.
+The same walk through the app runs automatically on Android, Google TV, iPhone, iPad, Windows, Mac and Linux: setup, sign-in, three kinds of video, pausing, jumping, picture in picture, night mode and Seerr. The TV apps were tested on LG's, Samsung's, Amazon's and Apple's virtual TVs, and the browser version in Chrome posing as an Xbox.
 
 **Not tried on the real thing yet:** Xbox, Apple TV, Raspberry Pi, GrapheneOS, iPhone, LG, Samsung and Vega OS TVs. If you have one, please [tell us](https://github.com/orphanking1212/OrphanJelly/issues) how it went.
 
