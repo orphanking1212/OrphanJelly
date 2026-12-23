@@ -22,4 +22,9 @@ p=sys.argv[1]; m=json.load(open(p))
 m.append({"family":"Roboto","fonts":[{"asset":"fonts/Roboto-Regular.ttf"},{"asset":"fonts/Roboto-Medium.ttf","weight":500},{"asset":"fonts/Roboto-Bold.ttf","weight":700}]})
 json.dump(m,open(p,'w'))
 P
+# Titles in other scripts: the pieces Flutter would fetch from Google, served from here instead. A page only loads what it shows.
+grep -oE '"[a-z0-9]+/v[0-9]+/[A-Za-z0-9_.-]+\.(woff2|ttf|otf)"' $A/main.dart.js | tr -d '"' | sort -u > build/webfonts.txt
+W=build/webfonts; mkdir -p $W
+(cd $W && xargs -P 16 -I{} sh -c '[ -s "{}" ] || curl -sf --retry 3 --create-dirs -o "{}" "https://fonts.gstatic.com/s/{}"' < ../webfonts.txt)
+mkdir -p $A/fonts; (cd $W && tar cf - -T ../webfonts.txt) | tar xf - -C $A/fonts
 du -sh $O

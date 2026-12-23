@@ -119,7 +119,7 @@ void main() {
     FocusManager.instance.primaryFocus?.unfocus();
     await tap(find.text('Log in'));
     check('home shows the films', await until(() => seen(find.textContaining('Copper Moon')), 30));
-    check('no requests tab without Seerr', !seen(find.text('Movie Orphanage')));
+    check('no requests tab without Seerr', !seen(find.textContaining(RegExp(r'^(Movie )?Orphanage$'))));
 
     // ---- playing, driven from the server like a phone would
     final login = await api('POST', '/Users/AuthenticateByName', {'Username': user, 'Pw': user});
@@ -244,12 +244,18 @@ void main() {
     FocusManager.instance.primaryFocus?.unfocus();
     await tap(find.byKey(const Key('seerr-save-test')));
     check('Seerr connects without http in the address', await until(() => seen(find.byKey(const Key('seerr-disconnect'))) && seen(find.byKey(const Key('seerr-open-page'))), 25));
-    for (var i = 0; i < 3 && !seen(find.text('Movie Orphanage').hitTestable()); i++) {
-      await t.binding.handlePopRoute();
-      await t.pump(const Duration(milliseconds: 700));
+    // Phones shorten the tab's name.
+    final tab = find.textContaining(RegExp(r'^(Movie )?Orphanage$'));
+    for (var i = 0; i < 3 && !seen(tab.hitTestable()); i++) {
+      final back = find.byType(BackButton);
+      if (seen(back.hitTestable())) {
+        await tap(back);
+      } else {
+        await tap(find.byIcon(Icons.arrow_back), 2);
+      }
     }
-    check('requests tab appears on home', await until(() => seen(find.text('Movie Orphanage'))));
-    await tap(find.text('Movie Orphanage'));
+    check('requests tab appears on home', await until(() => seen(tab)));
+    await tap(tab);
     check('requests load', await until(() => seen(find.textContaining('Glass City')), 20));
     await seerr.close(force: true);
     // ignore: avoid_print

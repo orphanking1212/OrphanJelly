@@ -1,67 +1,120 @@
+<div align="center">
+
+<img src="web/icons/Icon-192.png" width="96" alt="">
+
 # OrphanJelly
 
-A Jellyfin client for phones, computers, TVs, Roku and Xbox, with direct
-local-network playback to Roku channels (no Google Cast required).
+**Your own movies and shows, on every screen you have.**<br>
+A free player for [Jellyfin](https://jellyfin.org) servers. No subscription, no ads, no tracking.
 
-**Want to install it? Go to the [step-by-step guides](docs/install/README.md): one for every device, written for beginners.**
+[**⬇ Download**](https://github.com/orphanking1212/OrphanJelly/releases/latest) &nbsp;·&nbsp;
+[**📖 Install guides, step by step**](docs/install/README.md) &nbsp;·&nbsp;
+[**🐞 Report a problem**](https://github.com/orphanking1212/OrphanJelly/issues)
 
-## What's here
+<img src="docs/images/multiverse.jpg" width="880" alt="The Multiverse: a library shown as a map of galaxies, one for each film series">
 
-- Flutter app (`lib/`) targeting Android, desktop and mobile.
-- `roku-build/` – standalone BrightScript Jellyfin channel for Roku with a
-  direct-connection control bridge for the Flutter app. See
-  [`roku-build/README.md`](roku-build/README.md) for features, sideloading and
-  the bridge protocol.
-- `tv/` – the same app as the Roku channel for LG, Samsung, Vega OS Fire TVs,
-  Apple TV and web browsers (Hisense, Vizio, Xbox and more); see
-  [`tv/README.md`](tv/README.md).
-- `browser/` – the main app and the TV app for browsers and the Xbox, with an
-  optional Docker helper that also connects Seerr.
-- Older minimal Roku receiver reference in `roku/` (not the full channel).
+</div>
 
-## Flutter app
+## What makes it different
+
+### 🌌 The Multiverse
+Your library becomes a star map. Marvel, Star Wars, Middle-earth and dozens more each get their own galaxy, and OrphanJelly sorts the films by itself. Fly in, watch a whole saga in **story order or release order**, and see how far you are.
+
+### ⛏️ Movie night in Minecraft
+Send a film from your phone or PC to a screen **inside your Minecraft world**, for everyone on the server. It starts where you left off. Needs the [Jellywater add-on](https://github.com/orphanking1212/waterframes/releases) for the WaterFrames mod.
+
+### 🌙 Voice and night mode
+Explosions too loud, whispers too quiet? **Voice boost** lifts the dialogue. **Night mode** makes speech, quiet scenes and explosions about equally loud. In our test scene the gap between whispers and explosions shrank from 28 to 5 decibels.
+
+### ✨ Video polish
+Old or heavily compressed files look cleaner: less noise, smoother skies, a touch of sharpening. It runs on your device, so your server has nothing extra to do.
+
+### 📺 Your phone finds your TV
+Send videos to **Roku, Chromecast, DLNA TVs** and other Jellyfin apps. Roku needs no Google account or cloud: phone and Roku talk directly.
+
+<table><tr>
+<td><img src="docs/images/galaxy.jpg" alt="One galaxy up close"></td>
+<td><img src="docs/images/home.jpg" alt="Home screen on a computer"></td>
+<td><img src="docs/images/tv.jpg" alt="Home screen on a TV"></td>
+</tr></table>
+
+## Where it runs
+
+| | Device | Which look | Guide |
+| --- | --- | --- | --- |
+| 📱 | **Android**, **GrapheneOS** | Full app | [Install](docs/install/android.md) |
+| 📱 | **iPhone, iPad** | Full app | [Install](docs/install/iphone.md) |
+| 💻 | **Windows** | Full app | [Install](docs/install/windows.md) |
+| 💻 | **Mac** | Full app | [Install](docs/install/mac.md) |
+| 🐧 | **Linux, Steam Deck** | Full app | [Install](docs/install/linux.md) |
+| 🍓 | **Raspberry Pi** | Full app | [Install](docs/install/raspberry-pi.md) |
+| 📺 | **Google TV, Android TV, older Fire TV** | Full app | [Install](docs/install/android-tv.md) |
+| 🎮 | **Xbox**, Chromebook, any computer's browser | Full app | [Install](docs/install/browser.md) |
+| 📺 | **Roku** | TV app | [Install](docs/install/roku.md) |
+| 📺 | **LG** | TV app | [Install](docs/install/lg.md) |
+| 📺 | **Samsung** | TV app | [Install](docs/install/samsung.md) |
+| 📺 | **New Fire TV** (Vega OS) | TV app | [Install](docs/install/fire-tv-vega.md) |
+| 📺 | **Apple TV** | TV app | [Install](docs/install/apple-tv.md) |
+| 📺 | **Hisense, Vizio, Philips, Panasonic** and others with a browser | TV app | [Install](docs/install/browser.md) |
+
+## What each version can do
+
+| Feature | Phones | Windows, Mac, Linux, Pi | Xbox and browsers | Roku and TV apps |
+| --- | :-: | :-: | :-: | :-: |
+| The Multiverse | ✅ star map | ✅ star map | ✅ star map | ✅ timeline |
+| Send to Minecraft | ✅ | ✅ | ✅ | – |
+| Voice boost and night mode | ✅ | ✅ | ✅ | – |
+| Video polish | ✅ light | ✅ full | ✅ | – |
+| Send videos to a TV | ✅ | ✅ | other Jellyfin apps | receives them |
+| Downloads for offline | ✅ | ✅ | – | – |
+| Picture in picture | ✅ | ✅ | where the browser can | – |
+| Watch together (SyncPlay) | ✅ | ✅ | ✅ | ✅ |
+| Request movies (Seerr, optional) | ✅ | ✅ | ✅ with the helper | ✅ |
+| Skip intros, recaps and credits | ✅ | ✅ | ✅ | ✅ |
+| Next episode by itself | ✅ | ✅ | ✅ | ✅ |
+| Find subtitles online | ✅ | ✅ | ✅ | ✅ |
+| 15 themes | ✅ | ✅ | ✅ | ✅ |
+| Build your own home screen | ✅ | ✅ | ✅ | – |
+| Game controller | ✅ | ✅ | ✅ | remote |
+| Quick Connect, no typing | ✅ | ✅ | ✅ | ✅ |
+
+## Compared with others
+
+| | OrphanJelly | Official Jellyfin apps | Netflix, Disney+ and co. |
+| --- | :-: | :-: | :-: |
+| Plays your own files, no monthly fee | ✅ | ✅ | ❌ |
+| Library as a universe map with story order | ✅ | ❌ | ❌ |
+| Plays inside Minecraft | ✅ | ❌ | ❌ |
+| Boosts dialogue, evens out loud scenes | ✅ | some apps | some services |
+| Cleans up noisy video on your device | ✅ | ❌ | ❌ |
+| Requesting new titles built in | ✅ | ❌ | ❌ |
+| Watch together | ✅ | most apps | some services |
+| In your device's app store | ❌ | ✅ | ✅ |
+
+OrphanJelly is a hobby project made with a lot of help from AI. If your device's official Jellyfin app does all you need, it is a fine choice too.
+
+## How well tested is it?
+
+The same walk through the app runs automatically on Android, iPhone, iPad, Windows, Mac and Linux: setup, sign-in, three kinds of video, pausing, jumping, picture in picture, night mode and Seerr. The TV apps were tested on LG's, Samsung's, Amazon's and Apple's virtual TVs, and the browser version in Chrome posing as an Xbox.
+
+**Not tried on the real thing yet:** Xbox, Apple TV, Raspberry Pi, GrapheneOS, iPhone, LG, Samsung and Vega OS TVs. If you have one, please [tell us](https://github.com/orphanking1212/OrphanJelly/issues) how it went.
+
+## For developers
+
+| Folder | What is inside |
+| --- | --- |
+| `lib/` | The full app (Flutter) for phones, computers and browsers |
+| `roku-build/` | The Roku channel (BrightScript), [more](roku-build/README.md) |
+| `tv/` | The same TV app for LG, Samsung, Vega OS, Apple TV and browsers (React Native), [more](tv/README.md) |
+| `browser/` | Packs the browser version with its Docker helper |
+| `packages/` | media_kit's packages, pointed at the full player builds |
+| `integration_test/` | The walk through the app that runs on every system |
 
 ```bash
-flutter pub get
-flutter run
+flutter pub get && flutter run      # start the full app
+flutter analyze && flutter test     # check it
 ```
 
-Checks:
+## Licence
 
-```bash
-flutter analyze
-flutter test
-```
-
-### Casting / connecting to a Roku
-
-Open a movie or episode and choose the Cast action. The app discovers Roku
-devices on the local network over SSDP, launches the sideloaded OrphanJelly
-channel with the stream URL over ECP, and controls playback through a local
-HTTP bridge hosted by the app. If the bridge is not reachable, it falls back to
-ECP input commands and media-player queries. See
-[`roku-build/README.md`](roku-build/README.md#direct-connection-from-orphanjelly-no-casting)
-for the full flow and protocol.
-
-### Desktop shortcut
-
-Extract the download where you want to keep it, then run `./add-shortcut.sh` on
-Linux or double-click `Add shortcuts.cmd` on Windows. It puts OrphanJelly in the
-app menu and on the desktop. Use `--remove` (Linux) or `/remove` (Windows) to
-undo it.
-
-### Playing on frames in Minecraft
-
-With the Jellywater add-on for the [WaterFrames](https://github.com/SrRapero720/waterframes)
-mod, open Settings > WaterFrames and enter the code the game shows (press J in
-the game). While the game runs, titles and the player have a Send to WaterFrames
-button.
-
-## Roku channel
-
-The full channel lives in [`roku-build/`](roku-build). It supports a three-step
-setup (Jellyfin server connect, Jellyfin login or Quick Connect, optional
-Overseerr/Jellyseerr/Seerr login), libraries, home rows, search, details,
-playback, resume, favorites/watched, audio/subtitle tracks, progress reporting
-and next episode. Build and sideload instructions are in
-[`roku-build/README.md`](roku-build/README.md#sideloading).
+[GPL-3.0](LICENSE). You may use, change and share it, as long as your version stays open too. The video player inside is [mpv](https://mpv.io) with [FFmpeg](https://ffmpeg.org), through [media_kit](https://github.com/media-kit/media-kit). Film and brand names belong to their owners. OrphanJelly is not affiliated with Jellyfin or any streaming service.
