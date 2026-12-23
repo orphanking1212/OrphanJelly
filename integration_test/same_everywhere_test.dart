@@ -165,7 +165,7 @@ void main() {
       check('pauses', await until(() => video()?.controller.player.state.playing == false));
       await tell('/Unpause');
       await tell('/Seek?seekPositionTicks=700000000');
-      check('jumps', await until(() => shown().inSeconds >= 70, 25));
+      check('jumps and plays on', await until(() => shown() > const Duration(seconds: 71), 25));
 
       Future<void> controls() async {
         if (seen(find.byIcon(Icons.info_outline).hitTestable())) return;
