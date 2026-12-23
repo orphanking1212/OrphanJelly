@@ -44,4 +44,4 @@ Then add `http://` in front and `:8096` behind.
 
 ## What has been tested
 
-Android and Linux run on real devices. LG, Samsung, Fire TV (Vega OS) and Apple TV were tested on the makers' virtual devices, and the browser version in Chrome on a PC. If something is wrong on your real device, please [open an issue](https://github.com/orphanking1212/OrphanJelly/issues) and say which model you have.
+See [the main page](../../README.md#how-well-tested-is-it). If something is wrong on your device, please [open an issue](https://github.com/orphanking1212/OrphanJelly/issues) and say which model you have.

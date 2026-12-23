@@ -17,6 +17,10 @@ Apple only allows apps that are signed. The download is **not** signed, so you s
 7. Open OrphanJelly and allow **local network** access.
 8. Continue with [First start](first-start.md).
 
+## Picture in picture
+
+While a video plays, tap the **Picture in picture over other apps** button at the top. The small window stays while you use other apps. iPhones do not open it by themselves when you leave the app.
+
 ## Problems
 
 | What you see | Try this |

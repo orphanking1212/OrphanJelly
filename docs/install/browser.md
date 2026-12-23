@@ -74,7 +74,7 @@ Unpack the new zip over the old folder. With Docker, keep your `docker-compose.y
 
 ## What a browser cannot do
 
-Downloads, casting to TVs (other open Jellyfin apps still work), and the video polish and voice settings. Your server converts videos the browser cannot play.
+Save downloads, or search your home for a Roku or Chromecast (other open Jellyfin apps still show up). Voice boost, night mode and video polish do work, on the Xbox too; if a browser is too weak for the polish, the normal picture stays. Your server converts videos the browser cannot play.
 
 ## Problems
 
