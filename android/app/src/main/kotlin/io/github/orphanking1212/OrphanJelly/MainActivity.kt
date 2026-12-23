@@ -1,4 +1,4 @@
-package com.orphanflix.orphanjelly
+package io.github.orphanking1212.OrphanJelly
 
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
@@ -162,6 +162,6 @@ class MainActivity : FlutterActivity(), GamepadsCompatibleActivity {
     }
 
     companion object {
-        private const val PIP_ACTION = "com.orphanflix.orphanjelly.PIP"
+        private const val PIP_ACTION = "io.github.orphanking1212.OrphanJelly.PIP"
     }
 }
