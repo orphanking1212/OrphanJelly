@@ -124,5 +124,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: trial-${{ matrix.target }}
-          path: screen-*.png
+          path: |
+            screen-*.png
+            OrphanJelly-*
           if-no-files-found: ignore

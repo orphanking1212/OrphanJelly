@@ -473,7 +473,9 @@ end sub
 
 sub onPollerTick(ev)
   poller = ev.getRoSGNode()
-  if poller = invalid or poller <> m.poller then return
+  ' Comparing two nodes with <> halts the whole channel.
+  if poller = invalid or m.poller = invalid then return
+  if not poller.isSameNode(m.poller) then return
   cmds = poller.commands
   if cmds = invalid or type(cmds) <> "roArray" then return
   for each c in cmds
