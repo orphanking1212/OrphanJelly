@@ -48,8 +48,7 @@ dependency_overrides:
     path: packages/media_kit_libs_macos_video
   media_kit_libs_windows_video:
     path: packages/media_kit_libs_windows_video
+  # The git version used before (freeKC/media-kit 5c53369) with one Linux fix: closing
+  # a video freed its picture while it could still be drawn, which could crash the app.
   media_kit_video:
-    git:
-      url: https://github.com/freeKC/media-kit.git
-      ref: 5c533691f0f1d75747b5cdad2456cc09de91ec9b
-      path: media_kit_video
+    path: packages/media_kit_video
