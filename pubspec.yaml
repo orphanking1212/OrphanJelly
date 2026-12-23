@@ -48,6 +48,10 @@ dependency_overrides:
     path: packages/media_kit_libs_macos_video
   media_kit_libs_windows_video:
     path: packages/media_kit_libs_windows_video
+  # media_kit 1.2.6 with one fix: yes/no settings such as pause were passed as one byte
+  # where mpv reads four, so now and then one could be ignored.
+  media_kit:
+    path: packages/media_kit
   # The git version used before (freeKC/media-kit 5c53369) with one Linux fix: closing
   # a video freed its picture while it could still be drawn, which could crash the app.
   media_kit_video:
