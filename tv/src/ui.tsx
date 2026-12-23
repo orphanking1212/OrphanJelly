@@ -1,4 +1,4 @@
-import { memo, useEffect, useReducer, useRef, type ReactNode } from 'react';
+import { memo, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Image, Platform, StyleSheet, Text, View } from 'react-native';
 import { look } from './theme';
 
@@ -33,17 +33,40 @@ export function Txt({ x = 0, y = 0, w, h, s = 'small', b, c, align = 'left', mid
 export const Pic = ({ x = 0, y = 0, w, h, src, fit = 'cover' }: Place & { src: string | number; fit?: 'cover' | 'contain' | 'stretch' }) =>
   src === '' ? null : <Image source={typeof src === 'string' && /^(https?|data):/.test(src) ? { uri: src } : src} resizeMode={fit} style={{ position: 'absolute', left: u(x), top: u(y), width: u(w), height: u(h) }} />;
 
-/** Glides to its place when the place changes. The first place is a plain position: Fire TV ignores the start of a transform. */
-export function Slide({ x = 0, y = 0, ms = 160, children }: { x?: number; y?: number; ms?: number; children?: ReactNode }) {
-  const from = useRef({ x, y }).current;
-  const v = useRef<Animated.ValueXY | null>(null);
-  if (!v.current) v.current = new Animated.ValueXY({ x: 0, y: 0 });
+/** Runs from 0 to 1 again each time the key changes. Fire TV never shows React Native's own animations, so this one draws every step. */
+function useSteps(key: string, ms: number) {
+  const [at, setAt] = useState(1), first = useRef(true);
   useEffect(() => {
-    const a = Animated.timing(v.current!, { toValue: { x: u(x - from.x), y: u(y - from.y) }, duration: ms, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web' });
+    if (first.current) { first.current = false; return; }
+    const begin = Date.now();
+    let frame = 0;
+    const step = () => { const p = Math.min(1, (Date.now() - begin) / ms); setAt(p); if (p < 1) frame = requestAnimationFrame(step); };
+    step();
+    return () => cancelAnimationFrame(frame);
+  }, [key]);
+  return at;
+}
+
+type SlideProps = { x?: number; y?: number; ms?: number; children?: ReactNode };
+/** Glides to its place when the place changes. */
+export const Slide = Platform.OS === 'web' ? WebSlide : StepSlide;
+function StepSlide({ x = 0, y = 0, ms = 160, children }: SlideProps) {
+  const from = useRef({ x, y }), shown = useRef({ x, y }), to = useRef({ x, y });
+  const moved = to.current.x !== x || to.current.y !== y;
+  if (moved) { from.current = shown.current; to.current = { x, y }; }
+  const at = useSteps(`${x},${y}`, ms), p = moved ? 0 : 1 - Math.pow(1 - at, 3);
+  shown.current = { x: from.current.x + (x - from.current.x) * p, y: from.current.y + (y - from.current.y) * p };
+  return <View style={{ position: 'absolute', left: u(shown.current.x), top: u(shown.current.y) }}>{children}</View>;
+}
+function WebSlide({ x = 0, y = 0, ms = 160, children }: SlideProps) {
+  const v = useRef<Animated.ValueXY | null>(null);
+  if (!v.current) v.current = new Animated.ValueXY({ x: x * screen.k, y: y * screen.k });
+  useEffect(() => {
+    const a = Animated.timing(v.current!, { toValue: { x: x * screen.k, y: y * screen.k }, duration: ms, easing: Easing.out(Easing.cubic), useNativeDriver: false });
     a.start();
     return () => a.stop();
   }, [x, y]);
-  return <Animated.View style={{ position: 'absolute', left: u(from.x), top: u(from.y), transform: v.current.getTranslateTransform() }}>{children}</Animated.View>;
+  return <Animated.View style={{ position: 'absolute', left: 0, top: 0, transform: v.current.getTranslateTransform() }}>{children}</Animated.View>;
 }
 
 export function Backdrop() {
@@ -248,13 +271,6 @@ export function Overlay() {
 
 /** Fades away when out is set, and is back at once when it is not. */
 export function Fade({ out, children }: { out: boolean; children?: ReactNode }) {
-  const v = useRef<Animated.Value | null>(null);
-  if (!v.current) v.current = new Animated.Value(1);
-  useEffect(() => {
-    if (!out) { v.current!.setValue(1); return; }
-    const a = Animated.timing(v.current!, { toValue: 0, duration: 600, useNativeDriver: Platform.OS !== 'web' });
-    a.start();
-    return () => a.stop();
-  }, [out]);
-  return <Animated.View style={{ position: 'absolute', left: 0, top: 0, opacity: v.current }}>{children}</Animated.View>;
+  const at = useSteps(String(out), 600);
+  return <View style={{ position: 'absolute', left: 0, top: 0, opacity: out ? 1 - at : 1 }}>{children}</View>;
 }
