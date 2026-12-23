@@ -1,5 +1,6 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import '../browser.dart' show inShell, pageOrigin;
 
 /// Normalizes a Seerr server address so it can be used as an API base URL.
 String normalizeSeerrUrl(String input) {
@@ -290,7 +291,9 @@ class SeerrApi implements SeerrApiClient {
     final headers = <String, String>{'Accept': 'application/json'};
     // A signed-in user session takes precedence over the admin API key so
     // requests are attributed to the signed-in account.
-    if (kIsWeb && config.hasSession) {
+    if (inShell && config.hasSession) {
+      headers['X-OJ-Cookie'] = config.sessionCookie.trim();
+    } else if (kIsWeb && config.hasSession) {
       // The browser keeps and sends the sign-in itself.
     } else if (config.hasSession) {
       headers['Cookie'] = config.sessionCookie.trim();
@@ -299,7 +302,8 @@ class SeerrApi implements SeerrApiClient {
     }
     return Dio(
       BaseOptions(
-        baseUrl: base,
+        baseUrl:
+            inShell ? '$pageOrigin/net/${base.replaceFirst('://', '/')}' : base,
         connectTimeout: timeout,
         receiveTimeout: timeout,
         headers: headers,
@@ -338,9 +342,10 @@ class SeerrApi implements SeerrApiClient {
         statusCode: status,
       );
     }
-    if (error.type == DioExceptionType.connectionError) {
+    if (error.type == DioExceptionType.connectionError ||
+        (inShell && status == 502)) {
       throw SeerrApiException(
-        kIsWeb
+        kIsWeb && !inShell
             ? 'This page may not talk to that address. Ask whoever set it up to '
                 'add Seerr to the OrphanJelly helper (see its guide).'
             : 'Could not connect to the Seerr server.',
@@ -440,7 +445,9 @@ class SeerrApi implements SeerrApiClient {
     );
     // Browsers hide the sign-in from the page but do send it.
     final cookie = extractSeerrSessionCookie(response.headers.map) ??
-        (kIsWeb ? 'connect.sid=browser' : null);
+        extractSeerrSessionCookie(
+            {'set-cookie': response.headers['x-oj-set-cookie'] ?? const []}) ??
+        (kIsWeb && !inShell ? 'connect.sid=browser' : null);
     if (cookie == null) {
       throw const SeerrApiException(
         'Signed in, but the Seerr server did not return a session cookie.',

@@ -7,6 +7,7 @@ Future<LiveSocket> openSocket(String url, Map<String, String> headers) =>
 
 const String browserName = '';
 const String pageOrigin = '';
+const bool inShell = false;
 bool browserPlays(String type) => false;
 void browserFullscreen(bool on) {}
 void guardBack(void Function() onBack) {}

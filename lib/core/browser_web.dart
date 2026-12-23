@@ -56,6 +56,10 @@ final String browserName = () {
 
 final String pageOrigin = web.window.location.origin;
 
+/// Inside the Xbox app, which sends requests the page itself may not send:
+/// `<pageOrigin>/net/http/<host>/...`, see xbox/MainPage.xaml.cs.
+final bool inShell = globalContext.has('ojShell');
+
 final _probe = web.HTMLVideoElement();
 bool browserPlays(String type) => _probe.canPlayType(type).isNotEmpty;
 
