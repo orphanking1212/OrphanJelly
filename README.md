@@ -56,7 +56,7 @@ Send videos to **Roku, Chromecast, DLNA TVs** and other Jellyfin apps. Roku need
 | 📺 | **Samsung** | TV app | [Install](docs/install/samsung.md) |
 | 📺 | **New Fire TV** (Vega OS) | TV app | [Install](docs/install/fire-tv-vega.md) |
 | 📺 | **Apple TV** | TV app | [Install](docs/install/apple-tv.md) |
-| 📺 | **Hisense, Vizio, Philips, Panasonic** and others with a browser | TV app | [Install](docs/install/browser.md) |
+| 📺 | **Other TVs with a web browser**, such as many Hisense, Philips and Panasonic models | TV app | [Install](docs/install/browser.md) |
 
 ## What each version can do
 
