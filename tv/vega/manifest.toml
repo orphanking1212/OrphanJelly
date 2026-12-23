@@ -3,9 +3,9 @@ schema-version = 1
 [package]
 title = "OrphanJelly"
 icon = "@image/icon.png"
-version = "1.0.0"
+version = "1.0.1"
 # Floor so local builds pass vpt validate; pass an increasing --build-number for every Appstore upload.
-build-number = 1
+build-number = 2
 id = "io.github.orphanking1212.orphanjelly.tv"
 
 [os.version]
