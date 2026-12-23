@@ -5,7 +5,8 @@
 # OrphanJelly
 
 **Your own movies and shows, on every screen you have.**<br>
-A free player for [Jellyfin](https://jellyfin.org) servers. No subscription, no ads, no tracking.
+A free player for [Jellyfin](https://jellyfin.org) servers. No subscription, no ads, no tracking.<br>
+<sub>A player only: it comes with no films, and [we do not support piracy](#about-the-name-and-piracy).</sub>
 
 [**⬇ Download**](https://github.com/orphanking1212/OrphanJelly/releases/latest) &nbsp;·&nbsp;
 [**📖 Install guides, step by step**](docs/install/README.md) &nbsp;·&nbsp;
@@ -98,6 +99,18 @@ OrphanJelly is a hobby project made with a lot of help from AI. If your device's
 The same walk through the app runs automatically on Android, iPhone, iPad, Windows, Mac and Linux: setup, sign-in, three kinds of video, pausing, jumping, picture in picture, night mode and Seerr. The TV apps were tested on LG's, Samsung's, Amazon's and Apple's virtual TVs, and the browser version in Chrome posing as an Xbox.
 
 **Not tried on the real thing yet:** Xbox, Apple TV, Raspberry Pi, GrapheneOS, iPhone, LG, Samsung and Vega OS TVs. If you have one, please [tell us](https://github.com/orphanking1212/OrphanJelly/issues) how it went.
+
+## About the name, and piracy
+
+"OrphanJelly", "Movie Orphanage" and the other playful names in this app are **purely creative expression and free speech**. They are not a hint, a code word or a message about where films should come from, and no harm or disrespect is meant to anyone.
+
+**We do not endorse, recommend or support piracy.** OrphanJelly is only a player:
+
+- It comes with no films, shows, links or sources, and it does not download anything from the internet for you to watch.
+- It only plays what is already on a Jellyfin server you have access to.
+- Seerr is a separate, optional program. OrphanJelly only passes your request on to a Seerr server that you or a friend run.
+
+Please only use media you have the right to use, such as your own discs and recordings, and follow the laws where you live. What is on a server is the responsibility of the people who run and use it.
 
 ## For developers
 
