@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10" xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest" xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10" xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities" IgnorableNamespaces="uap mp rescap">
+  <Identity Name="OrphanKing.OrphanJelly" Publisher="CN=OrphanKing" Version="1.0.3.0" />
+  <mp:PhoneIdentity PhoneProductId="6b0e4c39-8e0b-4c57-9b8c-0a4f5c1d7e21" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
+  <Properties>
+    <DisplayName>OrphanJelly</DisplayName>
+    <PublisherDisplayName>OrphanKing</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.18362.0" MaxVersionTested="10.0.22621.0" />
+    <TargetDeviceFamily Name="Windows.Xbox" MinVersion="10.0.18362.0" MaxVersionTested="10.0.22621.0" />
+  </Dependencies>
+  <Resources><Resource Language="en-US" /></Resources>
+  <Applications>
+    <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="OrphanJelly.App">
+      <uap:VisualElements DisplayName="OrphanJelly" Description="A player for your own Jellyfin server" BackgroundColor="#0B0B10" Square150x150Logo="Assets\Square150.png" Square44x44Logo="Assets\Square44.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310.png" Square310x310Logo="Assets\Square310.png" ShortName="OrphanJelly" />
+        <uap:SplashScreen Image="Assets\Splash.png" BackgroundColor="#0B0B10" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <Capability Name="internetClientServer" />
+    <Capability Name="privateNetworkClientServer" />
+    <rescap:Capability Name="hevcPlayback" />
+  </Capabilities>
+</Package>

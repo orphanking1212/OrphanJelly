@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'browser.dart' show inShell;
 import 'platform.dart';
 import 'api/remote_control.dart';
 import 'theme/orphan_config.dart';
@@ -71,6 +72,7 @@ class UpdateChecker {
   /// Returns a status line for the Settings button.
   static Future<String> check({bool manual = false}) async {
     // The page is whatever its owner put on their server.
+    if (inShell) return 'Updates come from where you got the app';
     if (kIsWeb) return 'This page is updated by whoever runs your server';
     if (manual) _offered = null;
     // Never interrupt playback; the next check will catch it.
