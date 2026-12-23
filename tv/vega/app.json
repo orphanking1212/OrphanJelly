@@ -1,0 +1,5 @@
+{
+  "//": "The declared app name must follow this pattern to be KRL-compatible",
+  "name": "io.github.orphanking1212.orphanjelly.tv.main",
+  "displayName": "orphanjelly"
+}

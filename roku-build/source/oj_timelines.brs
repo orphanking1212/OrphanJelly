@@ -45,7 +45,7 @@ function ojEras()
     { "n": "The Dark Knight Trilogy", "movie": false, "alts": [{ "re": "batman begins|dark knight", "lt": 0, "ge": 0 }] }
     { "n": "Burton & Schumacher Batman", "movie": false, "alts": [{ "re": "^batman( returns| forever| and robin)?$", "lt": 0, "ge": 0 }] }
     { "n": "The Batman · Reeves", "movie": false, "alts": [{ "re": "^the batman", "lt": 0, "ge": 0 }] }
-    { "n": "Joker", "movie": false, "alts": [{ "re": ", r", "lt": 0, "ge": 0 }] }
+    { "n": "Joker", "movie": false, "alts": [{ "re": "joker", "lt": 0, "ge": 0 }] }
     { "n": "Superman · Classic", "movie": false, "alts": [{ "re": "^superman|supergirl", "lt": 2012, "ge": 0 }] }
     { "n": "DC Extended Universe", "movie": false, "alts": [{ "re": "man of steel|batman v superman|suicide squad|justice league|wonder woman|aquaman|shazam|black adam|blue beetle|^the flash$|birds of prey|dceu", "lt": 0, "ge": 0 }] }
     { "n": "Elseworlds", "movie": false, "alts": [] }
@@ -63,7 +63,7 @@ function ojEras()
     { "n": "The Second Age", "movie": false, "alts": [] }
   ]
   t["Wizarding World"] = [
-    { "n": "Harry Potter", "movie": false, "alts": [{ "re": ", r", "lt": 0, "ge": 0 }] }
+    { "n": "Harry Potter", "movie": false, "alts": [{ "re": "harry potter", "lt": 0, "ge": 0 }] }
     { "n": "Fantastic Beasts", "movie": false, "alts": [{ "re": "fantastic beasts", "lt": 0, "ge": 0 }] }
     { "n": "Beyond Hogwarts", "movie": false, "alts": [] }
   ]
