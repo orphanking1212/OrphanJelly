@@ -46,8 +46,7 @@ class PlaybackSettingsView extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 24),
-        // These need the app's own video engine, which browsers do not have.
-        if (!kIsWeb) SettingsSection(
+        SettingsSection(
           title: 'Picture & sound',
           subtitle:
               'Enhancements run on this device and can also be changed while watching.',
@@ -73,7 +72,9 @@ class PlaybackSettingsView extends ConsumerWidget {
               key: const Key('setting-voice-mode'),
               icon: Icons.record_voice_over_outlined,
               title: 'Voice mode',
-              subtitle: 'Lifts dialogue frequencies and evens out loud scenes.',
+              subtitle:
+                  'Voice boost lifts dialogue. Night mode also keeps loud scenes '
+                  'down and quiet ones up.',
               value: st.voiceMode,
               items: [
                 for (var i = 0; i < kVoiceLabels.length; i++)
@@ -84,7 +85,8 @@ class PlaybackSettingsView extends ConsumerWidget {
               ],
               onChanged: (v) => saveSetting(context, notifier.setVoiceMode(v)),
             ),
-            SettingsDropdownTile<HardwareDecodeMode>(
+            // Browsers decide this themselves.
+            if (!kIsWeb) SettingsDropdownTile<HardwareDecodeMode>(
               key: const Key('setting-hardware-decode'),
               icon: Icons.memory,
               title: 'Hardware decoding',

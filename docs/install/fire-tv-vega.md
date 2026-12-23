@@ -23,7 +23,7 @@
 6. Install the app. Use the exact name of your downloaded file.
 
    ```bash
-   vega device install-app --packagePath OrphanJelly-v1.0.1-FireTV-VegaOS.vpkg
+   vega device install-app --packagePath OrphanJelly-v1.0.2-FireTV-VegaOS.vpkg
    ```
 7. Open OrphanJelly on the Fire TV and continue with [First start](first-start.md).
 

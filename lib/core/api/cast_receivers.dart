@@ -716,8 +716,18 @@ Future<List<CastReceiver>> _chromecasts() async {
 Future<List<CastReceiver>> _rokus() async {
   try {
     final out = <CastReceiver>[];
-    for (final hit in await ssdpSearch('roku:ecp')) {
-      final base = Uri.parse(hit.location);
+    final found = [
+      for (final hit in await ssdpSearch('roku:ecp')) Uri.parse(hit.location)
+    ];
+    // iPhones may not call out to the whole network, and some routers and VPNs
+    // swallow the call. Then knock on every door Rokus answer at.
+    final asked = found.isEmpty;
+    if (asked) {
+      for (final ip in await hostsWithPort(8060)) {
+        found.add(Uri.parse('http://$ip:8060'));
+      }
+    }
+    for (final base in found) {
       final host = 'http://${base.host}:${base.hasPort ? base.port : 8060}';
       var name = 'Roku';
       try {
@@ -725,7 +735,9 @@ Future<List<CastReceiver>> _rokus() async {
         name = _tag(x, 'user-device-name') ??
             _tag(x, 'friendly-device-name') ??
             name;
-      } catch (_) {}
+      } catch (_) {
+        if (asked) continue; // something else uses this port
+      }
       out.add(RokuReceiver(host, name, base.host));
     }
     return out;

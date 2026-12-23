@@ -2,7 +2,7 @@
 
 Apple only allows apps that are signed. The download is **not** signed, so you sign it yourself with your own free Apple account.
 
-**You need:** iOS 15 or newer, a Windows PC or Mac, a cable, and the file ending in `iOS-UNSIGNED-incomplete.ipa`.
+**You need:** iOS 15 or newer, a Windows PC or Mac, a cable, and the file ending in `iOS-UNSIGNED.ipa`.
 
 **Good to know first:** with a free Apple account the app stops opening after **7 days** and has to be installed again the same way. Your settings stay. A paid Apple developer account makes that one year. Prefer no fuss? Use the [browser version](browser.md) in Safari.
 

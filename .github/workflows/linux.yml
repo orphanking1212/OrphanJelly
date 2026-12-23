@@ -3,7 +3,7 @@ name: linux
 on:
   push:
     branches: ['tv-more']
-    paths: ['lib/**', 'linux/**', 'test/**', 'pubspec.*', '.github/workflows/linux.yml']
+    paths: ['lib/**', 'linux/**', 'test/**', 'integration_test/**', 'tool/**', 'pubspec.*', '.github/workflows/linux.yml']
 jobs:
   linux:
     strategy:
@@ -37,7 +37,14 @@ jobs:
           sleep 20; import -window root screen-${{ matrix.arch }}.png; kill -0 $P || { cat app.log; exit 1; }; kill $P
           S
           LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session bash -e run.sh
-      - run: flutter test
+      - name: Same everywhere
+        if: matrix.arch == 'x64'
+        run: |
+          apt-get install -y ffmpeg jq gnome-keyring libicu72 libssl3 >/dev/null
+          tool/test-server.sh
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session bash -c 'echo -n x | gnome-keyring-daemon --unlock --components=secrets >/dev/null; set -o pipefail; flutter test integration_test -d linux 2>&1 | tee same-linux.log'
+      - if: always()
+        run: flutter test
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -46,4 +53,6 @@ jobs:
             screen-*.png
             OrphanJelly-*
             app.log
+            same-*.log
+            build/ts/jellyfin.log
           if-no-files-found: ignore
