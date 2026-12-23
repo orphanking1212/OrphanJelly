@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."; mkdir -p build/ts/{Films,data,cache}; T=$PWD/build/ts; cd "$T"; B=http://127.0.0.1:8096; V=12.4
 case "$(uname -s)" in
   Linux) curl -sLo j.tgz https://repo.jellyfin.org/files/server/linux/latest-stable/amd64/jellyfin_$V-amd64.tar.gz; tar xzf j.tgz; BIN=$T/jellyfin/jellyfin; FF=$(command -v ffmpeg); W=$T;;
-  Darwin) brew install -q ffmpeg jq; brew install -q --cask jellyfin; xattr -cr /Applications/Jellyfin.app; J=/Applications/Jellyfin.app/Contents; BIN=$(find $J/MacOS -maxdepth 1 -name jellyfin | head -1); WEB=$(find $J -type d -name jellyfin-web | head -1); FF=$(command -v ffmpeg); W=$T;;
+  Darwin) ../../tool/mac-server.sh "$T/mac"; BIN=$T/mac/jellyfin/jellyfin; WEB=$T/mac/jellyfin/jellyfin-web; FF=$(find "$T/mac/ff" -name ffmpeg -type f | head -1); W=$T;;
   *) curl -sLo j.zip https://repo.jellyfin.org/files/server/windows/latest-stable/amd64/jellyfin_$V-amd64.zip; 7z x -y j.zip >/dev/null; BIN=$(find "$T" -name jellyfin.exe | head -1); FF=$(find "$T" -name ffmpeg.exe | head -1); [ -n "$FF" ] || { choco install -y --no-progress ffmpeg >/dev/null; FF=$(command -v ffmpeg); }; W=$(cygpath -m "$T"); FF=$(cygpath -m "$FF"); P=$(cygpath -w "$T/Films"); P=${P//\\/\\\\};;
 esac
 film(){ "$FF" -v error -y -f lavfi -i testsrc2=s=1280x720:r=24:d=120 -f lavfi -i sine=f=300:d=120 -preset ultrafast "$@"; }
@@ -21,4 +21,4 @@ call GET /Startup/User >/dev/null; call POST /Startup/User '{"Name":"tvtest","Pa
 A="$A, Token=\"$(call POST /Users/AuthenticateByName '{"Username":"tvtest","Pw":"tvtest"}' | jq -r .AccessToken)\""
 call POST "/Library/VirtualFolders?name=Films&collectionType=movies&refreshLibrary=true" "{\"LibraryOptions\":{\"PathInfos\":[{\"Path\":\"${P:-$W/Films}\"}]}}"
 for i in $(seq 60); do n=$(call GET "/Items?recursive=true&includeItemTypes=Movie" | jq -r .TotalRecordCount | tr -d '\r'); [ "$n" = 3 ] && break; [ $i = 20 ] && call POST /Library/Refresh; sleep 1; done
-ls -la "$T/Films"; echo "test server ready with $n films"; [ "$n" = 3 ]
+ls -la "$T/Films"; echo "test server ready with $n films"; [ "$n" = 3 ] || { tail -60 jellyfin.log; exit 1; }

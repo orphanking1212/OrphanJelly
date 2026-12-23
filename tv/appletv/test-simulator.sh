@@ -6,12 +6,13 @@ check(){ if [ "$2" = 1 ]; then echo "ok    $1"; else echo "FAIL  $1"; fail=1; fi
 B=http://127.0.0.1:8096; ID=io.github.orphanking1212.OrphanJelly.tv; APP=build/xcode-appletvsimulator/Build/Products/Release-appletvsimulator/OrphanJelly.app
 A='MediaBrowser Client="ci", Device="ci", DeviceId="ci", Version="1"'
 call(){ curl -s -m 20 -X "$1" -H "Authorization: $A" -H 'Content-Type: application/json' "$B$2" ${3:+-d "$3"}; }
+../tool/mac-server.sh build/mac; FF=$(find build/mac/ff -name ffmpeg -type f | head -1)
 V="-f lavfi -i testsrc2=s=1280x720:r=24:d=90 -f lavfi -i sine=f=300:d=90"
-ffmpeg -v error -y $V -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -movflags +faststart "$M/Films/Copper Moon (2023).mp4" &
-ffmpeg -v error -y $V -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a ac3 "$M/Films/Star Harbor (2019).mkv" &
+"$FF" -v error -y $V -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -movflags +faststart "$M/Films/Copper Moon (2023).mp4" &
+"$FF" -v error -y $V -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a ac3 "$M/Films/Star Harbor (2019).mkv" &
 wait
-J=/Applications/Jellyfin.app/Contents; BIN=$(find $J/MacOS -maxdepth 1 -name 'jellyfin' | head -1); WEB=$(find $J -type d -name 'jellyfin-web' | head -1)
-"$BIN" --datadir build/jf ${WEB:+--webdir "$WEB"} --ffmpeg "$(command -v ffmpeg)" > build/jellyfin.log 2>&1 &
+BIN=$PWD/build/mac/jellyfin/jellyfin; WEB=$PWD/build/mac/jellyfin/jellyfin-web
+"$BIN" --datadir build/jf ${WEB:+--webdir "$WEB"} --ffmpeg "$PWD/$FF" > build/jellyfin.log 2>&1 &
 for i in $(seq 120); do call GET /System/Info/Public | grep -q '"Version"' && break; sleep 1; done; sleep 3
 for i in $(seq 20); do [ "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: $A" $B/Startup/User)" = 200 ] && break; sleep 1; done
 call POST /Startup/Configuration '{"UICulture":"en-US","MetadataCountryCode":"US","PreferredMetadataLanguage":"en"}'
