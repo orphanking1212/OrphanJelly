@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ffi' show Abi;
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:go_router/go_router.dart';
@@ -82,7 +83,8 @@ class UpdateChecker {
       final want = Platform.isAndroid
           ? 'Android'
           : Platform.isLinux
-              ? 'Linux'
+              // Its file must not say Linux: older apps on PCs would take it.
+              ? (Abi.current() == Abi.linuxArm64 ? 'ARM64' : 'Linux')
               : Platform.isWindows
                   ? 'Windows'
                   : Platform.isMacOS
