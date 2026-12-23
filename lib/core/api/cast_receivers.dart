@@ -392,8 +392,33 @@ class RokuReceiver extends CastReceiver {
 
   @override
   Future<void> stop() async {
-    if (_bridgeRecent && _queue('stop')) return;
+    // Asked directly first: channels before 1.0.1 freeze on a stop command
+    // they collect from the bridge.
+    try {
+      await _input({'cmd': 'stop'});
+    } catch (_) {}
+    if (await _stopsWithin(directWait)) return;
+    if (_queue('stop') && await _stopsWithin(bridgeWait)) return;
+    // Nothing worked: leave the channel, which ends the video for certain.
     await _key('Home');
+  }
+
+  /// How long the TV gets to obey a stop sent directly, then by the bridge.
+  Duration directWait = const Duration(seconds: 3);
+  Duration bridgeWait = const Duration(seconds: 9);
+
+  Future<bool> _stopsWithin(Duration time) async {
+    final watch = Stopwatch()..start();
+    while (watch.elapsed < time) {
+      final state = _lastStatus?['state'];
+      if (state == 'stopped' || state == 'finished') return true;
+      try {
+        final x = (await _dio.get('$host/query/media-player')).data as String;
+        if (const ['close', 'stop'].contains(_ecpState(x))) return true;
+      } catch (_) {}
+      await Future.delayed(const Duration(milliseconds: 300));
+    }
+    return false;
   }
 
   @override

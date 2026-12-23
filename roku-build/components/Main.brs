@@ -408,7 +408,7 @@ sub startSocket()
   port = 80
   if parts.Count() > 1 then port = parts[1].ToInt()
   m.sync.port = port
-  m.sync.path = base + "/socket?api_key=" + ojStr(sess.token) + "&deviceId=" + ojStr(ojField(sess, "deviceId", ojDeviceId()))
+  m.sync.path = base + "/socket?ApiKey=" + ojStr(sess.token) + "&deviceId=" + ojStr(ojField(sess, "deviceId", ojDeviceId()))
   m.sync.observeField("message", "onSyncMessage")
   m.sync.control = "RUN"
 end sub
