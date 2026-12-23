@@ -36,6 +36,13 @@ ECP input commands and media-player queries. See
 [`roku-build/README.md`](roku-build/README.md#direct-connection-from-orphanjelly-no-casting)
 for the full flow and protocol.
 
+### Desktop shortcut
+
+Extract the download where you want to keep it, then run `./add-shortcut.sh` on
+Linux or double-click `Add shortcuts.cmd` on Windows. It puts OrphanJelly in the
+app menu and on the desktop. Use `--remove` (Linux) or `/remove` (Windows) to
+undo it.
+
 ### Playing on frames in Minecraft
 
 With the Jellywater add-on for the [WaterFrames](https://github.com/SrRapero720/waterframes)

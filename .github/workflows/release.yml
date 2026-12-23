@@ -63,6 +63,22 @@ jobs:
           zip -qr "OrphanJelly-$TAG-iOS-UNSIGNED-incomplete.ipa" Payload
       - if: github.event_name == 'release'
         run: gh release upload "$TAG" OrphanJelly-* --clobber
+      - name: Add and remove the Windows shortcuts
+        if: github.event_name == 'push' && matrix.target == 'windows'
+        shell: pwsh
+        run: |
+          $dir = "build/windows/x64/runner/Release"
+          & "$dir/Add shortcuts.cmd" /add /quiet
+          if ($LASTEXITCODE) { throw "The script failed" }
+          $sh = New-Object -ComObject WScript.Shell
+          foreach ($f in 'Desktop', 'Programs') {
+            $l = Join-Path ([Environment]::GetFolderPath($f)) 'OrphanJelly.lnk'
+            if (-not (Test-Path $l)) { throw "No shortcut in $f" }
+            $t = $sh.CreateShortcut($l).TargetPath
+            if ($t -ne (Resolve-Path "$dir/orphanjelly.exe").Path) { throw "$f points to $t" }
+          }
+          & "$dir/Add shortcuts.cmd" /remove /quiet
+          if (Test-Path $l) { throw "The shortcut is still there" }
       - name: Open the Windows app
         if: github.event_name == 'push' && matrix.target == 'windows'
         shell: pwsh
