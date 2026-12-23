@@ -103,7 +103,11 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     ).then((_) {
       if (mounted) setState(() {});
     });
-    _subs.add(_player.stream.playing.listen((_) => _syncPip()));
+    _subs.add(_player.stream.playing.listen((_) {
+      _syncPip();
+      // Phones that control this app should see a pause at once.
+      _progress();
+    }));
     _subs.add(_player.stream.position.listen((p) {
       if (p > Duration.zero) _lastPos = p;
     }));

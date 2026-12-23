@@ -38,13 +38,15 @@ if ($me) {
     Api POST "/Sessions/$($me.Id)/Playing?playCommand=PlayNow&itemIds=$($it.Id)&startPositionTicks=200000000" | Out-Null
     $p = 0; foreach ($i in 1..40) { Start-Sleep 1; $p = At; if ($p -ge 23) { break } }
     Check "$film plays from 20 s (at $p, $((Now).PlayState.PlayMethod))" ($p -ge 23 -and $p -lt 60); Shot "3-$($film.Split(' ')[0])"
-    Api POST "/Sessions/$($me.Id)/Playing/Pause" | Out-Null; Start-Sleep 3; Check "$film pauses" ((Now).PlayState.IsPaused)
+    Api POST "/Sessions/$($me.Id)/Playing/Pause" | Out-Null; $q = $false
+    foreach ($i in 1..4) { Start-Sleep 1; $q = [bool](Now).PlayState.IsPaused; if ($q) { break } }
+    $p = At; Start-Sleep 11; Check "$film pauses (server knew after $i s, stays at $p)" ($q -and (At) -eq $p)
     Api POST "/Sessions/$($me.Id)/Playing/Unpause" | Out-Null
     Api POST "/Sessions/$($me.Id)/Playing/Seek?seekPositionTicks=700000000" | Out-Null
-    foreach ($i in 1..25) { Start-Sleep 1; $p = At; if ($p -ge 72) { break } }; Check "$film jumps to 70 s and plays on (at $p)" ($p -ge 72)
+    foreach ($i in 1..25) { Start-Sleep 1; $p = At; if ($p -ge 72) { break } }; Check "$film jumps to 70 s and plays on (at $p)" ($p -ge 72); Shot "4-$($film.Split(' ')[0])-jumped"
     Api POST "/Sessions/$($me.Id)/Playing/Stop" | Out-Null; Start-Sleep 3; Check "$film stops" ((At) -eq -1)
   }
 }
-Check 'app is still running' ($null -ne (Get-Process OrphanJelly -ErrorAction Ignore)); Shot '4-end'
+Check 'app is still running' ($null -ne (Get-Process OrphanJelly -ErrorAction Ignore)); Shot '5-end'
 if (Test-Path $log) { Copy-Item $log shots/orphanjelly.log; Get-Content $log | Select-Object -First 60 }
 exit $script:bad
