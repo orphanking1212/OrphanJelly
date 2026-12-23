@@ -9,7 +9,7 @@ nice flutter build web --release --no-web-resources-cdn --no-wasm-dry-run
 O=dist-browser; rm -rf $O; mkdir -p $O/orphanjelly
 cp -r build/web $O/orphanjelly/app; cp -r tv/dist/browser $O/orphanjelly/tv
 cp browser/index.html $O/orphanjelly/; echo '{}' > $O/orphanjelly/helper.json
-cp browser/docker-compose.yml browser/start.sh browser/README.txt $O/
+cp browser/docker-compose.yml browser/start.sh $O/; cat docs/install/{browser,first-start,seerr}.md > $O/README.txt
 A=$O/orphanjelly/app
 sed -i 's|<base href="[^"]*">|<base href="./">|' $A/index.html
 rm -rf $A/canvaskit/*.symbols $A/canvaskit/*/*.symbols $A/canvaskit/skwasm* $A/canvaskit/wimp* $A/canvaskit/experimental* $A/flutter.js.map $A/flutter_service_worker.js
