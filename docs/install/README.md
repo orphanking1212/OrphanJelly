@@ -13,7 +13,7 @@ All downloads are on the [releases page](https://github.com/orphanking1212/Orpha
 | Raspberry Pi, ARM computer | `RaspberryPi-ARM64.tar.gz` | [Raspberry Pi](raspberry-pi.md) | Easy |
 | Mac | `Mac-unsigned.zip` | [Mac](mac.md) | Easy |
 | Xbox | `Browser` | [Xbox and browsers](browser.md) | Medium, once |
-| Hisense, Vizio, Philips, Panasonic, Chromebook, any browser | `Browser` | [Xbox and browsers](browser.md) | Medium, once |
+| Chromebook, or a TV with a web browser (many Hisense, Philips and Panasonic models) | `Browser` | [Xbox and browsers](browser.md) | Medium, once |
 | Roku | `Roku.zip` | [Roku](roku.md) | Medium |
 | LG TV | `LG.ipk` | [LG](lg.md) | Medium |
 | New Fire TV with Vega OS | `FireTV-VegaOS.vpkg` | [Fire TV with Vega OS](fire-tv-vega.md) | Hard |
