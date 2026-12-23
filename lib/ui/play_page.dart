@@ -14,6 +14,7 @@ import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
 import '../core/providers/settings_provider.dart';
 import 'cast_sheet.dart';
+import 'waterframes_button.dart';
 import 'sync_sheet.dart';
 import 'pip.dart';
 import 'pip_controls.dart';
@@ -1139,6 +1140,19 @@ class _PlayPageState extends ConsumerState<PlayPage> {
         },
       );
 
+  /// Moves what plays here onto a frame in Minecraft, at the same place.
+  Widget _waterFramesButton() => WaterFramesButton(
+        itemId: widget.args.itemId,
+        startTicks: () async {
+          final ticks = _player.state.position.inMicroseconds * 10;
+          try {
+            await _player.pause();
+          } catch (_) {}
+          return ticks;
+        },
+        onStarted: _close,
+      );
+
   Widget _qualityButton() {
     return PopupMenuButton<int>(
       icon: Text(_decision == null ? '…' : (_transcoding ? 'TC' : 'DP'),
@@ -1295,6 +1309,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
 
   List<Widget> _menuButtons() => [
           _castButton(),
+          _waterFramesButton(),
           _qualityButton(),
           _enhanceButton(),
           _audioButton(),
@@ -1417,7 +1432,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
             ),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
-              children: [_castButton(), _subtitleButton(), _groupButton(), const SizedBox(width: 8)],
+              children: [_castButton(), _waterFramesButton(), _subtitleButton(), _groupButton(), const SizedBox(width: 8)],
             ),
           ],
         ),
