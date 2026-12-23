@@ -1,0 +1,48 @@
+{
+  "name": "@amazon-devices/orphanjelly",
+  "version": "1.0.0",
+  "private": true,
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "clean": "rm -rf node_modules buildinfo.json dist build",
+    "start": "react-native start",
+    "test": "jest --colors ",
+    "test:snapshot": "jest --colors --updateSnapshot",
+    "lint": "eslint src test package.json --ext .ts,.tsx",
+    "lint:fix": "eslint src test package.json --ext .ts,.tsx --fix",
+    "build:release": "react-native build-vega --build-type Release",
+    "build:debug": "react-native build-vega --build-type Debug",
+    "build:app": "npm-run-all build:release",
+    "build": "npm-run-all build:release",
+    "release": "npm-run-all lint test build:app"
+  },
+  "dependencies": {
+    "@amazon-devices/react-native-async-storage__async-storage": "~2.1.9",
+    "@amazon-devices/react-native-kepler": "~4.0.0",
+    "@amazon-devices/react-native-w3cmedia": "~2.3.0",
+    "react": "19.2.0",
+    "react-native": "0.83.0"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "@amazon-devices/kepler-cli-platform": "^0",
+    "@react-native-community/cli": "20.0.0",
+    "@react-native/babel-preset": "0.83.0",
+    "@react-native/metro-config": "0.83.0",
+    "@react-native/typescript-config": "0.83.0",
+    "@types/react": "^19.2.0",
+    "npm-run-all": "^4.1.5",
+    "typescript": "5.8.3"
+  },
+  "kepler": {
+    "projectType": "application",
+    "appName": "orphanjelly",
+    "targets": [
+      "tv"
+    ]
+  }
+}
