@@ -587,11 +587,9 @@ packages:
   media_kit_video:
     dependency: "direct main"
     description:
-      path: media_kit_video
-      ref: "5c533691f0f1d75747b5cdad2456cc09de91ec9b"
-      resolved-ref: "5c533691f0f1d75747b5cdad2456cc09de91ec9b"
-      url: "https://github.com/freeKC/media-kit.git"
-    source: git
+      path: "packages/media_kit_video"
+      relative: true
+    source: path
     version: "2.0.1"
   meta:
     dependency: transitive

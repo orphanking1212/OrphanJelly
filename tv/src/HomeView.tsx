@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { get, imageUrl, items, loadSeerr, loadSession, posterUrl, seerrConnected, type Reply } from './api';
 import { look, rainIndex, themeIndex } from './theme';
 import { Backdrop, Grid, GridState, Rows, RowsState, TabBar, Txt, useModel, type CardData } from './ui';
@@ -18,21 +19,25 @@ export const lookKey = () => `${themeIndex()}.${rainIndex()}`;
 
 export function HomeView(p: ViewProps) {
   const [m, redraw] = useModel(() => ({ user: '', entries: [...before, ...after()], nav: 0, section: 0, inContent: false, header: '', status: '', rows: null as RowsState | null, grid: null as GridState | null, all: false, seq: 0, haveViews: false, lib: [] as Item[], libType: '' }));
-  const session = loadSession();
+  const session = loadSession(), loadingViews = useRef(false);
 
   useActivate(p, () => {
     const user = `${session.server}|${session.userId}|${session.token}`;
     if (user !== m.user) Object.assign(m, { user, entries: [...before, ...after()], nav: 0, section: 0, rows: null, grid: null, all: false, haveViews: false });
     else arrange([...m.entries.filter((e) => before.includes(e) || e.kind === 'library'), ...after()]);
     m.inContent = false;
-    if (!m.haveViews) loadViews();
+    if (!m.haveViews && !loadingViews.current) loadViews();
     if (p.payload.refresh !== false || (!m.rows && !m.grid)) loadSection();
     redraw();
   });
 
   async function loadViews() {
-    const user = m.user, r = await get('/UserViews');
-    if (!r.ok || m.user !== user) return;
+    const user = m.user;
+    loadingViews.current = true;
+    const r = await get('/UserViews');
+    loadingViews.current = false;
+    if (m.user !== user) return loadViews();
+    if (!r.ok) return;
     m.haveViews = true;
     const libs = items(r).filter((l) => !['music', 'books'].includes((l.CollectionType ?? '').toLowerCase()))
       .map((l): Entry => ({ kind: 'library', title: l.Name ?? 'Library', id: l.Id, type: (l.CollectionType ?? '').toLowerCase() }));
@@ -52,6 +57,8 @@ export function HomeView(p: ViewProps) {
     const e = m.entries[m.section], seq = ++m.seq, stale = () => seq !== m.seq;
     Object.assign(m, { all: false, rows: null, grid: null, status: 'Loading...', header: e.title });
     redraw();
+    // The libraries may have failed to load, e.g. when the TV woke up before its network did.
+    if (!m.haveViews && !loadingViews.current) loadViews();
     const fail = (r: Reply) => { m.status = r.error; redraw(); };
     if (e.kind === 'home') {
       const fields = 'PrimaryImageAspectRatio,Overview';

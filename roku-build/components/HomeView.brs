@@ -258,6 +258,8 @@ end sub
 
 sub loadSection(e)
   if m.sess = invalid then return
+  ' The libraries may have failed to load, e.g. when the TV woke up before its network did.
+  if not m.viewsLoaded and not m.loadingViews then loadLibraryViews()
   m.allOpen = false
   m.sectionSeq = m.sectionSeq + 1
   seq = m.sectionSeq
