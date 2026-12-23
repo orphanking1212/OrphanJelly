@@ -20,5 +20,5 @@ call POST /Startup/Configuration '{"UICulture":"en-US","MetadataCountryCode":"US
 call GET /Startup/User >/dev/null; call POST /Startup/User '{"Name":"tvtest","Password":"tvtest"}'; call POST /Startup/RemoteAccess '{"EnableRemoteAccess":true,"EnableAutomaticPortMapping":false}'; call POST /Startup/Complete
 A="$A, Token=\"$(call POST /Users/AuthenticateByName '{"Username":"tvtest","Pw":"tvtest"}' | jq -r .AccessToken)\""
 call POST "/Library/VirtualFolders?name=Films&collectionType=movies&refreshLibrary=true" "{\"LibraryOptions\":{\"PathInfos\":[{\"Path\":\"${P:-$W/Films}\"}]}}"
-for i in $(seq 60); do n=$(call GET "/Items?recursive=true&includeItemTypes=Movie" | jq -r .TotalRecordCount | tr -d '\r'); [ "$n" = 3 ] && break; [ $i = 20 ] && call POST /Library/Refresh; sleep 1; done
+for i in $(seq 120); do n=$(call GET "/Items?recursive=true&includeItemTypes=Movie" | jq -r .TotalRecordCount | tr -d '\r'); [ "$n" = 3 ] && break; [ $((i % 30)) = 20 ] && call POST /Library/Refresh; sleep 1; done
 ls -la "$T/Films"; echo "test server ready with $n films"; [ "$n" = 3 ] || { tail -60 jellyfin.log; exit 1; }
