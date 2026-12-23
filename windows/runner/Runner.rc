@@ -95,7 +95,7 @@ BEGIN
             VALUE "InternalName", "orphanjelly" "\0"
             VALUE "LegalCopyright", "Copyright (C) 2026 com.orphanflix. All rights reserved." "\0"
             VALUE "OriginalFilename", "orphanjelly.exe" "\0"
-            VALUE "ProductName", "OrphanJelly" "\0"
+            VALUE "ProductName", "orphanjelly" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

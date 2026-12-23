@@ -7,6 +7,9 @@ project(runner LANGUAGES CXX)
 set(BINARY_NAME "orphanjelly")
 # The unique GTK application identifier for this application. See:
 # https://wiki.gnome.org/HowDoI/ChooseApplicationID
+set(DESKTOP_ID "io.github.orphanking1212.OrphanJelly")
+# The ID before 1.0. The keyring plugin files the saved login under this one,
+# so changing it would log everybody out.
 set(APPLICATION_ID "com.orphanflix.orphanjelly")
 
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent

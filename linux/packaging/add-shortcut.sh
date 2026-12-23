@@ -3,7 +3,7 @@
 # this folder. With --remove it takes the shortcuts away.
 set -euo pipefail
 
-ID=com.orphanflix.orphanjelly
+ID=io.github.orphanking1212.OrphanJelly
 HERE="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 MENU="$DATA/applications/$ID.desktop"
