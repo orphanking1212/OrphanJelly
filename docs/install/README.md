@@ -18,7 +18,7 @@ All downloads are on the [releases page](https://github.com/orphanking1212/Orpha
 | LG TV | `LG.ipk` | [LG](lg.md) | Medium |
 | New Fire TV with Vega OS | `FireTV-VegaOS.vpkg` | [Fire TV with Vega OS](fire-tv-vega.md) | Hard |
 | Samsung TV | `Samsung-UNSIGNED.wgt` | [Samsung](samsung.md) | Hard |
-| iPhone, iPad | `iOS-UNSIGNED-incomplete.ipa` | [iPhone and iPad](iphone.md) | Medium |
+| iPhone, iPad | `iOS-UNSIGNED.ipa` | [iPhone and iPad](iphone.md) | Medium |
 | Apple TV | `AppleTV-UNSIGNED.ipa` | [Apple TV](apple-tv.md) | Hard |
 
 **Shortcut for Samsung and LG owners:** the [browser version](browser.md) works without any developer mode. If you are new to this, start there.

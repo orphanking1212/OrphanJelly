@@ -17,6 +17,7 @@ jobs:
           - { os: macos-latest, target: macos }
           - { os: macos-latest, target: ios }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
     env:
       TAG: ${{ github.event.release.tag_name || 'trial' }}
       GH_TOKEN: ${{ github.token }}
@@ -53,17 +54,10 @@ jobs:
           zip -q "OrphanJelly-$TAG-Mac-unsigned.zip" README.txt
       - if: matrix.target == 'ios'
         run: |
-          P=ios/Runner/Info.plist
-          add() { /usr/libexec/PlistBuddy -c "Add $1" $P || true; }
-          add ":NSLocalNetworkUsageDescription string Find your server and TVs"
-          add ":NSBonjourServices array"
-          add ":NSBonjourServices:0 string _googlecast._tcp"
-          add ":NSAppTransportSecurity dict"
-          add ":NSAppTransportSecurity:NSAllowsArbitraryLoads bool true"
           flutter build ios --release --no-codesign
           mkdir Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qr "OrphanJelly-$TAG-iOS-UNSIGNED-incomplete.ipa" Payload
+          zip -qr "OrphanJelly-$TAG-iOS-UNSIGNED.ipa" Payload
       - if: github.event_name == 'release'
         run: gh release upload "$TAG" OrphanJelly-* --clobber
       - name: Add and remove the Windows shortcuts
@@ -123,11 +117,36 @@ jobs:
           sleep 30
           xcrun simctl io "$ID" screenshot screen-ios.png
           xcrun simctl spawn "$ID" launchctl list | grep "$BUNDLE"
+      # The same walk through the app on every system, see integration_test/.
+      - name: Test server
+        if: github.event_name == 'push'
+        run: tool/test-server.sh
+      - name: Same everywhere (Windows)
+        if: github.event_name == 'push' && matrix.target == 'windows'
+        run: set -o pipefail; flutter test integration_test -d windows 2>&1 | tee same-windows.log
+      - name: Same everywhere (Mac)
+        if: github.event_name == 'push' && matrix.target == 'macos'
+        run: set -o pipefail; flutter test integration_test -d macos 2>&1 | tee same-macos.log
+      - name: Same everywhere (iPhone and iPad)
+        if: github.event_name == 'push' && matrix.target == 'ios'
+        run: |
+          fail=0
+          for kind in iPhone iPad; do
+            ID=$(xcrun simctl list devices available | grep -m1 "$kind" | grep -oE '[0-9A-F-]{36}')
+            xcrun simctl bootstatus "$ID" -b >/dev/null
+            (while sleep 5; do xcrun simctl io "$ID" screenshot "screen-$kind-$(date +%M%S).png" >/dev/null 2>&1; done) & W=$!
+            flutter test integration_test -d "$ID" 2>&1 | tee "same-$kind.log" | grep -vE '^$' || fail=1
+            [ "${PIPESTATUS[0]}" = 0 ] || fail=1
+            kill $W; xcrun simctl shutdown "$ID"
+          done
+          exit $fail
       - if: always() && github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: trial-${{ matrix.target }}
           path: |
             screen-*.png
+            same-*.log
+            build/ts/jellyfin.log
             OrphanJelly-*
           if-no-files-found: ignore

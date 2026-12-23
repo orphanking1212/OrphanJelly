@@ -92,3 +92,37 @@ void guardBack(void Function() onBack) {
       }.toJS,
       true.toJS);
 }
+
+web.HTMLVideoElement? _videoOf(int player) => globalContext
+    .getProperty<JSObject?>(r'$com.alexmercerind.media_kit.instances'.toJS)
+    ?.getProperty<web.HTMLVideoElement?>('$player'.toJS);
+
+/// Before the first file: without this the browser hides the sound and
+/// picture of a video on another address from [browserEnhance].
+void browserPrepare(int player) =>
+    _videoOf(player)?.crossOrigin = 'anonymous';
+
+/// Video polish and voice mode, see web/enhance.js.
+void browserEnhance(int player, int video, int voice) {
+  final v = _videoOf(player);
+  if (v == null) return;
+  globalContext.callMethodVarArgs(
+      'ojEnhance'.toJS, [v, video.toJS, voice.toJS]);
+}
+
+void browserEnhanceEnd(int player) {
+  final v = _videoOf(player);
+  if (v != null) globalContext.callMethodVarArgs('ojEnhanceEnd'.toJS, [v]);
+}
+
+final bool browserHasPip = web.document.pictureInPictureEnabled;
+
+Future<void> browserPip(int player) async {
+  final v = _videoOf(player);
+  if (v == null) return;
+  if (web.document.pictureInPictureElement != null) {
+    await web.document.exitPictureInPicture().toDart;
+  } else {
+    await v.requestPictureInPicture().toDart;
+  }
+}

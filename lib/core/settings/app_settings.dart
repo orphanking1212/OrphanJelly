@@ -264,8 +264,7 @@ enum HardwareDecodeMode {
 /// decoding stays on. Everything can be changed while playing.
 ///
 /// Video polish (0-3): GPU denoise shader + mpv's built-in GPU debanding +
-/// light sharpening. Voice mode (0-2): mpv audio chain (EQ lifting speech,
-/// then compressor + limiter).
+/// light sharpening.
 Map<String, String> videoProps(int level) {
   if (Platform.isAndroid || Platform.isIOS) {
     // Phones, tablets and TV sticks: GPU-only polish. No CPU `vf` chain and
@@ -351,33 +350,41 @@ vec4 hook() {
 ''';
 }
 
-Map<String, String> audioProps(int mode) {
+/// Voice mode (1) lifts speech and evens out loud scenes. Night mode (2) goes
+/// further: speech, quiet scenes and explosions end up about equally loud.
+/// The same on every system; web/enhance.js does it for browsers.
+/// [downmix]: surround sound on stereo speakers. Films keep dialogue in the
+/// centre channel, so that one is made louder before everything is mixed.
+Map<String, String> audioProps(int mode, {bool downmix = false}) {
   final m = mode.clamp(0, 2).toInt();
-  if (m == 0) return {'af': ''};
-  if (Platform.isAndroid || Platform.isIOS) {
-    // The mobile player's FFmpeg only has `equalizer` for audio: no
-    // compressor or limiter. Night mode cuts deep bass and sharp highs.
-    final eq = [
-      'equalizer=f=1000:t=q:w=1:g=2',
-      'equalizer=f=2800:t=q:w=1:g=4',
-      if (m == 2) 'equalizer=f=80:t=q:w=0.7:g=-10',
-      if (m == 2) 'equalizer=f=8000:t=q:w=0.7:g=-5',
-    ];
-    return {'af': 'lavfi=[${eq.join(',')}]'};
-  }
-  final night = m == 2;
-  final comp = night
-      ? 'acompressor=threshold=-28dB:ratio=6:attack=10:release=250:makeup=4'
-      : 'acompressor=threshold=-22dB:ratio=3:attack=20:release=150:makeup=2';
+  if (m == 0) return {'audio-swresample-o': '', 'af': ''};
+  final chain = m == 1
+      ? 'highpass=f=80,'
+          'equalizer=f=250:t=q:w=1:g=-3,'
+          'equalizer=f=1800:t=q:w=0.8:g=5,'
+          'equalizer=f=3500:t=q:w=1:g=4,'
+          'equalizer=f=7500:t=q:w=1:g=-2,'
+          'acompressor=threshold=-34dB:ratio=3:attack=8:release=220:makeup=8:knee=6,'
+          'alimiter=limit=0.9:level=0'
+      : 'highpass=f=90,'
+          'bass=f=160:g=-9,'
+          'equalizer=f=1800:t=q:w=0.8:g=5,'
+          'equalizer=f=3500:t=q:w=1:g=3,'
+          'equalizer=f=8000:t=q:w=0.8:g=-4,'
+          'acompressor=threshold=-42dB:ratio=5:attack=5:release=350:makeup=14:knee=6,'
+          'acompressor=threshold=-24dB:ratio=12:attack=2:release=150:knee=3:makeup=3.5,'
+          'alimiter=limit=0.7:level=0';
   return {
-    'af': 'lavfi=[highpass=f=70,'
-        'equalizer=f=1000:t=q:w=1:g=2,'
-        'equalizer=f=2800:t=q:w=1:g=4,'
-        'equalizer=f=6500:t=q:w=1:g=-2,'
-        '$comp,'
-        'alimiter=limit=0.95]',
+    'audio-swresample-o':
+        downmix ? 'center_mix_level=1.1,surround_mix_level=0.5' : '',
+    'af': '${downmix ? 'format=channels=stereo,' : ''}lavfi=[$chain]',
   };
 }
+
+/// For a player without those filters, e.g. a very small system library.
+const plainVoice =
+    'lavfi=[equalizer=f=1800:t=q:w=0.8:g=6,equalizer=f=3500:t=q:w=1:g=4,'
+    'equalizer=f=80:t=q:w=0.7:g=-10]';
 
 /// Player-side subtitle appearance. Sizes are mpv font sizes in pixels.
 Map<String, String> subtitleProps(int sizeLevel) {

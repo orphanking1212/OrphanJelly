@@ -1,0 +1,263 @@
+// The same walk through the real app on every system, against a real Jellyfin
+// server (tool/test-server.sh). A system that lacks something fails here.
+//   flutter test integration_test -d <device> --dart-define=SERVER=http://10.0.2.2:8096
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:orphanjelly/main.dart' as app;
+import 'package:orphanjelly/ui/fullscreen.dart' show isMobile;
+import 'package:orphanjelly/ui/pip.dart';
+import 'package:orphanjelly/ui/player_host.dart';
+import 'package:orphanjelly/ui/play_page.dart';
+import 'package:material_ui/material_ui.dart';
+
+const server = String.fromEnvironment('SERVER', defaultValue: 'http://127.0.0.1:8096');
+const user = 'tvtest';
+final results = <String>[];
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
+      LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  testWidgets('same everywhere', (t) async {
+    final failed = <String>[];
+    void check(String what, bool ok) {
+      final line = '${ok ? 'ok  ' : 'FAIL'} ${Platform.operatingSystem}: $what';
+      results.add(line);
+      // ignore: avoid_print
+      print(line);
+      if (!ok) failed.add(what);
+    }
+
+    Future<bool> until(FutureOr<bool> Function() ready, [int seconds = 15]) async {
+      final end = DateTime.now().add(Duration(seconds: seconds));
+      while (DateTime.now().isBefore(end)) {
+        await t.pump(const Duration(milliseconds: 100));
+        if (await ready()) return true;
+      }
+      return false;
+    }
+
+    bool seen(Finder f) => f.evaluate().isNotEmpty;
+    Future<bool> tap(Finder f, [int seconds = 10]) async {
+      if (!await until(() => seen(f.hitTestable()), seconds)) {
+        if (!seen(f)) return false;
+        await t.ensureVisible(f.first);
+        await t.pump(const Duration(milliseconds: 400));
+      }
+      // Rows in menus leave the tap to the row around them.
+      await t.tapAt(t.getCenter(seen(f.hitTestable()) ? f.hitTestable().first : f.first));
+      await t.pump(const Duration(milliseconds: 500));
+      return true;
+    }
+
+    // ---- a pretend Seerr inside this test
+    final seerr = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    seerr.listen((q) async {
+      final path = q.uri.path;
+      final known = q.headers.value('X-Api-Key') == 'testkey';
+      Object? body;
+      if (path == '/api/v1/status') body = {'version': '1'};
+      if (known && path == '/api/v1/auth/me') body = {'displayName': user};
+      if (known && path == '/api/v1/request') body = {'results': []};
+      if (known && (path.startsWith('/api/v1/discover') || path == '/api/v1/search')) {
+        body = {'page': 1, 'totalPages': 1, 'results': [
+          {'id': 1, 'mediaType': 'movie', 'title': 'Glass City', 'releaseDate': '2024-02-03'}
+        ]};
+      }
+      q.response.statusCode = body == null ? (known ? 404 : 403) : 200;
+      q.response.headers.contentType = ContentType.json;
+      q.response.write(jsonEncode(body ?? {'message': 'no'}));
+      await q.response.close();
+    });
+
+    // ---- the server's side
+    var auth = 'MediaBrowser Client="ci", Device="ci", DeviceId="ci-${Platform.operatingSystem}", Version="1"';
+    final http = HttpClient();
+    Future<dynamic> api(String method, String path, [Object? body]) async {
+      final q = await http.openUrl(method, Uri.parse('$server$path'));
+      q.headers.set('Authorization', auth);
+      if (body != null) {
+        q.headers.contentType = ContentType.json;
+        q.write(jsonEncode(body));
+      }
+      final text = await utf8.decodeStream(await q.close());
+      return text.isEmpty ? null : jsonDecode(text);
+    }
+
+    // ---- setup
+    final started = DateTime.now().toUtc();
+    await app.main();
+    check('setup opens', await until(() => seen(find.byKey(const Key('onboarding-step-welcome'))), 40));
+    final next = find.byKey(const Key('onboarding-primary'));
+    await tap(next);
+    check('theme step', await until(() => seen(find.byKey(const Key('onboarding-step-branding')))));
+    await tap(next);
+    check('system check', await until(() => seen(find.byKey(const Key('onboarding-apply-recommended')).or(find.textContaining('Hardware decoding'))), 30));
+    await tap(next);
+    check('Seerr step can be skipped', await until(() => seen(find.text('Skip for now'))));
+    await tap(next);
+    check('setup finishes', await until(() => seen(find.byKey(const Key('onboarding-step-ready')))));
+    await tap(next);
+
+    // ---- server and sign-in
+    check('downloads before signing in', await until(() => seen(find.byKey(const Key('servers-downloads')))));
+    await tap(find.text('Add your server'));
+    final boxes = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
+    await until(() => boxes.evaluate().length >= 2);
+    await t.enterText(boxes.at(0), 'Test');
+    await t.enterText(boxes.at(1), server);
+    await tap(find.text('Save'));
+    await tap(find.text('Test'));
+    await tap(find.text('Connect'));
+    await tap(find.text('Continue to login'), 20);
+    check('Quick Connect offered', await until(() => seen(find.byKey(const Key('quick-connect')))));
+    await t.enterText(find.widgetWithText(TextField, 'Username'), user);
+    await t.enterText(find.widgetWithText(TextField, 'Password'), user);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tap(find.text('Log in'));
+    check('home shows the films', await until(() => seen(find.textContaining('Copper Moon')), 30));
+    check('no requests tab without Seerr', !seen(find.text('Movie Orphanage')));
+
+    // ---- playing, driven from the server like a phone would
+    final login = await api('POST', '/Users/AuthenticateByName', {'Username': user, 'Pw': user});
+    auth = '$auth, Token="${login['AccessToken']}"';
+    Map? me;
+    Future<bool> session() async {
+      final all = (await api('GET', '/Sessions') as List).cast<Map>();
+      final mine = all.where((s) =>
+          s['Client'] == 'OrphanJelly' &&
+          DateTime.parse('${s['LastActivityDate']}').isAfter(started.subtract(const Duration(minutes: 1))) &&
+          s['SupportsRemoteControl'] == true);
+      me = mine.isEmpty ? null : mine.first;
+      return me != null;
+    }
+    check('the server can control the app', await until(session));
+    Future<double> at() async {
+      await session();
+      return ((me?['PlayState']?['PositionTicks'] ?? 0) as num) / 1e7;
+    }
+    Future<void> tell(String what) => api('POST', '/Sessions/${me!['Id']}/Playing$what');
+    Duration shown() {
+      final v = find.byType(Video).evaluate();
+      return v.isEmpty ? Duration.zero : (v.first.widget as Video).controller.player.state.position;
+    }
+    Video? video() {
+      final v = find.byType(Video).evaluate();
+      return v.isEmpty ? null : v.first.widget as Video;
+    }
+
+    for (final (film, name) in const [('Copper Moon', 'mp4'), ('Star Harbor', 'mkv, Dolby sound'), ('Quiet Orchard', '10-bit HEVC')]) {
+      final found = await api('GET', '/Items?recursive=true&includeItemTypes=Movie&searchTerm=${Uri.encodeComponent(film)}');
+      final id = found['Items'][0]['Id'];
+      await tell('?playCommand=PlayNow&itemIds=$id&startPositionTicks=200000000');
+      final plays = await until(() => shown().inSeconds >= 22 && shown().inSeconds < 60, 45);
+      final state = video()?.controller.player.state;
+      check('$name plays from 20 s with picture (${shown().inSeconds} s, ${state?.width}x${state?.height})', plays && state?.width == 1280);
+      if (name != 'mp4') {
+        await tell('/Stop');
+        check('$name stops', await until(() => video() == null));
+        continue;
+      }
+      await tell('/Pause');
+      check('pauses', await until(() => video()?.controller.player.state.playing == false));
+      await tell('/Unpause');
+      await tell('/Seek?seekPositionTicks=700000000');
+      check('jumps', await until(() => shown().inSeconds >= 70, 25));
+
+      Future<void> controls() async {
+        if (seen(find.byIcon(Icons.info_outline).hitTestable())) return;
+        await t.tapAt(t.getCenter(find.byType(PlayPage)));
+        await t.pump(const Duration(milliseconds: 500));
+        if (video()?.controller.player.state.playing == false) await video()!.controller.player.play();
+      }
+      await controls();
+      for (final (what, f) in [
+        ('info', find.byTooltip('Playback info')),
+        ('download', find.byTooltip('Download')),
+        ('mini player', find.byTooltip('Mini player')),
+        ('polish and voice', find.byTooltip('Video polish & voice mode')),
+        ('cast', find.byIcon(Icons.cast)),
+        ('sound track', find.byIcon(Icons.audiotrack)),
+        ('subtitles', find.byIcon(Icons.subtitles)),
+      ]) {
+        await controls();
+        check('player has: $what', await until(() => seen(f), 4));
+      }
+      await controls();
+      await tap(find.byTooltip('Video polish & voice mode'));
+      check('polish menu', await until(() => seen(find.text('Strong')) && seen(find.text('Voice boost + night mode'))));
+      await tap(find.text('Strong'), 1);
+      await controls();
+      await tap(find.byTooltip('Video polish & voice mode'));
+      await tap(find.text('Voice boost + night mode'), 1);
+      final mpv = video()!.controller.player.platform as dynamic;
+      final af = '${await mpv.getProperty('af')}', deband = '${await mpv.getProperty('deband')}';
+      check('night mode is the full one', af.contains('acompressor'));
+      check('polish is on', deband == 'yes');
+      if (!isMobile) check('denoise is on', '${await mpv.getProperty('vf')}'.contains('hqdn3d'));
+      final before = shown();
+      check('still plays with both', await until(() => shown() > before + const Duration(seconds: 2), 20));
+
+      // ---- picture in picture
+      check('picture in picture offered', Pip.supported);
+      if (Pip.supported) {
+        await controls();
+        await tap(find.byTooltip('Picture in picture over other apps'));
+        final small = await until(() => Platform.isIOS ? Pip.away.value : Pip.active.value, 35);
+        check('picture in picture opens', small);
+        if (Platform.isIOS && small) {
+          final from = await at();
+          check('picture in picture keeps playing', await until(() async => await at() > from + 1, 25));
+        }
+        if (!Platform.isAndroid) {
+          Pip.exit();
+          await t.pump(const Duration(seconds: 1));
+          check('picture in picture closes', !Pip.active.value && !Pip.away.value);
+        }
+      }
+      if (Platform.isAndroid) {
+        // The system's window can only be left from outside the app.
+        // ignore: avoid_print
+        print('ACTION leave-pip');
+        await until(() => !Pip.active.value, 25);
+      }
+      await tell('/Stop');
+      check('$name stops', await until(() => video() == null));
+    }
+    check('player is gone', PlayerHost.state.value == null);
+
+    // ---- every settings page, then Seerr
+    await tap(find.byTooltip('Menu'), 5);
+    if (!await tap(find.text('Settings'), 5)) await tap(find.byIcon(Icons.settings), 5);
+    for (final page in ['Appearance', 'Playback', 'Language', 'WaterFrames', 'Requests & Seerr', 'Account', 'Update', 'About']) {
+      check('settings has: $page', await until(() => seen(find.textContaining(page)), 5));
+    }
+    await tap(find.textContaining('Requests & Seerr'));
+    final url = find.byKey(const Key('seerr-url-field'));
+    await until(() => seen(url));
+    await t.enterText(find.descendant(of: url, matching: find.byType(EditableText)).or(url), '127.0.0.1:${seerr.port}');
+    final key = find.byKey(const Key('seerr-api-key-field'));
+    await t.enterText(find.descendant(of: key, matching: find.byType(EditableText)).or(key), 'testkey');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tap(find.byKey(const Key('seerr-save-test')));
+    check('Seerr connects without http in the address', await until(() => seen(find.byKey(const Key('seerr-disconnect'))) && seen(find.byKey(const Key('seerr-open-page'))), 25));
+    for (var i = 0; i < 3 && !seen(find.text('Movie Orphanage').hitTestable()); i++) {
+      await t.binding.handlePopRoute();
+      await t.pump(const Duration(milliseconds: 700));
+    }
+    check('requests tab appears on home', await until(() => seen(find.text('Movie Orphanage'))));
+    await tap(find.text('Movie Orphanage'));
+    check('requests load', await until(() => seen(find.textContaining('Glass City')), 20));
+    await seerr.close(force: true);
+    // ignore: avoid_print
+    print('SUMMARY ${Platform.operatingSystem} mobile=$isMobile ${results.length} checks, ${failed.length} failed');
+    expect(failed, isEmpty);
+  }, timeout: const Timeout(Duration(minutes: 8)));
+}
+
+extension on Finder {
+  Finder or(Finder other) => evaluate().isNotEmpty ? this : other;
+}

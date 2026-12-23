@@ -8,6 +8,8 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'fullscreen.dart';
 import 'touch_controls.dart';
+import '../core/browser.dart';
+import '../core/platform.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/api/media_api.dart';
 import '../core/providers/account_providers.dart';
@@ -92,7 +94,12 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     _fullscreen = PlayerHost.keepFullscreen;
     PlayerHost.keepFullscreen = false;
     _api; // needed by dispose, when ref is gone
-    Pip.init(onClosed: _player.pause, onAction: _onPipAction).then((_) {
+    Pip.init(
+      onClosed: _player.pause,
+      onAction: _onPipAction,
+      onAway: _onPipAway,
+      onBack: _onPipBack,
+    ).then((_) {
       if (mounted) setState(() {});
     });
     _subs.add(_player.stream.playing.listen((_) => _syncPip()));
@@ -143,7 +150,10 @@ class _PlayPageState extends ConsumerState<PlayPage> {
 
   /// mpv properties can change while playing, so no restart is needed.
   Future<void> _applyEnhancement() async {
-    if (kIsWeb) return;
+    if (kIsWeb) {
+      browserEnhance(await _player.handle, _videoLevel, _voiceMode);
+      return;
+    }
     for (final e in videoProps(_videoLevel).entries) {
       final ok = await _setProp(e.key, e.value);
       if (!ok && e.key == 'vf' && e.value.contains('deblock')) {
@@ -155,12 +165,28 @@ class _PlayPageState extends ConsumerState<PlayPage> {
         'hwdec="${await _getProp('hwdec')}" '
         'hwdec-current="${await _getProp('hwdec-current')}" '
         'shaders="${await _getProp('glsl-shaders')}"');
-    for (final e in audioProps(_voiceMode).entries) {
-      await _setProp(e.key, e.value);
-    }
+    await _applyVoice();
     for (final e in subtitleProps(_settings.subtitleSize).entries) {
       await _setProp(e.key, e.value);
     }
+  }
+
+  Future<void> _applyVoice() async {
+    if (kIsWeb) return;
+    // Only when the speakers are stereo: real surround speakers keep theirs.
+    int count(String v) => int.tryParse(v) ?? 0;
+    final from = count(await _getProp('audio-params/channel-count'));
+    final to = count(await _getProp('audio-out-params/channel-count'));
+    final downmix = from > 2 && to <= 2;
+    for (final e in audioProps(_voiceMode, downmix: downmix).entries) {
+      final ok = await _setProp(e.key, e.value);
+      if (!ok && e.key == 'af') await _setProp('af', plainVoice);
+    }
+    // Setting a wrong filter does not always fail loudly.
+    if (_voiceMode > 0 && !(await _getProp('af')).contains('lavfi')) {
+      await _setProp('af', plainVoice);
+    }
+    debugPrint('[JL] voice=$_voiceMode channels=$from>$to');
   }
 
   String? _canonicalLanguage(String? raw) {
@@ -252,7 +278,11 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       _bitrate = isLocal ? settings.localBitrate : settings.remoteBitrate;
       _videoLevel = settings.videoEnhance;
       _voiceMode = settings.voiceMode;
-      if (!kIsWeb) await _setProp('hwdec', settings.hardwareDecode.platformValue);
+      if (kIsWeb) {
+        browserPrepare(await _player.handle);
+      } else {
+        await _setProp('hwdec', settings.hardwareDecode.platformValue);
+      }
       await _applyEnhancement();
 
       _item = await ref.read(mediaApiProvider).item(s, widget.args.itemId);
@@ -427,6 +457,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
         await api.reportStart(s, item.id, d, _ticks());
       } catch (_) {}
       _started = true;
+      // The number of channels is only known now.
+      if (_voiceMode > 0) unawaited(_applyVoice());
     } finally {
       _switching = false;
       if (mounted) setState(() => _loadingStream = false);
@@ -496,7 +528,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
             item.id,
             d,
             _ticks(),
-            !_player.state.playing,
+            Pip.away.value ? Pip.awayPaused : !_player.state.playing,
           );
     } catch (_) {}
   }
@@ -540,6 +572,46 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       playing: _player.state.playing,
       auto: _autoPip && !DeviceIdentity.isTv && !_closing,
     );
+  }
+
+  /// iPhones play the small window themselves, so they need an address the
+  /// system's own player understands: always the server's converted stream.
+  Future<void> _enterPip() async {
+    final s = _session, item = _item;
+    if (kIsWeb) return browserPip(await _player.handle).catchError((_) {});
+    if (!Platform.isIOS) return Pip.enter();
+    if (s == null || item == null) return;
+    try {
+      final d = await _api.playbackInfo(s, item.id,
+          maxBitrate: _bitrate == 0 ? 40000000 : _bitrate,
+          allowDirect: false,
+          mediaSourceId: item.mediaSourceId,
+          audioIndex: _audioIndex,
+          subtitleIndex: _subIndex);
+      if (!mounted || _closing) return;
+      await Pip.enter(url: d.url, at: _lastPos);
+    } catch (e) {
+      debugPrint('[JL] picture in picture: $e');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Picture in picture could not start.')));
+      }
+    }
+  }
+
+  void _onPipAway(Duration at) {
+    if (_player.state.playing) _player.pause();
+    if (at > Duration.zero) _lastPos = at;
+  }
+
+  Future<void> _onPipBack(Duration at, bool play) async {
+    if (!mounted || _closing) return;
+    if (at > Duration.zero) {
+      _lastPos = at;
+      await _player.seek(at);
+    }
+    if (play) await _player.play();
+    _progress();
   }
 
   void _onPipAction(String action) {
@@ -616,7 +688,12 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       s.cancel();
     }
     _skipTimer?.cancel();
-    _player.dispose();
+    if (kIsWeb) {
+      final player = _player;
+      player.handle.then(browserEnhanceEnd).whenComplete(player.dispose);
+    } else {
+      _player.dispose();
+    }
     if (_fullscreen) {
       setFullscreen(false);
     }
@@ -670,6 +747,9 @@ class _PlayPageState extends ConsumerState<PlayPage> {
 
   Future<void> _onRemote(String command, int ticks) async {
     if (!mounted || _closing) return;
+    if (Pip.away.value && command != 'Stop' && command != 'Replace') {
+      return Pip.command(command, Duration(microseconds: ticks ~/ 10));
+    }
     switch (command) {
       case 'Pause':
         SyncPlay.active ? await SyncPlay.pause() : await _player.pause();
@@ -1089,8 +1169,6 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   }
 
   Widget _enhanceButton() {
-    // Needs the app's own video engine.
-    if (kIsWeb) return const SizedBox.shrink();
     return PopupMenuButton<String>(
       icon: const Icon(Icons.auto_fix_high),
       tooltip: 'Video polish & voice mode',
@@ -1305,7 +1383,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
             IconButton(
               icon: const Icon(Icons.open_in_new),
               tooltip: 'Picture in picture over other apps',
-              onPressed: Pip.enter,
+              onPressed: _enterPip,
             ),
           if (isMobile) ...[
             _qualityButton(),
@@ -1644,6 +1722,19 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                       onTap: _togglePlay,
                       onDoubleTap: _toggleFullscreen,
                       child: const SizedBox.expand(),
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: Pip.away,
+                      builder: (context, away, _) => away
+                          ? const ColoredBox(
+                              color: Colors.black,
+                              child: Center(
+                                child: Text('Playing in picture in picture'),
+                              ),
+                            )
+                          : const SizedBox.shrink(),
                     ),
                   ),
                   Positioned.fill(

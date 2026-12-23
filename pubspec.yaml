@@ -1,6 +1,6 @@
 name: orphanjelly
 description: "A Jellyfin client for phones, tablets, TVs and desktops."
-version: 1.0.1+10001
+version: 1.0.2+10002
 environment:
   sdk: ">=3.0.0 <4.0.0"
 
@@ -31,11 +31,23 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
 
 flutter:
   uses-material-design: true
 
 dependency_overrides:
+  # media_kit's own packages, only pointed at the full (GPL) player builds. The
+  # small ones lack the filters for voice mode, night mode and video polish.
+  media_kit_libs_android_video:
+    path: packages/media_kit_libs_android_video
+  media_kit_libs_ios_video:
+    path: packages/media_kit_libs_ios_video
+  media_kit_libs_macos_video:
+    path: packages/media_kit_libs_macos_video
+  media_kit_libs_windows_video:
+    path: packages/media_kit_libs_windows_video
   media_kit_video:
     git:
       url: https://github.com/freeKC/media-kit.git

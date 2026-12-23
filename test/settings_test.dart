@@ -120,6 +120,8 @@ void main() {
       expect(videoProps(3)['vf'], contains('deblock'));
       expect(audioProps(0)['af'], '');
       expect(audioProps(2)['af'], contains('acompressor'));
+      expect(audioProps(1)['af'], isNot(contains('format=')));
+      expect(audioProps(1, downmix: true)['af'], startsWith('format=channels=stereo,'));
     });
   });
 
