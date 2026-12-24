@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import 'package:volume_controller/volume_controller.dart';
 
-/// Tap shows the controls, double tap seeks, and a vertical swipe changes
+/// Tap shows the controls, double tap seeks and further taps add to it, and a vertical swipe changes
 /// brightness (left half) or volume (right half).
 class TouchLayer extends StatefulWidget {
   final VoidCallback onTap;
@@ -21,7 +21,10 @@ class _TouchLayerState extends State<TouchLayer> {
   double _tapX = 0;
   IconData? _icon;
   String _label = '';
-  Timer? _hide;
+  Timer? _hide, _more;
+
+  /// Just after a double tap every single tap counts as one more skip.
+  bool _skipping = false;
 
   @override
   void initState() {
@@ -40,6 +43,7 @@ class _TouchLayerState extends State<TouchLayer> {
   @override
   void dispose() {
     _hide?.cancel();
+    _more?.cancel();
     // Hand brightness back to the phone when leaving the player.
     ScreenBrightness.instance
         .resetApplicationScreenBrightness()
@@ -56,6 +60,15 @@ class _TouchLayerState extends State<TouchLayer> {
     _hide = Timer(const Duration(milliseconds: 700), () {
       if (mounted) setState(() => _icon = null);
     });
+  }
+
+  void _skip(double x, double width) {
+    widget.onSeek(x > width / 2 ? 1 : -1);
+    _more?.cancel();
+    _more = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _skipping = false);
+    });
+    if (!_skipping) setState(() => _skipping = true);
   }
 
   void _drag(double change) {
@@ -77,13 +90,13 @@ class _TouchLayerState extends State<TouchLayer> {
     return LayoutBuilder(
       builder: (context, size) => GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        onDoubleTapDown: (d) => _tapX = d.localPosition.dx,
-        onDoubleTap: () {
-          final forward = _tapX > size.maxWidth / 2;
-          widget.onSeek(forward ? 1 : -1);
-          _show(forward ? Icons.fast_forward : Icons.fast_rewind, '');
-        },
+        onTap: _skipping ? null : widget.onTap,
+        onTapUp: _skipping
+            ? (d) => _skip(d.localPosition.dx, size.maxWidth)
+            : null,
+        onDoubleTapDown:
+            _skipping ? null : (d) => _tapX = d.localPosition.dx,
+        onDoubleTap: _skipping ? null : () => _skip(_tapX, size.maxWidth),
         onVerticalDragStart: (d) {
           _left = d.localPosition.dx < size.maxWidth / 2;
           _read();

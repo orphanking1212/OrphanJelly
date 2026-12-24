@@ -3,10 +3,15 @@ sub init()
   m.video.setCertificatesFile("common:/certs/ca-bundle.crt")
   m.video.initClientCertificates()
 
-  for each id in ["controls", "overlayTitle", "overlaySub", "overlayClock", "overlayEnds", "overlayState", "overlayToast", "overlayMessage", "overlayPos", "overlayLeft", "fill", "knob", "buttonRow", "skipGroup", "skipBg", "skipLabel", "skipFade", "skipTimer", "menu"]
+  for each id in ["controls", "overlayTitle", "overlaySub", "overlayClock", "overlayEnds", "overlayState", "overlayToast", "overlayMessage", "overlayPos", "overlayLeft", "fill", "knob", "buttonRow", "skipGroup", "skipBg", "skipLabel", "skipFade", "skipTimer", "menu", "seekTimer", "holdTimer", "seekBox", "seekText", "seekHint"]
     m[id] = m.top.findNode(id)
   end for
   m.skipTimer.observeField("fire", "onSkipTimer")
+  m.seekTimer.observeField("fire", "onSeekTimer")
+  m.holdTimer.observeField("fire", "onHoldTimer")
+  m.seek = invalid
+  m.landed = invalid
+  m.holdDir = 0
   m.segments = []
   m.buttons = []
   m.buttonPos = 0
@@ -92,6 +97,8 @@ sub resetForNewPlayback()
   end if
   m.video.control = "stop"
   m.video.visible = true
+  clearSeek()
+  m.landed = invalid
   hideOverlay()
   closeMenu()
   resetSkip()
@@ -917,7 +924,7 @@ end sub
 sub buildButtons()
   playText = "Pause"
   if ojStr(m.video.state) = "paused" then playText = "Play"
-  defs = [{ id: "restart", text: "Restart" }, { id: "back", text: "-10s" }, { id: "play", text: playText }, { id: "fwd", text: "+30s" }]
+  defs = [{ id: "restart", text: "Restart" }, { id: "back", text: "-10s" }, { id: "play", text: playText }, { id: "fwd", text: "+10s" }]
   if m.queue.Count() > 0 or (m.mode = "client" and not m.top.inSync and ojItemType(m.currentItem) = "Episode") then defs.Push({ id: "next", text: "Next" })
   if m.tracks <> invalid then
     if m.tracks.audio.Count() > 0 then defs.Push({ id: "audio", text: "Audio" })
@@ -967,7 +974,8 @@ end sub
 
 sub updateOverlay()
   if not m.overlayVisible then return
-  cur = currentPositionSeconds()
+  cur = seekPlace()
+  if m.seek <> invalid then cur = m.seek.to
   dur = ojNum(m.video.duration, 0)
   m.overlayPos.text = ojFormatTime(cur)
   st = ojStr(m.video.state)
@@ -997,6 +1005,7 @@ sub updateOverlay()
   m.knob.width = size
   m.knob.height = size
   m.knob.translation = [150 + 980 * ratio - size / 2, 581 - size / 2]
+  drawSeek(150 + 980 * ratio)
 end sub
 
 sub showToast(text)
@@ -1381,11 +1390,125 @@ sub togglePause()
   showOverlay()
 end sub
 
-sub seekRelative(delta)
-  doSeekTo(currentPositionSeconds() + delta)
+' Skips add up on screen and become one jump: 10 seconds a press, five minutes at most.
+' On the time bar there is no limit and it speeds up. Same rules as tv/src/seek.ts.
+sub addSeek(dir, bar)
+  if m.seek = invalid then
+    here = seekPlace()
+    m.seek = { bar: bar, from: here, to: here, presses: 0, dir: dir, sent: false }
+  end if
+  s = m.seek
+  if s.dir <> dir then s.presses = 0
+  s.dir = dir
+  s.presses = s.presses + 1
+  s.sent = false
+  dur = ojNum(m.video.duration, 0)
+  by = 10
+  if s.bar and s.presses > 5 then by = 30
+  if s.bar and s.presses > 15 then by = 60
+  if s.bar and s.presses > 40 and dur / 60 > 60 then by = Int(dur / 60)
+  t = s.to + dir * by
+  if not s.bar then
+    if t > s.from + 300 then t = s.from + 300
+    if t < s.from - 300 then t = s.from - 300
+  end if
+  if dur > 0 and t > dur - 1 then t = dur - 1
+  if t < 0 then t = 0
+  s.to = t
+  m.seekTimer.control = "stop"
+  m.seekTimer.duration = 0.6
+  if s.bar then m.seekTimer.duration = 2
+  m.seekTimer.control = "start"
+  showOverlay()
+end sub
+
+' One press, and more of them for as long as the button stays down.
+sub pressSeek(dir, bar)
+  addSeek(dir, bar)
+  m.holdDir = dir
+  m.holdTimer.control = "stop"
+  m.holdTimer.duration = 0.5
+  m.holdTimer.control = "start"
+end sub
+
+sub onHoldTimer()
+  if m.holdDir = 0 or m.seek = invalid then return
+  addSeek(m.holdDir, m.seek.bar)
+  m.holdTimer.duration = 0.12
+  m.holdTimer.control = "start"
+end sub
+
+sub stopHold()
+  m.holdDir = 0
+  m.holdTimer.control = "stop"
+end sub
+
+sub onSeekTimer()
+  if m.seek = invalid then return
+  if m.seek.sent then
+    m.seek = invalid
+    updateOverlay()
+  else
+    commitSeek()
+  end if
+end sub
+
+sub commitSeek()
+  s = m.seek
+  if s = invalid or s.sent then return
+  doSeekTo(s.to)
+  s.sent = true
+  m.seek = s
+  m.seekTimer.duration = 0.8
+  m.seekTimer.control = "start"
+  updateOverlay()
+end sub
+
+function seekWaits()
+  if m.seek = invalid then return false
+  return not m.seek.sent
+end function
+
+sub clearSeek()
+  stopHold()
+  m.seekTimer.control = "stop"
+  m.seek = invalid
+  m.seekBox.visible = false
+end sub
+
+' The video needs a moment to arrive; until then it is where it jumped to.
+function seekPlace()
+  cur = currentPositionSeconds()
+  if m.landed = invalid then return cur
+  if m.landed.clock.TotalMilliseconds() < 4000 and Abs(cur - m.landed.at) > 6 then return m.landed.at
+  return cur
+end function
+
+sub drawSeek(x)
+  m.seekBox.visible = (m.seek <> invalid)
+  m.seekHint.text = ""
+  if m.seek = invalid then
+    if m.focusArea = "bar" then m.seekHint.text = "Left and Right: move along the time bar"
+    return
+  end if
+  s = m.seek
+  n = Int(s.to - s.from + 0.5)
+  sum = "+" + n.ToStr() + " s"
+  if n < 0 then sum = n.ToStr() + " s"
+  if s.bar then
+    m.seekText.text = ojFormatTime(s.to) + "   (" + sum + ")"
+    if not s.sent then m.seekHint.text = "OK: play from here    Back: cancel"
+  else
+    m.seekText.text = sum + "   " + ojFormatTime(s.to)
+  end if
+  left = x - 140
+  if left < 40 then left = 40
+  if left > 960 then left = 960
+  m.seekBox.translation = [left, 500]
 end sub
 
 sub doSeekTo(target)
+  clearSeek()
   dur = ojNum(m.video.duration, 0)
   t = target
   if t < 0 then t = 0
@@ -1396,6 +1519,7 @@ sub doSeekTo(target)
     showOverlay()
     if not m.top.noSocket then return
   end if
+  m.landed = { at: t, clock: CreateObject("roTimespan") }
   m.video.seek = t
   showOverlay()
 end sub
@@ -1404,6 +1528,7 @@ end sub
 sub stopAndExit()
   if m.stopping then return
   m.stopping = true
+  clearSeek()
   cur = currentPositionSeconds()
   dur = ojNum(m.video.duration, 0)
   if m.playingReported then sendReport("stopped")
@@ -1433,7 +1558,10 @@ sub exitToHome()
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
-  if not press then return false
+  if not press then
+    stopHold()
+    return false
+  end if
   if m.mode = "" then return false
   k = LCase(ojStr(key))
   if m.stopping then
@@ -1442,6 +1570,11 @@ function onKeyEvent(key as string, press as boolean) as boolean
   if k = "back" then
     if m.menuKind <> "" then
       closeMenu()
+      showOverlay()
+      return true
+    end if
+    if seekWaits() then
+      clearSeek()
       showOverlay()
       return true
     end if
@@ -1484,21 +1617,22 @@ function onKeyEvent(key as string, press as boolean) as boolean
   if k = "play" then
     togglePause()
   else if k = "replay" or k = "instantreplay" or k = "rewind" then
-    seekRelative(-10)
+    pressSeek(-1, false)
   else if k = "fastforward" then
-    seekRelative(30)
+    pressSeek(1, false)
   else if not m.overlayVisible then
     if k = "ok" and skipAvailable() then
       doSkip()
     else if k = "ok" then
       togglePause()
     else if k = "left" then
-      seekRelative(-10)
+      pressSeek(-1, false)
     else if k = "right" then
-      seekRelative(30)
+      pressSeek(1, false)
     else if k = "up" or k = "down" or k = "options" then
       showOverlay()
       m.focusArea = "buttons"
+      if k = "up" then m.focusArea = "bar"
       showOverlay()
     else
       return false
@@ -1524,24 +1658,27 @@ function onKeyEvent(key as string, press as boolean) as boolean
         if k = "left" and m.buttonPos > 0 then m.buttonPos = m.buttonPos - 1
         if k = "right" and m.buttonPos < m.buttons.Count() - 1 then m.buttonPos = m.buttonPos + 1
       else if m.focusArea = "bar" then
-        if k = "left" then seekRelative(-10) else seekRelative(30)
+        if k = "left" then pressSeek(-1, true) else pressSeek(1, true)
       end if
     else if k = "ok" then
       if m.focusArea = "skip" then
         doSkip()
+      else if m.focusArea = "bar" and seekWaits() then
+        commitSeek()
       else if m.focusArea = "bar" then
         togglePause()
       else
         id = m.buttons[m.buttonPos].id
         if id = "back" then
-          seekRelative(-10)
+          pressSeek(-1, false)
         else if id = "play" then
           togglePause()
         else if id = "fwd" then
-          seekRelative(30)
+          pressSeek(1, false)
         else if id = "restart" then
           doSeekTo(0)
         else if id = "next" then
+          clearSeek()
           m.video.control = "stop"
           stopEncoding()
           hideOverlay()

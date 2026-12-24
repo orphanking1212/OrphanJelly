@@ -4,9 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import '../core/platform.dart';
+import '../core/skip_stack.dart';
 import '../core/downloads.dart';
 import 'fullscreen.dart';
 import 'gamepad.dart';
+import 'skip_badge.dart';
+import 'touch_controls.dart';
 import 'widgets.dart';
 
 /// Plays a downloaded file. Needs no server or network.
@@ -28,6 +31,13 @@ class _LocalPlayerState extends State<LocalPlayer> {
   bool _shown = true;
   bool _fullscreen = false;
   double? _drag;
+  late final _skips = SkipStack(
+    position: () => _player.state.position,
+    length: () => _player.state.duration,
+    seek: _player.seek,
+  )..addListener(() {
+      if (mounted) setState(() {});
+    });
   Duration _last = Duration.zero;
 
   @override
@@ -75,6 +85,7 @@ class _LocalPlayerState extends State<LocalPlayer> {
     Gamepad.handlers.remove(_onPad);
     _save?.cancel();
     _hide?.cancel();
+    _skips.dispose();
     _remember();
     for (final s in _subs) {
       s.cancel();
@@ -104,11 +115,7 @@ class _LocalPlayerState extends State<LocalPlayer> {
   }
 
   void _seek(int seconds) {
-    var to = _player.state.position + Duration(seconds: seconds);
-    if (to < Duration.zero) to = Duration.zero;
-    final total = _player.state.duration;
-    if (total > Duration.zero && to > total) to = total;
-    _player.seek(to);
+    _skips.add(seconds);
     _show();
   }
 
@@ -241,7 +248,10 @@ class _LocalPlayerState extends State<LocalPlayer> {
                   final max = total > Duration.zero
                       ? total.inMilliseconds.toDouble()
                       : 1.0;
-                  final now = (_drag ?? snap.data!.inMilliseconds.toDouble())
+                  final now = (_drag ??
+                          (_skips.value?.to ?? snap.data!)
+                              .inMilliseconds
+                              .toDouble())
                       .clamp(0.0, max)
                       .toDouble();
                   return Row(children: [
@@ -268,6 +278,7 @@ class _LocalPlayerState extends State<LocalPlayer> {
                           setState(() => _drag = x);
                         },
                         onChangeEnd: (x) async {
+                          _skips.clear();
                           await _player.seek(Duration(milliseconds: x.round()));
                           if (mounted) setState(() => _drag = null);
                         },
@@ -315,13 +326,19 @@ class _LocalPlayerState extends State<LocalPlayer> {
                 onHover: (_) => _show(),
                 child: Stack(fit: StackFit.expand, children: [
                   Video(controller: _video, controls: NoVideoControls),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () =>
-                        _shown ? setState(() => _shown = false) : _show(),
-                    onDoubleTap:
-                        isMobile ? null : () => _setFullscreen(!_fullscreen),
-                  ),
+                  if (isMobile)
+                    TouchLayer(
+                      onTap: () =>
+                          _shown ? setState(() => _shown = false) : _show(),
+                      onSeek: (direction) => _skips.add(direction * _step),
+                    )
+                  else
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () =>
+                          _shown ? setState(() => _shown = false) : _show(),
+                      onDoubleTap: () => _setFullscreen(!_fullscreen),
+                    ),
                   AnimatedOpacity(
                     opacity: _shown ? 1 : 0,
                     duration: const Duration(milliseconds: 200),
@@ -330,6 +347,7 @@ class _LocalPlayerState extends State<LocalPlayer> {
                       child: ExcludeFocus(child: _controls()),
                     ),
                   ),
+                  SkipBadge(stack: _skips),
                 ]),
               ),
             ),

@@ -20,7 +20,7 @@ Jellyfin cloud.
   children, play/resume, next-up for series, favorite toggle and
   watched/unwatched toggle.
 - HLS playback through Jellyfin's transcoder (H.264/AAC), resume from the saved
-  position, ±10 s / +30 s seeking, audio, subtitle, version and quality choice
+  position, skips of 10 s that add up to 5 minutes, a time bar to move along, audio, subtitle, version and quality choice
   before and during playback, an Info panel, progress
   reporting (`/Sessions/Playing`, `/Sessions/Playing/Progress`,
   `/Sessions/Playing/Stopped`) and automatic next episode for series.
@@ -85,7 +85,8 @@ to remove the saved Seerr connection.
 | Key | Action |
 | --- | --- |
 | OK | Skip intro/outro/recap when the button is showing, otherwise pause / resume |
-| Left / Right | Seek back 10 s / forward 30 s |
+| Left / Right | Skip 10 s; presses add up, to 5 minutes at most |
+| Up, then Left / Right | Move along the time bar as far as you like; OK plays from there, Back cancels |
 | Up / Down | Show controls, then move between Skip, the progress bar and the buttons |
 | Play | Pause / resume |
 | `*` | Show or hide controls |
