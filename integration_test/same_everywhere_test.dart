@@ -10,6 +10,7 @@ import 'package:flutter/scheduler.dart' show timeDilation;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:orphanjelly/core/storage/session_storage.dart';
 import 'package:orphanjelly/main.dart' as app;
 import 'package:orphanjelly/ui/fullscreen.dart' show isMobile;
 import 'package:orphanjelly/ui/pip.dart';
@@ -164,6 +165,11 @@ void main() {
     check('asks who is watching', await until(() => seen(find.byKey(const Key('who-me'))) && seen(find.byKey(const Key('who-kids'))), 30));
     await go(find.byKey(const Key('who-me')), () => !seen(find.byKey(const Key('who-me'))));
     check('home shows the films', await until(() => seen(find.textContaining('Copper Moon')), 30));
+    if (failed.isNotEmpty) {
+      // ignore: avoid_print
+      print('     on screen: ${find.byType(Text).evaluate().map((e) => (e.widget as Text).data).toList()}');
+    }
+    check('the sign-in is remembered', await until(() async => (await SessionStorage().load().timeout(const Duration(seconds: 5), onTimeout: () => null))?.userName == user));
     await picture('home');
     check('no requests tab without Seerr', !seen(find.textContaining(RegExp(r'^(Movie )?Orphanage$'))));
 
@@ -280,7 +286,10 @@ void main() {
     final film = (await api('GET', '/Items?recursive=true&includeItemTypes=Movie&searchTerm=Copper%20Moon'))['Items'][0]['Id'];
     Future<Map> marks() async => (await api('GET', '/Items?ids=$film&enableUserData=true'))['Items'][0]['UserData'] as Map;
     await api('DELETE', '/UserFavoriteItems/$film');
-    await api('DELETE', '/UserPlayedItems/$film');
+    // The test films are so short that stopping them marks them as watched, and Jellyfin leaves those out of "similar".
+    for (final f in (await api('GET', '/Items?recursive=true&includeItemTypes=Movie'))['Items'] as List) {
+      await api('DELETE', '/UserPlayedItems/${f['Id']}');
+    }
     await tap(find.text('Copper Moon'));
     check('title page has favorite and watched', await until(() => seen(find.text('Add to favorites')) && seen(find.text('Mark as played'))));
     await tap(find.text('Add to favorites'));
