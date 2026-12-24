@@ -52,10 +52,8 @@ sub draw()
     back.height = 230
     back.blendColor = t.back
     sign = m.tiles.createChild("Label")
-    big = CreateObject("roSGNode", "Font")
-    big.uri = "font:LargeBoldSystemFont"
-    big.size = 110
-    sign.font = big
+    sign.font = "font:LargeBoldSystemFont"
+    sign.font.size = 110
     sign.translation = [x, 220]
     sign.width = 230
     sign.height = 230

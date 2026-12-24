@@ -1,7 +1,7 @@
 sub onContent()
   c = m.top.itemContent
   if c = invalid then return
-  ojApplyTheme(m.top)
+  onFocusChanged()
   card = c.thumb <> invalid
   for each id in ["thumb", "sub", "desc"]
     m.top.findNode(id).visible = card
@@ -16,4 +16,16 @@ sub onContent()
   else
     name.translation = [20, 30]
   end if
+end sub
+
+' Dark words on the bright bar of the chosen line.
+sub onFocusChanged()
+  c = ojThemesUi()[ojThemeIndex()].c
+  on = m.top.itemHasFocus = true
+  colors = { "name": c[2], "sub": c[3], "desc": c[2] }
+  for each id in colors
+    label = m.top.findNode(id)
+    label.color = colors[id]
+    if on then label.color = c[0]
+  end for
 end sub

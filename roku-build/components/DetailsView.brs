@@ -42,6 +42,7 @@ sub clearPicks()
 end sub
 
 sub onActivate()
+  m.list.focusBitmapBlendColor = ojThemesUi()[ojThemeIndex()].c[1]
   payload = m.top.activate
   if payload = invalid then payload = {}
   if ojField(payload, "returning", false) = true and m.itemId <> "" then

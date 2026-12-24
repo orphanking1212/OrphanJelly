@@ -15,7 +15,7 @@
     <Label id="title" translation="[120,54]" width="1040" height="64" text="Settings" font="font:LargeBoldSystemFont" color="0xE9D5FFFF" />
     <Label id="account" translation="[120,132]" width="1040" height="120" font="font:MediumSystemFont" color="0xF2EFF8FF" wrap="true" />
     <Label id="about" translation="[120,252]" width="1040" height="100" font="font:SmallSystemFont" color="0xB5B0C4FF" wrap="true" />
-    <LabelList id="list" translation="[120,376]" width="1040" height="290" numRows="5" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" color="0xFFFFFFFF" focusedColor="0xB9A7FFFF" itemSize="[1040,50]" itemSpacing="[0,6]" />
+    <LabelList id="list" drawFocusFeedback="false" translation="[120,376]" width="1040" height="290" numRows="5" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" color="0xFFFFFFFF" focusedColor="0xB9A7FFFF" itemSize="[1040,50]" itemSpacing="[0,6]" />
     <Label id="hint" visible="false" translation="[120,676]" width="1040" height="28" font="font:SmallSystemFont" color="0x918CA3FF" text="OK: select    Back: home" />
   </children>
 </component>
