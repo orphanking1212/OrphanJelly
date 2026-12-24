@@ -3,7 +3,7 @@ name: try
 on: { push: { branches: ['mac-try'] } }
 jobs:
   walk:
-    strategy: { fail-fast: false, matrix: { target: [iPhone] } }
+    strategy: { fail-fast: false, matrix: { target: [iPad, 'iPad mini'] } }
     runs-on: macos-15
     timeout-minutes: 60
     defaults: { run: { shell: bash } }
