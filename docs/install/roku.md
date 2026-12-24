@@ -25,7 +25,7 @@ On the Roku: Settings > System > Advanced system settings > **Control by mobile 
 
 ## Update and remove
 
-The Roku does not tell you about updates. Upload the new zip in the same place; your sign-in stays. To remove it, open the same page and click **Delete**.
+The Roku does not tell you about updates. **Update it whenever you update the app on your phone**, or the cast buttons may not work. Upload the new zip in the same place; your sign-in stays. To remove it, open the same page and click **Delete**.
 
 A Roku holds only **one** app added this way. A new one replaces the old one.
 
@@ -36,4 +36,5 @@ A Roku holds only **one** app added this way. A new one replaces the old one.
 | The button combination does nothing | Press it a little faster, starting on the home screen. |
 | The browser cannot open the address | Computer and Roku must be on the same network. Check the address under Settings > Network > About. |
 | Forgot the password | Do the button combination again and choose a new one. |
+| Pause, rewind or forward on the phone do nothing | The Roku has an older OrphanJelly. Upload the newest `Roku.zip`. |
 | Install failed | You unpacked the zip, or your browser did. Use the original `.zip` file. In Safari: Settings > General > turn off "Open safe files after downloading". |
