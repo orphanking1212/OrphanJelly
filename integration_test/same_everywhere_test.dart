@@ -239,12 +239,21 @@ void main() {
         await controls();
         check('player has: $what', await until(() => seen(f), 4));
       }
-      await controls();
-      await tap(find.byTooltip('Video polish & voice mode'));
-      check('polish menu', await until(() => seen(find.text('Strong')) && seen(find.text('Voice boost + night mode'))));
+      // The buttons fade out by themselves; on a slow machine the click can come too late and hit the video, which pauses it.
+      Future<bool> polish() async {
+        for (var i = 0; i < 4; i++) {
+          await controls();
+          await tap(find.byTooltip('Video polish & voice mode'), 2);
+          if (await until(() => seen(find.text('Strong')) && seen(find.text('Voice boost + night mode')), 4)) {
+            if (video()?.controller.player.state.playing == false) await video()!.controller.player.play();
+            return true;
+          }
+        }
+        return false;
+      }
+      check('polish menu', await polish());
       await tap(find.text('Strong'), 1);
-      await controls();
-      await tap(find.byTooltip('Video polish & voice mode'));
+      await polish();
       await tap(find.text('Voice boost + night mode'), 1);
       final mpv = video()!.controller.player.platform as dynamic;
       final af = '${await mpv.getProperty('af')}', deband = '${await mpv.getProperty('deband')}';
