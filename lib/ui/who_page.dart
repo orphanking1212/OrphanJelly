@@ -43,8 +43,9 @@ class WhoPage extends ConsumerWidget {
     final age = kKidsAges.firstWhere((a) => a.$1 == st.kidsAge, orElse: () => kKidsAges[2]).$2;
 
     Widget tile(Key key, String title, String letter, String note, Color color, Color ink, bool first, VoidCallback open) => SizedBox(
-          width: 150,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+          width: 176,
+          // The words under the square open the profile too.
+          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: open, excludeFromSemantics: true, child: Column(mainAxisSize: MainAxisSize.min, children: [
             FilledButton(
               key: key,
               autofocus: first,
@@ -57,13 +58,13 @@ class WhoPage extends ConsumerWidget {
               ).copyWith(
                 side: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.focused) ? BorderSide(color: theme.colorScheme.onSurface, width: 4) : null),
               ),
-              child: Text(letter, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 58, fontWeight: FontWeight.w700)),
+              child: Text(letter, semanticsLabel: title, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 58, fontWeight: FontWeight.w700)),
             ),
             const SizedBox(height: 12),
             Text(title, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
             const SizedBox(height: 4),
             Text(note, textAlign: TextAlign.center, style: theme.textTheme.bodySmall),
-          ]),
+          ])),
         );
 
     return Scaffold(
@@ -75,7 +76,7 @@ class WhoPage extends ConsumerWidget {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Text("Who's watching?", textAlign: TextAlign.center, style: theme.textTheme.headlineMedium),
                 const SizedBox(height: 32),
-                Wrap(alignment: WrapAlignment.center, spacing: 24, runSpacing: 24, children: [
+                Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 24, children: [
                   tile(const Key('who-me'), name.isEmpty ? 'Me' : name, _letter(name), st.kidsOn ? 'Asks for the PIN' : 'Everything', theme.colorScheme.primary, theme.colorScheme.onPrimary, !st.kidsOn, () async {
                     if (st.kidsOn) {
                       if (!await askPin(context, ref)) return;
