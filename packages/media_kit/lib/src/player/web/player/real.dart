@@ -412,6 +412,8 @@ class WebPlayer extends PlatformPlayer {
       if (play) {
         element.play().toDart.catchError((error) {
           final e = error as web.DOMException;
+          // Only says that a pause or another film came first; nothing is broken.
+          if (e.name == 'AbortError') return null;
           if (!errorController.isClosed) {
             errorController.add(e.message);
           }
@@ -563,6 +565,8 @@ class WebPlayer extends PlatformPlayer {
         (error) {
           // PlayerStream.error
           final e = error as web.DOMException;
+          // Only says that a pause or another film came first; nothing is broken.
+          if (e.name == 'AbortError') return null;
           if (!errorController.isClosed) {
             errorController.add(e.message);
           }
