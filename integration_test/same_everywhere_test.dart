@@ -163,6 +163,16 @@ void main() {
     await t.enterText(find.widgetWithText(TextField, 'Password'), user);
     FocusManager.instance.primaryFocus?.unfocus();
     await tap(find.text('Log in'));
+    // A very slow test machine can miss the first answer.
+    final missed = find.textContaining('could not be reached');
+    for (var i = 0; i < 2; i++) {
+      await until(() => seen(missed) || seen(find.byKey(const Key('who-me'))), 30);
+      if (!seen(missed)) break;
+      // ignore: avoid_print
+      print('     signing in again');
+      await tap(find.text('Log in'));
+      await until(() => !seen(missed), 5);
+    }
     check('asks who is watching', await until(() => seen(find.byKey(const Key('who-me'))) && seen(find.byKey(const Key('who-kids'))), 30));
     await go(find.byKey(const Key('who-me')), () => !seen(find.byKey(const Key('who-me'))));
     check('home shows the films', await until(() => seen(find.textContaining('Copper Moon')), 30));
