@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="ProfilesView" extends="Group">
+  <script type="text/brightscript" uri="ProfilesView.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_kids.brs" />
+  <script type="text/brightscript" uri="pkg:/components/oj_pin.brs" />
+  <interface>
+    <field id="activate" type="assocarray" alwaysNotify="true" />
+    <field id="viewEvent" type="assocarray" alwaysNotify="true" />
+  </interface>
+  <children>
+    <Rectangle width="1280" height="720" color="0x111014FF" />
+    <Poster id="themeBg" width="1280" height="720" />
+    <Label translation="[40,110]" width="1200" height="50" horizAlign="center" text="Who's watching?" font="font:LargeBoldSystemFont" color="0xE9D5FFFF" />
+    <Group id="tiles" focusable="true" />
+  </children>
+</component>

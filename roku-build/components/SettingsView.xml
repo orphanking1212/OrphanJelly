@@ -3,6 +3,8 @@
   <script type="text/brightscript" uri="SettingsView.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_kids.brs" />
+  <script type="text/brightscript" uri="pkg:/components/oj_pin.brs" />
   <interface>
     <field id="activate" type="assocarray" alwaysNotify="true" />
     <field id="viewEvent" type="assocarray" alwaysNotify="true" />

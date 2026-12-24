@@ -168,67 +168,22 @@ function ojKidsFilter(body, url, headers, kids, limit)
   return FormatJson({ "Items": kept })
 end function
 
-' ---- the PIN window. The screen that opens it has a sub onPin(step, text).
-
-sub ojAskPin(step, title, message)
-  dlg = CreateObject("roSGNode", "StandardPinPadDialog")
-  dlg.title = title
-  dlg.message = [message]
-  dlg.buttons = ["Cancel"]
-  dlg.textEditBox.maxTextLength = 4
-  dlg.textEditBox.secureMode = true
-  dlg.observeField("pin", "ojPinTyped")
-  ojShowPinDialog(dlg, step)
-end sub
-
-sub ojAskPassword(step, title, message)
-  dlg = CreateObject("roSGNode", "StandardKeyboardDialog")
-  dlg.title = title
-  dlg.message = [message]
-  dlg.buttons = ["Done", "Cancel"]
-  dlg.textEditBox.maxTextLength = 200
-  dlg.textEditBox.secureMode = true
-  ojShowPinDialog(dlg, step)
-end sub
-
-sub ojAskButtons(step, title, message, buttons)
-  dlg = CreateObject("roSGNode", "StandardMessageDialog")
-  dlg.title = title
-  dlg.message = [message]
-  dlg.buttons = buttons
-  ojShowPinDialog(dlg, step)
-end sub
-
-sub ojShowPinDialog(dlg, step)
-  m.pinStep = step
-  m.pinText = ""
-  dlg.observeField("buttonSelected", "ojPinButton")
-  dlg.observeField("wasClosed", "ojPinClosed")
-  m.pinDialog = dlg
-  m.top.getScene().dialog = dlg
-end sub
-
-sub ojPinTyped()
-  if m.pinDialog = invalid then return
-  if Len(ojStr(m.pinDialog.pin)) < 4 then return
-  m.pinText = ojStr(m.pinDialog.pin)
-  m.pinDialog.close = true
-end sub
-
-sub ojPinButton()
-  dlg = m.pinDialog
-  if dlg = invalid then return
-  choice = ojStr(dlg.buttons[dlg.buttonSelected])
-  if choice = "Done" then
-    m.pinText = ojStr(dlg.textEditBox.text)
-  else if choice <> "Cancel" then
-    m.pinText = choice
+' One request, with the answer held to the kids' limit while Kids is on, or
+' when a screen asks for exactly those titles.
+function ojKidsRequest(method, url, headers, body, timeout, always)
+  kids = ojLoadKids()
+  server = ""
+  if (kids.on or always) and UCase(method) = "GET" then server = ojKidsServer(url)
+  if server = "" then return ojHttpRequest(method, url, headers, body, timeout)
+  limit = ojKidsLimit(url)
+  if limit > 0 then url = ojKidsUrl(url, limit)
+  result = ojHttpRequest(method, url, headers, body, timeout)
+  if result = invalid then return result
+  if result.status < 200 or result.status >= 300 or ojStr(result.body) = "" then return result
+  result.body = ojKidsFilter(result.body, url, headers, kids, limit)
+  if result.body = "" then
+    result.status = 451
+    result.error = "This title is not available in kids mode."
   end if
-  dlg.close = true
-end sub
-
-sub ojPinClosed()
-  if m.pinDialog = invalid then return
-  m.pinDialog = invalid
-  if m.pinText <> "" then onPin(m.pinStep, m.pinText)
-end sub
+  return result
+end function

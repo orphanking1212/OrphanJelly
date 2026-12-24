@@ -21,7 +21,9 @@ sub init()
   m.dlg = invalid
   m.tasks = []
   m.reqSeq = 0
-  m.dlg = invalid
+  m.index = invalid
+  m.indexKey = ""
+  m.askSeq = 0
   m.searchBar.observeField("itemSelected", "onSearchSelected")
   m.grid.observeField("itemSelected", "onGridSelected")
   m.top.observeField("activate", "onActivate")
@@ -76,6 +78,7 @@ sub onActivate()
   m.status.text = "Select the search box to find movies, shows and episodes."
   rebuildBar()
   focusBar()
+  if not m.universeMode and not m.seerrMode then loadTitles()
   if m.universeMode then
     m.top.findNode("title").text = "Multiverse"
     m.top.findNode("hint").text = "OK: open    Back: universe list / menu"
@@ -114,6 +117,10 @@ sub openKeyboard()
   dlg.buttons = ["OK", "Cancel"]
   dlg.textEditBox.maxTextLength = 100
   dlg.textEditBox.text = m.query
+  if not m.seerrMode then
+    dlg.message = ["Titles appear here while you type. Small mistakes are fine."]
+    dlg.observeField("text", "onTyping")
+  end if
   dlg.observeField("buttonSelected", "onKeyboardSelected")
   dlg.observeField("wasClosed", "onDialogClosed")
   m.dlg = dlg
@@ -165,8 +172,64 @@ sub runSearch()
   params.AddReplace("sortOrder", "Ascending")
   params.AddReplace("limit", 80)
   params.AddReplace("fields", "PrimaryImageAspectRatio,Overview")
+  ' Titles come from the list kept here, which forgives mistakes; the server
+  ' knows the episodes.
+  m.hits = invalid
+  m.served = invalid
+  loadTitles()
+  askTitles(m.query, true)
+  startTask(ojApiRequest(m.sess, "GET", "/Items", params, invalid), "search")
+end sub
+
+' Every title of the library, kept ready for ten minutes.
+sub loadTitles()
+  k = ojLoadKids()
+  key = m.sess.server + "|" + m.sess.userId + "|" + ojStr(k.on) + "|" + ojStr(k.age) + "|" + ojStr(k.unrated)
+  if m.index <> invalid and key = m.indexKey and m.indexAge.TotalSeconds() < 600 then return
+  if m.index <> invalid then
+    m.index.unobserveField("found")
+    m.index.control = "STOP"
+  end if
+  m.indexKey = key
+  m.indexAge = CreateObject("roTimespan")
+  params = { "userId": m.sess.userId, "recursive": "true", "includeItemTypes": "Movie,Series,BoxSet", "sortBy": "SortName", "fields": "Genres" }
   req = ojApiRequest(m.sess, "GET", "/Items", params, invalid)
-  startTask(req, "search")
+  m.index = CreateObject("roSGNode", "SearchTask")
+  m.index.url = req.url
+  m.index.headers = req.headers
+  m.index.observeField("found", "onFound")
+  m.index.control = "RUN"
+end sub
+
+sub askTitles(text, full)
+  m.askSeq = m.askSeq + 1
+  m.index.query = { "text": text, "full": full, "seq": m.askSeq }
+end sub
+
+sub onTyping()
+  if m.dlg = invalid or m.index = invalid then return
+  text = ojCompressSpace(m.dlg.text)
+  if Len(text) < 2 then return
+  askTitles(text, false)
+end sub
+
+sub onFound()
+  f = m.index.found
+  if f = invalid then return
+  if f.seq <> m.askSeq then return
+  if f.full = true then
+    m.hits = f
+    showFound()
+    return
+  end if
+  if m.dlg = invalid then return
+  names = []
+  for each it in f.items
+    names.Push(ojStr(it.Name))
+  end for
+  text = "Nothing like that yet. Keep typing."
+  if names.Count() > 0 then text = names.Join("   ·   ")
+  m.dlg.message = [text]
 end sub
 
 sub startTask(req, tag)
@@ -280,10 +343,33 @@ sub handleSearch(task)
       emitBack()
       return
     end if
-    m.status.text = ojTaskError(task)
-    return
   end if
-  items = ojParseItems(ojParseJson(task.response))
+  m.served = { "items": [], "error": "" }
+  if task.ok = true then
+    m.served.items = ojParseItems(ojParseJson(task.response))
+  else
+    m.served.error = ojTaskError(task)
+  end if
+  showFound()
+end sub
+
+' Both answers are in: the closest titles, then what only the server found.
+sub showFound()
+  if m.hits = invalid or m.served = invalid then return
+  items = []
+  known = {}
+  for each it in m.hits.items
+    items.Push(it)
+    known[it.Id] = true
+  end for
+  rest = 0
+  for each it in m.served.items
+    if not known.DoesExist(it.Id) then
+      items.Push(it)
+      rest = rest + 1
+    end if
+  end for
+  guessed = m.hits.items.Count() > 0 and m.hits.best < 72 and rest = 0
   root = CreateObject("roSGNode", "ContentNode")
   for each item in items
     c = root.createChild("ContentNode")
@@ -292,11 +378,13 @@ sub handleSearch(task)
   m.grid.content = root
   if items.Count() = 0 then
     m.status.text = "No results for """ + m.query + """."
+    if m.served.error <> "" then m.status.text = m.served.error
     m.grid.visible = false
     focusBar()
     m.inGrid = false
   else
     m.status.text = ""
+    if guessed then m.status.text = "Closest titles to """ + m.query + """"
     m.grid.visible = true
     take(m.grid)
     m.inGrid = true

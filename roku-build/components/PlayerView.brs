@@ -200,14 +200,28 @@ sub onActivate()
       m.audioIndex = m.reportInfo.audioIndex
       m.subtitleIndex = m.reportInfo.subtitleIndex
     end if
-    m.tickTimer.control = "start"
-    m.hideTimer.control = "start"
-    startVideo(url, title, startSec)
-    setupPoller()
-    fetchSegments()
-    fetchReceiverTracks()
-    showOverlay()
+    m.received = { "url": url, "title": title, "start": startSec }
+    if not ojLoadKids().on then
+      startReceived()
+    else if m.reportEnabled then
+      ' Kids mode: look the title up first, whoever sent it.
+      showMessage("Loading...")
+      startTask(ojApiRequest(m.sess, "GET", "/Items/" + m.itemId, {}, invalid), "kidscheck")
+    else
+      showMessage("This title is not available in kids mode.")
+    end if
   end if
+end sub
+
+sub startReceived()
+  r = m.received
+  m.tickTimer.control = "start"
+  m.hideTimer.control = "start"
+  startVideo(r.url, r.title, r.start)
+  setupPoller()
+  fetchSegments()
+  fetchReceiverTracks()
+  showOverlay()
 end sub
 
 function buildReportInfoFromUrl(url)
@@ -286,6 +300,15 @@ sub onTaskDone(ev)
   if token <> m.playToken then return
   if tag = "segments" then
     handleSegmentsTask(task)
+    return
+  end if
+  if tag = "kidscheck" then
+    if task.ok = true then
+      m.overlayMessage.visible = false
+      startReceived()
+    else
+      showMessage(ojTaskError(task))
+    end if
     return
   end if
   if tag = "item" then
