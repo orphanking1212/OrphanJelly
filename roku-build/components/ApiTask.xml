@@ -3,6 +3,7 @@
   <script type="text/brightscript" uri="ApiTask.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_kids.brs" />
   <interface>
     <field id="tag" type="string" />
     <field id="reqId" type="string" />
@@ -11,6 +12,7 @@
     <field id="headers" type="assocarray" />
     <field id="body" type="string" />
     <field id="timeout" type="integer" value="15000" />
+    <field id="forKids" type="boolean" value="false" />
     <field id="done" type="boolean" />
     <field id="ok" type="boolean" />
     <field id="status" type="integer" />

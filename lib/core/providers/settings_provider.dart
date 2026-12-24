@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../kids.dart';
 import '../settings/app_settings.dart';
 import '../settings/settings_repository.dart';
 
@@ -10,11 +11,23 @@ final settingsRepositoryProvider = Provider<SettingsRepository>(
   (ref) => SharedPreferencesSettingsRepository(),
 );
 
+/// Changes whenever kids mode shows other titles than before; lists watch it.
+final kidsRulesProvider = Provider<(bool, int, bool)>((ref) => ref.watch(settingsProvider.select((s) =>
+    (s.value?.kidsOn ?? false, s.value?.kidsAge ?? 0, s.value?.kidsUnrated ?? false))));
+
 class SettingsNotifier extends AsyncNotifier<AppSettings> {
   SettingsRepository get _repository => ref.read(settingsRepositoryProvider);
 
   @override
-  Future<AppSettings> build() => _repository.load();
+  Future<AppSettings> build() async => _kids(await _repository.load());
+
+  /// Tells the filter in front of the server's answers what is allowed.
+  static AppSettings _kids(AppSettings s) {
+    Kids.on = s.kidsOn;
+    Kids.age = s.kidsAge;
+    Kids.unrated = s.kidsUnrated;
+    return s;
+  }
 
   AppSettings get _current => state.value ?? const AppSettings();
 
@@ -23,14 +36,17 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
   /// up so the UI can report it.
   Future<void> _update(AppSettings next) async {
     final previous = state.value;
-    state = AsyncData(next);
+    state = AsyncData(_kids(next));
     try {
       await _repository.save(next);
     } catch (error, stackTrace) {
-      if (previous != null) state = AsyncData(previous);
+      if (previous != null) state = AsyncData(_kids(previous));
       Error.throwWithStackTrace(error, stackTrace);
     }
   }
+
+  Future<void> setKids({bool? on, int? age, bool? unrated, String? pin}) =>
+      _update(_current.copyWith(kidsOn: on, kidsAge: age, kidsUnrated: unrated, kidsPin: pin));
 
   Future<void> setLocal(int v) => _update(_current.copyWith(localBitrate: v));
   Future<void> setRemote(int v) => _update(_current.copyWith(remoteBitrate: v));
@@ -142,7 +158,7 @@ class SettingsNotifier extends AsyncNotifier<AppSettings> {
     try {
       await _repository.reset();
     } catch (error, stackTrace) {
-      if (previous != null) state = AsyncData(previous);
+      if (previous != null) state = AsyncData(_kids(previous));
       Error.throwWithStackTrace(error, stackTrace);
     }
   }

@@ -19,6 +19,7 @@
     <Rectangle id="focusRing" width="198" height="288" translation="[6,-4]" color="0xB9A7FFFF" visible="false" />
     <Rectangle id="posterBg" width="190" height="280" translation="[10,0]" color="0x16213EFF" />
     <Poster id="poster" loadDisplayMode="scaleToZoom" width="190" height="280" translation="[10,0]" />
+    <Label id="seeAll" translation="[4,4]" width="140" height="210" horizAlign="center" vertAlign="center" text="See all" font="font:SmallBoldSystemFont" color="0xB9A7FFFF" visible="false" />
     <Rectangle id="bar" height="5" color="0xB9A7FFFF" visible="false" />
     <Rectangle id="badgeBack" width="30" height="30" visible="false" />
     <Label id="badge" width="30" height="30" horizAlign="center" vertAlign="center" font="font:SmallBoldSystemFont" color="0x000001FF" visible="false" />

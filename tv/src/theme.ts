@@ -48,8 +48,12 @@ export const rainIndex = () => pick('rain', rainNames.length);
 export const changeTheme = (by: number) => save('theme', String((themeIndex() + by + themes.length) % themes.length));
 export const changeRain = (by: number) => save('rain', String((rainIndex() + by + rainNames.length) % rainNames.length));
 
+/** Letters on the accent: white or the background's color, whichever is easier to read. */
+const light = (c: string) => [0.2126, 0.7152, 0.0722].reduce((sum, part, i) => sum + part * (parseInt(c.slice(1 + i * 2, 3 + i * 2), 16) / 255) ** 2.2, 0.05);
+export const inkOn = (accent: string, bg: string) => { const a = light(accent), b = light(bg); return 1.05 / a >= Math.max(a, b) / Math.min(a, b) ? '#FFFFFF' : bg; };
+
 export function look() {
   const i = themeIndex();
   const [bg, accent, text, muted, card, head] = themes[i].c;
-  return { bg, accent, text, muted, card, head, brand: themes[i].b, image: i === matrixTheme ? rain[rainIndex()] : backs[i] };
+  return { bg, accent, on: inkOn(accent, bg), text, muted, card, head, brand: themes[i].b, image: i === matrixTheme ? rain[rainIndex()] : backs[i] };
 }

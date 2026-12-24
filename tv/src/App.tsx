@@ -4,10 +4,12 @@ import { DetailsView } from './DetailsView';
 import { HomeView } from './HomeView';
 import { LoginView } from './LoginView';
 import { PlayerView } from './PlayerView';
+import { ProfilesView } from './ProfilesView';
 import { SearchView } from './SearchView';
 import { SettingsView } from './SettingsView';
 import { api, get, loadSession, loggedIn, signedOut } from './api';
 import { connect, disconnect, group, player, syncSend, type Message } from './live';
+import { kids } from './kids';
 import { asksBeforeClosing, closeApp } from './platform';
 import { useRemote } from './remote';
 import { start } from './storage';
@@ -15,7 +17,7 @@ import { Overlay, ask, overlay, overlayKey, screen, useModel } from './ui';
 import { TICKS } from './util';
 import { firstScreen, sendKey, type Payload, type ViewName } from './views';
 
-const screens = { login: LoginView, home: HomeView, search: SearchView, details: DetailsView, settings: SettingsView, player: PlayerView };
+const screens = { login: LoginView, profiles: ProfilesView, home: HomeView, search: SearchView, details: DetailsView, settings: SettingsView, player: PlayerView };
 const names = Object.keys(screens) as ViewName[];
 
 export function App() {
@@ -99,7 +101,10 @@ function Frame() {
 
   useEffect(() => {
     signedOut.tell = () => { if (m.view !== 'login') go('login'); };
-    if (loggedIn(loadSession())) go('home', { refresh: true }); else go('login');
+    if (!loggedIn(loadSession())) go('login');
+    // Once the kids' profile is set up, every start asks who is watching.
+    else if (kids.pin) go('profiles', { choose: true });
+    else go('home', { refresh: true });
     return disconnect;
   }, []);
   const exit = () => { if (asksBeforeClosing) ask('OrphanJelly', 'Do you want to exit?', ['Exit', 'Stay'], (i) => { if (i === 0) closeApp(); }); else closeApp(); };

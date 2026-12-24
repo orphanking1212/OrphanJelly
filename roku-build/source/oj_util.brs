@@ -527,6 +527,25 @@ function ojThemesUi()
   ]
 end function
 
+' Letters on the accent: white or the background's color, whichever is easier to read.
+function ojInkOn(c)
+  a = ojLight(c[1])
+  b = ojLight(c[0])
+  near = a / b
+  if near < 1 then near = b / a
+  if 1.05 / a >= near then return &hFFFFFFFF
+  return c[0]
+end function
+
+function ojLight(c) as float
+  total = 0.05
+  weight = [0.2126, 0.7152, 0.0722]
+  for i = 0 to 2
+    total = total + weight[i] * (((c >> (24 - 8 * i)) and &hFF) / 255) ^ 2.2
+  end for
+  return total
+end function
+
 ' Themes keep their number for good: the choice is stored as a number.
 function ojMatrixTheme()
   return 4

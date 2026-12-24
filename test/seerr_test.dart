@@ -285,6 +285,9 @@ void main() {
         ),
       );
       final api = _FakeSeerrApi();
+      tester.view.physicalSize = const Size(1400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(homeApp(repo: repo, api: api));
       await _pumpFor(tester);
 
@@ -304,6 +307,9 @@ void main() {
     testWidgets('home gets Movie Orphanage only while Seerr is connected',
         (tester) async {
       final repo = _MemorySettingsRepository();
+      tester.view.physicalSize = const Size(1400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(homeApp(repo: repo, api: _FakeSeerrApi()));
       await _pumpFor(tester);
       expect(find.text('Movie Orphanage'), findsNothing);
@@ -343,6 +349,9 @@ void main() {
             ),
         ],
       );
+      tester.view.physicalSize = const Size(1400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(homeApp(repo: repo, api: api));
       await _pumpFor(tester);
       await tester.tap(find.text('Movie Orphanage'));

@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import '../kids.dart';
 import 'device_identity.dart';
 import 'jellyfin_api.dart';
 
@@ -44,7 +45,8 @@ class ItemsApi {
     final dio = Dio(BaseOptions(
       connectTimeout: const Duration(seconds: 10),
       receiveTimeout: const Duration(seconds: 20),
-    ));
+    ))
+      ..interceptors.add(KidsFilter(s));
     final r = await dio.get(
       '${s.baseUrl}/Items',
       queryParameters: {

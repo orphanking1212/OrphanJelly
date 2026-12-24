@@ -422,6 +422,10 @@ class AppSettings {
   final String seerrApiKey;
   final String seerrSessionCookie;
   final String seerrUserName;
+  final bool kidsOn;
+  final int kidsAge;
+  final bool kidsUnrated;
+  final String kidsPin;
 
   const AppSettings({
     this.localBitrate = 0,
@@ -448,6 +452,10 @@ class AppSettings {
     this.seerrApiKey = '',
     this.seerrSessionCookie = '',
     this.seerrUserName = '',
+    this.kidsOn = false,
+    this.kidsAge = 10,
+    this.kidsUnrated = false,
+    this.kidsPin = '',
   });
 
   /// A Seerr server address is enough to connect; signing in or supplying an
@@ -484,6 +492,10 @@ class AppSettings {
     String? seerrApiKey,
     String? seerrSessionCookie,
     String? seerrUserName,
+    bool? kidsOn,
+    int? kidsAge,
+    bool? kidsUnrated,
+    String? kidsPin,
   }) =>
       AppSettings(
         localBitrate: localBitrate ?? this.localBitrate,
@@ -510,6 +522,10 @@ class AppSettings {
         seerrApiKey: seerrApiKey ?? this.seerrApiKey,
         seerrSessionCookie: seerrSessionCookie ?? this.seerrSessionCookie,
         seerrUserName: seerrUserName ?? this.seerrUserName,
+        kidsOn: kidsOn ?? this.kidsOn,
+        kidsAge: kidsAge ?? this.kidsAge,
+        kidsUnrated: kidsUnrated ?? this.kidsUnrated,
+        kidsPin: kidsPin ?? this.kidsPin,
       );
 
   @override
@@ -540,7 +556,11 @@ class AppSettings {
           seerrUrl == other.seerrUrl &&
           seerrApiKey == other.seerrApiKey &&
           seerrSessionCookie == other.seerrSessionCookie &&
-          seerrUserName == other.seerrUserName;
+          seerrUserName == other.seerrUserName &&
+          kidsOn == other.kidsOn &&
+          kidsAge == other.kidsAge &&
+          kidsUnrated == other.kidsUnrated &&
+          kidsPin == other.kidsPin;
 
   @override
   int get hashCode => Object.hashAll([
@@ -568,5 +588,9 @@ class AppSettings {
         seerrApiKey,
         seerrSessionCookie,
         seerrUserName,
+        kidsOn,
+        kidsAge,
+        kidsUnrated,
+        kidsPin,
       ]);
 }

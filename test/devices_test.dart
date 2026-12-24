@@ -12,6 +12,7 @@ import 'package:orphanjelly/core/providers/app_providers.dart';
 import 'package:orphanjelly/core/providers/media_providers.dart';
 import 'package:orphanjelly/core/providers/settings_provider.dart';
 import 'package:orphanjelly/core/settings/settings_repository.dart';
+import 'package:orphanjelly/core/theme/server_name.dart';
 import 'package:orphanjelly/core/theme/app_backdrop.dart';
 import 'package:orphanjelly/core/theme/app_theme.dart';
 import 'package:orphanjelly/core/theme/server_theme.dart';
@@ -92,8 +93,9 @@ List<MediaItem> _films(String tag) => [
             {'Id': '$tag$i', 'Name': '$tag film $i', 'Type': 'Movie'}),
     ];
 
-Widget _app(_Repo repo, Widget home, {double text = 1}) => ProviderScope(
+Widget _app(_Repo repo, Widget home, {double text = 1, String? server}) => ProviderScope(
       overrides: [
+        if (server != null) serverNameProvider.overrideWith((ref) async => server),
         settingsRepositoryProvider.overrideWithValue(repo),
         sessionProvider.overrideWith(_Session.new),
         connectionProvider.overrideWith(_Connected.new),
@@ -186,6 +188,24 @@ void main() {
     });
   }
 
+  testWidgets('a long server name leaves room for the tabs', (t) async {
+    for (final width in [700.0, 744.0, 834.0, 1280.0]) {
+      _size(t, Size(width, 1000));
+      await t.pumpWidget(_app(_Repo(const AppSettings()), const HomePage(),
+          server: 'sjc22-bt123-0a1b2c3d-4e5f-6071-8293.local'));
+      await _settle(t);
+      expect(t.takeException(), isNull, reason: 'at $width');
+      expect(find.text('Stream').hitTestable(), findsOneWidget, reason: 'at $width');
+      await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(_app(_Repo(const AppSettings()), const LayoutPage(),
+          server: 'sjc22-bt123-0a1b2c3d-4e5f-6071-8293.local'));
+      await _settle(t);
+      expect(t.takeException(), isNull, reason: 'inner page at $width');
+      expect(find.text('Layout').hitTestable(), findsOneWidget, reason: 'inner page at $width');
+      await t.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('every theme draws, still and moving', (t) async {
     _size(t, const Size(960, 540));
     for (final p in PersonalThemePreset.values) {
@@ -250,7 +270,7 @@ void main() {
     await t.tap(find.byKey(const Key('layout-save')));
     await _settle(t);
     expect(repo.value.homeLayout.hiddenRows, {'nextup'});
-    expect(repo.value.homeLayout.tabs, ['orphanage', 'stream', 'multiverse']);
+    expect(repo.value.homeLayout.tabs, ['kids', 'stream', 'orphanage', 'multiverse']);
   });
 
   testWidgets('a TV remote can leave text fields', (t) async {
@@ -382,7 +402,7 @@ void main() {
     expect(HomeLayout.decodeList(HomeLayout.encodeList([l])), [l]);
     expect(HomeLayout.decode('nonsense'), const HomeLayout());
     expect(HomeLayout.decode('{"tabs":["bogus","multiverse"]}').tabs,
-        ['multiverse', 'stream', 'orphanage']);
+        ['multiverse', 'stream', 'kids', 'orphanage']);
     expect(l.arrange(['a', 'x', 'b']), ['x', 'a', 'b']);
   });
 }

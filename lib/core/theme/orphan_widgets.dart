@@ -337,7 +337,8 @@ class OrphanTitle extends StatelessWidget {
     }
     return Row(
       children: [
-        const OrphanWordmark(),
+        // A long server name gets shortened, never the page's own name pushed out.
+        const Flexible(child: OrphanWordmark()),
         const SizedBox(width: 16),
         Flexible(child: Text(label!, overflow: TextOverflow.ellipsis)),
       ],

@@ -36,6 +36,10 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  config:
+    # media_kit's Apple player libraries only come as CocoaPods. Built as a Swift
+    # package its video part does not find them and quietly leaves the picture out.
+    enable-swift-package-manager: false
 
 dependency_overrides:
   # media_kit's own packages, only pointed at the full (GPL) player builds. The
@@ -53,6 +57,6 @@ dependency_overrides:
   media_kit:
     path: packages/media_kit
   # The git version used before (freeKC/media-kit 5c53369) with one Linux fix: closing
-  # a video freed its picture while it could still be drawn, which could crash the app.
+  # a video freed its picture while it could still be drawn, which could crash the app; and one Mac fix: without accelerated OpenGL it draws in software instead of closing the app.
   media_kit_video:
     path: packages/media_kit_video

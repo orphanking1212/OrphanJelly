@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
+import '../kids.dart';
 import 'device_identity.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -19,7 +20,8 @@ class UniverseApi {
         connectTimeout: const Duration(seconds: 10),
         receiveTimeout: Duration(seconds: timeout),
         headers: {'Authorization': '$_client, Token="${s.token}"'},
-      ));
+      ))
+        ..interceptors.add(KidsFilter(s, keepGroups: true));
 
   List<UniverseItem> _parse(dynamic data) {
     final list =
@@ -145,7 +147,9 @@ class UniverseApi {
             });
         final page = _parse(r.data).where(_real).toList();
         library.addAll(page);
-        if (page.length < 1000) break;
+        final data = r.data;
+        final sent = data is Map ? data['SentCount'] as int? : null;
+        if ((sent ?? page.length) < 1000) break;
       }
     } catch (_) {
       // A very large or unusual library should still show collections.

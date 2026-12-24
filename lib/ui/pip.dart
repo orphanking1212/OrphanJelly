@@ -36,6 +36,8 @@ class Pip {
       supported = true;
       return;
     }
+    // Not offered on iPhone and iPad yet: in Apple's simulator the window never opened.
+    if (Platform.isIOS) return;
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'changed') active.value = call.arguments == true;
       if (call.method == 'closed') await onClosed();

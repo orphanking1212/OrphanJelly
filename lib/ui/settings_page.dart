@@ -6,6 +6,7 @@ import '../core/theme/orphan_widgets.dart';
 import 'settings/about_settings_view.dart';
 import 'settings/account_settings_view.dart';
 import 'settings/appearance_settings_view.dart';
+import 'settings/kids_settings_view.dart';
 import 'settings/language_settings_view.dart';
 import 'settings/playback_settings_view.dart';
 import 'settings/seerr_settings_view.dart';
@@ -20,6 +21,7 @@ enum SettingsCategory {
   language,
   appearance,
   requests,
+  kids,
   account,
   waterframes,
   updates,
@@ -32,6 +34,7 @@ extension on SettingsCategory {
         SettingsCategory.language => 'Language & subtitles',
         SettingsCategory.appearance => 'Appearance',
         SettingsCategory.requests => 'Requests & Seerr',
+        SettingsCategory.kids => 'Kids mode',
         SettingsCategory.account => 'Account',
         SettingsCategory.waterframes => 'WaterFrames',
         SettingsCategory.updates => 'Updates',
@@ -46,6 +49,7 @@ extension on SettingsCategory {
         SettingsCategory.appearance => 'Server branding and motion',
         SettingsCategory.requests =>
           'Native Seerr connection for Discover and requests',
+        SettingsCategory.kids => 'Age limit and PIN for parents',
         SettingsCategory.account => 'Current session, server and logout',
         SettingsCategory.waterframes => 'Play on frames in Minecraft',
         SettingsCategory.updates => 'Automatic update checks',
@@ -57,6 +61,7 @@ extension on SettingsCategory {
         SettingsCategory.language => Icons.subtitles_outlined,
         SettingsCategory.appearance => Icons.palette_outlined,
         SettingsCategory.requests => Icons.explore_outlined,
+        SettingsCategory.kids => Icons.child_care,
         SettingsCategory.account => Icons.person_outline,
         SettingsCategory.waterframes => waterFramesIcon,
         SettingsCategory.updates => Icons.system_update_alt,
@@ -68,6 +73,7 @@ extension on SettingsCategory {
         SettingsCategory.language => const LanguageSettingsView(),
         SettingsCategory.appearance => const AppearanceSettingsView(),
         SettingsCategory.requests => const SeerrSettingsView(),
+        SettingsCategory.kids => const KidsSettingsView(),
         SettingsCategory.account => const AccountSettingsView(),
         SettingsCategory.waterframes => const WaterFramesSettingsView(),
         SettingsCategory.updates => const UpdateSettingsView(),

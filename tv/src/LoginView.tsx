@@ -126,7 +126,7 @@ export function LoginView(p: ViewProps) {
     m.sPass = '';
     finish();
   }
-  const finish = () => { m.visit++; stopQuick(); p.go('home', { refresh: true }); };
+  const finish = () => { m.visit++; stopQuick(); p.go('profiles', { choose: true }); };
 
   const field = (title: string, value: string, hint: string, set: (v: string) => void, secret = false) => () =>
     typeText(title, value, hint, (v) => { if (v !== null) set(secret ? v : v.trim()); redraw(); }, secret);

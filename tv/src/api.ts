@@ -1,3 +1,4 @@
+import { BLOCKED, kidsFilter, kidsPath } from './kids';
 import { load, save } from './storage';
 import { deviceName } from './platform';
 import { deviceId, normalizeServer, seerrAddresses, type Item, type Source, type Stream } from './util';
@@ -60,9 +61,28 @@ export const signedOut = { tell: () => {} };
 
 export async function api(method: string, path: string, params?: Params, body?: unknown, timeout?: number): Promise<Reply> {
   const s = loadSession();
-  const r = await callServer(s.server, s.token, method, path, params, body, timeout);
+  const few = kidsPath(method, path) && params?.startIndex === undefined && Number(params?.limit) <= 20 ? Number(params!.limit) : 0;
+  // In kids mode short lists ask for more, so that hidden titles leave no gaps.
+  const r = await callServer(s.server, s.token, method, path, few ? { ...params, limit: few * 6 } : params, body, timeout);
+  if (r.ok && kidsPath(method, path)) {
+    r.data = await forKids(r.data, params?.includeItemTypes === 'BoxSet,Playlist');
+    if (r.data === undefined) return { ok: false, status: 451, error: BLOCKED };
+    if (few) { if (Array.isArray(r.data)) r.data = r.data.slice(0, few); else if (r.data.Items) r.data.Items = r.data.Items.slice(0, few); }
+  }
   if (r.status === 401 && loadSession().token === s.token) { clearSession(); signedOut.tell(); }
   return r;
+}
+/** Takes out what is not for kids, whoever is watching. */
+export function forKids(data: any, keepGroups = false) {
+  const s = loadSession();
+  return kidsFilter(data, async (ids) => items(await callServer(s.server, s.token, 'GET', '/Items', { ids, userId: s.userId })), s.server, keepGroups);
+}
+/** Whether this is the password of the signed-in account. Asked as another device: a second sign-in ends the first one of the same device. */
+export async function passwordIs(pw: string) {
+  const s = loadSession(), asker = (token: string) => ({ Authorization: auth(token).replace('DeviceId="', 'DeviceId="pin-') });
+  const r = await request('POST', makeUrl(s.server, '/Users/AuthenticateByName'), asker(''), { Username: s.userName, Pw: pw }, 15000);
+  if (r.ok) request('POST', makeUrl(s.server, '/Sessions/Logout'), asker(r.data?.AccessToken), undefined, 15000);
+  return r.ok && r.data?.User?.Id === s.userId;
 }
 export const get = (path: string, params: Params = {}, timeout?: number) => api('GET', path, { userId: loadSession().userId, ...params }, undefined, timeout);
 export const items = (r: Reply): Item[] => (Array.isArray(r.data) ? r.data : r.data?.Items) ?? [];
