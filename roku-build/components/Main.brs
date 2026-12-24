@@ -133,6 +133,7 @@ sub onInputArgs()
     c = {}
     c.cmd = cmd
     if ojArg(info, "at", invalid) <> invalid then c.at = ojArg(info, "at", 0)
+    c.seq = ojArg(info, "ojSeq", 0)
     m.playerView.remoteCommand = c
   end if
 end sub

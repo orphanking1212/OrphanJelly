@@ -21,6 +21,7 @@ import 'downloads_page.dart';
 import 'kids_pin.dart';
 import 'layout_page.dart';
 import 'who_page.dart';
+import 'stay_open.dart';
 import 'widgets.dart';
 import 'remote_text_fields.dart';
 
@@ -306,7 +307,13 @@ class _HomePageState extends ConsumerState<HomePage>
       ),
     );
 
-    return Scaffold(
+    return StayOpen(
+      onBack: () {
+        if (_tabController.index == 0) return false;
+        _tabController.animateTo(0);
+        return true;
+      },
+      child: Scaffold(
       body: Stack(
         children: [
           AnimatedPadding(
@@ -364,6 +371,7 @@ class _HomePageState extends ConsumerState<HomePage>
             child: LayoutTrialBar(),
           ),
         ],
+      ),
       ),
     );
   }

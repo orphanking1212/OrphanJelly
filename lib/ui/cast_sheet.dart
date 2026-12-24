@@ -296,6 +296,13 @@ class CastControls extends StatelessWidget {
                   textAlign: TextAlign.center,
                 ),
               ),
+            if (cast.rx?.notice case final note?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Text(note,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall),
+              ),
             Text(_clock(cast.positionTicks)),
             const SizedBox(height: 12),
             if (cast.busy)
@@ -329,6 +336,7 @@ class CastControls extends StatelessWidget {
                   ),
                 ],
               ),
+            if (cast.rx case final rx? when rx.hasRemote) _RemotePad(rx: rx),
             const SizedBox(height: 12),
             Wrap(
               spacing: 12,
@@ -355,6 +363,54 @@ class CastControls extends StatelessWidget {
       );
 }
 
+/// The TV's own remote: arrows, OK, Back and Home.
+class _RemotePad extends StatelessWidget {
+  final CastReceiver rx;
+  const _RemotePad({required this.rx});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget key(IconData icon, String label, String button) => IconButton(
+          iconSize: 28,
+          tooltip: label,
+          icon: Icon(icon),
+          onPressed: () => rx.press(button),
+        );
+    return ExpansionTile(
+      key: const Key('cast-remote'),
+      leading: const Icon(Icons.settings_remote),
+      title: const Text('TV remote'),
+      shape: const Border(),
+      children: [
+        key(Icons.keyboard_arrow_up, 'Up', 'Up'),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            key(Icons.keyboard_arrow_left, 'Left', 'Left'),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: FilledButton.tonal(
+                onPressed: () => rx.press('Select'),
+                child: const Text('OK'),
+              ),
+            ),
+            key(Icons.keyboard_arrow_right, 'Right', 'Right'),
+          ],
+        ),
+        key(Icons.keyboard_arrow_down, 'Down', 'Down'),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            key(Icons.arrow_back, 'Back on the TV', 'Back'),
+            const SizedBox(width: 24),
+            key(Icons.home, 'Home on the TV', 'Home'),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 /// A small bar over every page while something plays on another device.
 class CastBar extends StatelessWidget {
   final GoRouter router;
@@ -372,7 +428,7 @@ class CastBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           child: SizedBox(
             width: double.infinity,
-            child: CastControls(cast: cast),
+            child: SingleChildScrollView(child: CastControls(cast: cast)),
           ),
         ),
       ),

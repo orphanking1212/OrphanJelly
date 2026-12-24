@@ -23,7 +23,7 @@ $A = 'MediaBrowser Client="ci", Device="ci", DeviceId="ci", Version="1"'
 function Api($m, $u, $body) { $h = @{ Authorization = $script:A }; if ($body) { Invoke-RestMethod -Method $m "$B$u" -Headers $h -ContentType 'application/json' -Body $body } else { Invoke-RestMethod -Method $m "$B$u" -Headers $h } }
 $r = Api POST '/Users/AuthenticateByName' '{"Username":"tvtest","Pw":"tvtest"}'; $A += ", Token=`"$($r.AccessToken)`""
 # A second sign-in is the app's own, as if someone had typed it in.
-$own = Invoke-RestMethod -Method POST "$B/Users/AuthenticateByName" -Headers @{ Authorization = 'MediaBrowser Client="OrphanJelly", Device="Xbox", DeviceId="xboxci", Version="1.0.2"' } -ContentType 'application/json' -Body '{"Username":"tvtest","Pw":"tvtest"}'
+$own = Invoke-RestMethod -Method POST "$B/Users/AuthenticateByName" -Headers @{ Authorization = 'MediaBrowser Client="OrphanJelly", Device="Xbox", DeviceId="xboxci", Version="1.0.3"' } -ContentType 'application/json' -Body '{"Username":"tvtest","Pw":"tvtest"}'
 Stop-App
 @{ server = $B; token = $own.AccessToken; userId = $own.User.Id } | ConvertTo-Json | Set-Content "$state\test-sign-in.json"
 Open-App

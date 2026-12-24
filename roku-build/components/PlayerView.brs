@@ -64,6 +64,7 @@ sub init()
   m.overlayVisible = false
   m.toastUntilTick = 0
   m.lastCmdSeq = 0
+  m.heard = 0
   m.stopping = false
   m.videoVisible = true
 
@@ -134,6 +135,7 @@ sub resetForNewPlayback()
   m.lastProgressTick = 0
   m.tickCount = 0
   m.lastCmdSeq = 0
+  m.heard = 0
   m.stopping = false
 end sub
 
@@ -520,6 +522,12 @@ end sub
 
 sub handleRemoteCommand(c)
   if m.stopping or m.mode = "" then return
+  ' The phone numbers its commands: one that comes both ways is obeyed once.
+  id = ojInt(ojField(c, "seq", 0), 0)
+  if id > 0 then
+    if id <= m.heard then return
+    m.heard = id
+  end if
   cmd = LCase(ojTrim(ojStr(ojField(c, "cmd", ""))))
   if cmd = "pause" then
     if m.video.state = "playing" then m.video.control = "pause"
@@ -532,6 +540,7 @@ sub handleRemoteCommand(c)
   else if cmd = "stop" then
     stopAndExit()
   end if
+  updatePollerStatus()
 end sub
 
 sub onVideoState()
@@ -869,6 +878,7 @@ function currentStatusJson()
   s.AddReplace("paused", paused)
   s.AddReplace("state", state)
   s.AddReplace("title", m.title)
+  s.AddReplace("heard", m.heard)
   if m.failed then s.AddReplace("error", m.failReason)
   return FormatJson(s)
 end function

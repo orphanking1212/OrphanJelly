@@ -48,6 +48,6 @@ sub runPoller()
         end if
       end if
     end if
-    wait(700, port)
+    wait(400, port)
   end while
 end sub

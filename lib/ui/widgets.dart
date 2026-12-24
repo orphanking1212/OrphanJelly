@@ -71,6 +71,31 @@ String formatTicks(int ticks) {
   return h > 0 ? '$h:$mm:$ss' : '$m:$ss';
 }
 
+/// Opens the show an episode or season belongs to, from its card.
+class SeriesButton extends StatelessWidget {
+  final String seriesId;
+  const SeriesButton({super.key, required this.seriesId});
+
+  // A remote would have to step over it on every card; the page of the
+  // episode has the same button.
+  @override
+  Widget build(BuildContext context) => ExcludeFocus(
+        child: IconButton(
+          onPressed: () => context.push('/item/$seriesId'),
+          icon: const Icon(Icons.video_library),
+          iconSize: 18,
+          tooltip: 'Go to series',
+          style: IconButton.styleFrom(
+            backgroundColor: Colors.black54,
+            foregroundColor: Colors.white,
+            minimumSize: const Size.square(34),
+            padding: EdgeInsets.zero,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ),
+      );
+}
+
 class PosterCard extends StatefulWidget {
   final MediaItem item;
   final Session session;
@@ -167,6 +192,13 @@ class _PosterCardState extends State<PosterCard> {
                         right: 6,
                         child: Icon(Icons.check_circle,
                             size: 18, color: Colors.greenAccent),
+                      ),
+                    if ((isEp || item.type == 'Season') &&
+                        item.seriesId != null)
+                      Positioned(
+                        bottom: 6,
+                        right: 4,
+                        child: SeriesButton(seriesId: item.seriesId!),
                       ),
                     Positioned(
                       top: 4,

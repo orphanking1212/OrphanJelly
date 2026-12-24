@@ -87,28 +87,75 @@ class ActiveCast extends ChangeNotifier {
         }
       } else {
         _ended = 0;
-        paused = st.paused;
-        if (st.positionTicks > 0) positionTicks = st.positionTicks;
+        if (!_outdated(st)) {
+          paused = st.paused;
+          if (st.positionTicks > 0) positionTicks = st.positionTicks;
+        }
       }
     }
     notifyListeners();
   }
 
-  Future<void> _do(Future<void> Function() call) async {
+  bool? _wantPaused;
+  int? _wantTicks;
+  bool _sending = false;
+  DateTime? _changed;
+
+  /// The buttons answer at once. The TV follows a moment later, and several
+  /// quick taps on skip become one jump.
+  Future<void> toggle() {
+    paused = !paused;
+    _wantPaused = paused;
+    return _send();
+  }
+
+  Future<void> skip(int seconds) {
+    final to = positionTicks + seconds * 10000000;
+    positionTicks = to < 0 ? 0 : to;
+    _wantTicks = positionTicks;
+    return _send();
+  }
+
+  Future<void> _send() async {
+    _changed = DateTime.now();
+    notifyListeners();
+    if (_sending) return;
+    _sending = true;
     try {
-      await call();
-    } catch (_) {}
+      while (_wantPaused != null || _wantTicks != null) {
+        final pause = _wantPaused, at = _wantTicks;
+        _wantPaused = _wantTicks = null;
+        try {
+          if (at != null) {
+            await (rx != null
+                ? rx!.skip(0, at)
+                : CastApi().seek(session, tx!.sessionId, at));
+          }
+          if (pause != null) {
+            await (rx != null
+                ? rx!.togglePause(!pause)
+                : CastApi().command(
+                    session, tx!.sessionId, pause ? 'Pause' : 'Unpause'));
+          }
+        } catch (_) {}
+        _changed = DateTime.now();
+      }
+    } finally {
+      _sending = false;
+    }
     await refresh();
   }
 
-  Future<void> toggle() => _do(() => rx != null
-      ? rx!.togglePause(paused)
-      : CastApi().command(session, tx!.sessionId, 'PlayPause'));
+  /// Just after a tap the TV may still report how things were before it.
+  bool _outdated(RemoteStatus st) {
+    if (_sending) return true;
+    final at = _changed;
+    if (at == null || DateTime.now().difference(at) > settle) return false;
+    return st.paused != paused ||
+        (st.positionTicks - positionTicks).abs() > 80000000;
+  }
 
-  Future<void> skip(int seconds) => _do(() => rx != null
-      ? rx!.skip(seconds, positionTicks)
-      : CastApi().seek(
-          session, tx!.sessionId, positionTicks + seconds * 10000000));
+  Duration settle = const Duration(seconds: 5);
 
   Future<void> restart() async {
     if (rx == null || busy) return;
