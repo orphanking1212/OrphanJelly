@@ -33,8 +33,8 @@ Keep this certificate and its password. Updates need the same one.
 Open a terminal in your download folder. The `tizen` command is in Tizen Studio's `tools/ide/bin` folder.
 
 ```bash
-tizen package -t wgt -s orphanjelly -- OrphanJelly-v1.0.3-Samsung-UNSIGNED.wgt
-tizen install -n OrphanJelly-v1.0.3-Samsung-UNSIGNED.wgt
+tizen package -t wgt -s orphanjelly -- OrphanJelly-v1.0.4-Samsung-UNSIGNED.wgt
+tizen install -n OrphanJelly-v1.0.4-Samsung-UNSIGNED.wgt
 ```
 
 Use the exact name of your downloaded file. The first command signs it, the second sends it to the TV. OrphanJelly appears in Apps; continue with [First start](first-start.md).

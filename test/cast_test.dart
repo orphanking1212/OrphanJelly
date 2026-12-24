@@ -27,6 +27,9 @@ class _FakeRoku {
   int failLaunches = 0;
   String player = 'close';
   bool hearsInput = true, hearsBridge = true;
+
+  /// Roku's "Limited" control: only launches get through.
+  bool limited = false;
   String? _control;
   final heard = <String>[];
 
@@ -37,6 +40,14 @@ class _FakeRoku {
     server.listen((req) async {
       final path = req.uri.path;
       var code = 200, body = '';
+      if (limited &&
+          !path.startsWith('/launch/') &&
+          path != '/query/device-info' &&
+          path != '/query/active-app') {
+        req.response.statusCode = 403;
+        await req.response.close();
+        return;
+      }
       if (path == '/query/apps') body = apps;
       if (path == '/query/device-info') {
         body = '<device-info><power-mode>$power</power-mode></device-info>';
@@ -274,6 +285,22 @@ void main() {
         expect(olderThan('1.0.10', '1.0.3'), isFalse);
         expect(olderThan('', '1.0.1'), isFalse);
       });
+    });
+
+    test('plays and obeys on a Roku with limited control', () async {
+      roku.limited = true;
+      roku.statuses = [
+        {'state': 'play', 'position': 1}
+      ];
+      await rx.start(_session, 'i', 'F', 0);
+      expect(roku.launches, hasLength(1));
+      expect(rx.notice, contains('Control by mobile apps'));
+      rx.bridgeWait = const Duration(milliseconds: 600);
+      final pausing = rx.togglePause(false).catchError((_) {});
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await roku.collect();
+      await pausing;
+      expect(roku.heard, ['bridge pause']);
     });
 
     test('wakes a TV in standby', () async {

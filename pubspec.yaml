@@ -1,6 +1,6 @@
 name: orphanjelly
 description: "A Jellyfin client for phones, tablets, TVs and desktops."
-version: 1.0.3+10003
+version: 1.0.4+10004
 environment:
   sdk: ">=3.0.0 <4.0.0"
 
