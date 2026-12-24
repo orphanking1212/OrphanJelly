@@ -57,13 +57,15 @@ Type `coper mon` and find *Copper Moon*. Titles appear while you type, mistakes 
 | 🐧 | **Linux, Steam Deck** | Full app | [Install](docs/install/linux.md) |
 | 🍓 | **Raspberry Pi** | Full app | [Install](docs/install/raspberry-pi.md) |
 | 📺 | **Google TV, Android TV, older Fire TV** | Full app | [Install](docs/install/android-tv.md) |
-| 🎮 | **Xbox**, Chromebook, any computer's browser | Full app | [Install](docs/install/browser.md) |
+| 🎮 | **Xbox** | Full app | [In the browser (easy)](docs/install/browser.md) or [as its own app](docs/install/xbox.md) |
+| 💻 | **Chromebook**, any computer's browser | Full app | [Install](docs/install/browser.md) |
 | 📺 | **Roku** | TV app | [Install](docs/install/roku.md) |
 | 📺 | **LG** | TV app | [Install](docs/install/lg.md) |
 | 📺 | **Samsung** | TV app | [Install](docs/install/samsung.md) |
 | 📺 | **New Fire TV** (Vega OS) | TV app | [Install](docs/install/fire-tv-vega.md) |
 | 📺 | **Apple TV** | TV app | [Install](docs/install/apple-tv.md) |
 | 📺 | **Other TVs with a web browser**, such as many Hisense, Philips and Panasonic models | TV app | [Install](docs/install/browser.md) |
+| 🏭 | **Titan OS, VIDAA, Vizio** | TV app | Ready, but [waiting for the TV makers](docs/tv-makers.md) |
 
 ## What each version can do
 
@@ -108,9 +110,9 @@ OrphanJelly is a hobby project made with a lot of help from AI. If your device's
 
 ## How well tested is it?
 
-The same walk through the app runs automatically on Android, Google TV, iPhone, iPad, Windows, Mac and Linux: setup, sign-in, three kinds of video, pausing, jumping, picture in picture, night mode, search, the kids' profile and Seerr. The TV apps were tested on LG's, Samsung's, Amazon's and Apple's virtual TVs, the Roku channel in an open source Roku simulator, and the browser version in Chrome posing as an Xbox.
+The same walk through the app runs automatically on Android, Google TV, iPhone, iPad, Windows, Mac and Linux: setup, sign-in, three kinds of video, pausing, jumping, picture in picture, night mode, search, the kids' profile and Seerr. The TV apps were tested on LG's, Samsung's, Amazon's and Apple's virtual TVs, the Roku channel in an open source Roku simulator, and the browser version in Chrome posing as an Xbox. The Xbox app was tested on Windows, which runs the same kind of app, and the Titan OS, VIDAA and Vizio versions in Chrome posing as those TVs.
 
-**Not tried on the real thing yet:** Xbox, Apple TV, Raspberry Pi, GrapheneOS, iPhone, LG, Samsung and Vega OS TVs. If you have one, please [tell us](https://github.com/orphanking1212/OrphanJelly/issues) how it went.
+**Not tried on the real thing yet:** Xbox, Apple TV, Raspberry Pi, GrapheneOS, iPhone, LG, Samsung, Vega OS, Titan OS, VIDAA and Vizio TVs. If you have one, please [tell us](https://github.com/orphanking1212/OrphanJelly/issues) how it went.
 
 ## About the name, and piracy
 
