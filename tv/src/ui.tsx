@@ -212,7 +212,7 @@ export function Tabs({ x, y, w, labels, at, open, focused }: Bar) {
   return (
     <Box x={x} y={y} w={w} h={48}>
       {labels.map((t, i) => { const on = focused && i === at; return (
-        <Box key={i} x={p[i].x} w={p[i].w} h={40} r={8} c={on ? l.accent : undefined}><Txt w={p[i].w} h={40} s="smallest" b mid align="center" c={on ? l.bg : i === open ? l.accent : l.text}>{t}</Txt></Box>); })}
+        <Box key={i} x={p[i].x} w={p[i].w} h={40} r={8} c={on ? l.accent : undefined}><Txt w={p[i].w} h={40} s="smallest" b mid align="center" c={on ? l.on : i === open ? l.accent : l.text}>{t}</Txt></Box>); })}
       {p[open] && <Slide x={p[open].x + 14} y={43}><Box w={p[open].w - 28} h={4} r={2} c={l.accent} /></Slide>}
     </Box>
   );
@@ -223,7 +223,7 @@ export function Chips({ x, y, w, labels, at, open, focused }: Bar) {
     <Box x={x} y={y} w={w} h={38} clip>
       <Slide x={-shift}>
         {labels.map((t, i) => { const on = focused && i === at; return (
-          <Box key={i} x={p[i].x} w={p[i].w - 10} h={38} r={19} c={on ? l.accent : l.card}><Txt w={p[i].w - 10} h={38} s="smallest" b mid align="center" c={on ? l.bg : i === open ? l.accent : l.muted}>{t}</Txt></Box>); })}
+          <Box key={i} x={p[i].x} w={p[i].w - 10} h={38} r={19} c={on ? l.accent : l.card}><Txt w={p[i].w - 10} h={38} s="smallest" b mid align="center" c={on ? l.on : i === open ? l.accent : l.muted}>{t}</Txt></Box>); })}
       </Slide>
     </Box>
   );
@@ -311,7 +311,7 @@ export function Overlay() {
           <Txt x={36} y={26} w={528} s="medium" b c={l.head}>{o.title}</Txt>
           <Txt x={36} y={72} w={528} h={60} lines={2} c={l.text}>{o.text}</Txt>
           {o.buttons.slice(first, first + rows).map((b, i) => { const on = first + i === o.at; return (
-            <Box key={i} x={36} y={140 + i * 58} w={528} h={50} r={6} c={on ? l.accent : l.bg}><Txt x={16} w={496} h={50} mid b c={on ? l.bg : l.text}>{b}</Txt></Box>); })}
+            <Box key={i} x={36} y={140 + i * 58} w={528} h={50} r={6} c={on ? l.accent : l.bg}><Txt x={16} w={496} h={50} mid b c={on ? l.on : l.text}>{b}</Txt></Box>); })}
         </Box>
       </Box>
     );
@@ -324,7 +324,7 @@ export function Overlay() {
           <Txt x={30} y={66} w={420} h={48} lines={2} align="center" s="smallest" c={l.muted}>{o.text}</Txt>
           {[0, 1, 2, 3].map((i) => <Box key={i} x={160 + i * 44} y={128} w={24} h={24} r={12} c={l.muted}>{i >= o.value.length ? <Box x={3} y={3} w={18} h={18} r={9} c={l.card} /> : <Box w={24} h={24} r={12} c={l.accent} />}</Box>)}
           {pinRows.map((row, r) => row.map((t, c) => { const on = r === o.row && c === o.col; return (
-            <Box key={t} x={60 + c * 124} y={178 + r * 84} w={112} h={72} r={10} c={on ? l.accent : l.bg}><Txt w={112} h={72} s={t.length > 1 ? 'small' : 'large'} mid b align="center" c={on ? l.bg : l.text}>{t}</Txt></Box>); }))}
+            <Box key={t} x={60 + c * 124} y={178 + r * 84} w={112} h={72} r={10} c={on ? l.accent : l.bg}><Txt w={112} h={72} s={t.length > 1 ? 'small' : 'large'} mid b align="center" c={on ? l.on : l.text}>{t}</Txt></Box>); }))}
         </Box>
       </Box>
     );
@@ -338,10 +338,10 @@ export function Overlay() {
       <Txt x={90} y={134} w={1100} c={l.muted}>{o.hint}</Txt>
       {[...keyRows, actions].map((row, r) => row.map((t, c) => { const on = r === o.row && c === o.col; return (
         <Box key={`${r}.${c}`} x={90 + c * 110} y={210 + r * 54} w={104} h={48} r={4} c={on ? l.accent : t === 'Shift' && o.shift ? l.bg : undefined}>
-          <Txt w={104} h={48} mid b align="center" c={on ? l.bg : l.text}>{r < 5 && o.shift ? shifted(t) : t}</Txt>
+          <Txt w={104} h={48} mid b align="center" c={on ? l.on : l.text}>{r < 5 && o.shift ? shifted(t) : t}</Txt>
         </Box>); }))}
       {o.ideas.map((t, i) => { const on = o.row === 6 && i === o.col, w = Math.floor(1094 / Math.max(3, o.ideas.length)); return (
-        <Box key={i} x={90 + i * w} y={546} w={w - 10} h={50} r={25} c={on ? l.accent : l.bg}><Txt x={14} w={w - 38} h={50} s="smallest" b mid align="center" c={on ? l.bg : l.text}>{t}</Txt></Box>); })}
+        <Box key={i} x={90 + i * w} y={546} w={w - 10} h={50} r={25} c={on ? l.accent : l.bg}><Txt x={14} w={w - 38} h={50} s="smallest" b mid align="center" c={on ? l.on : l.text}>{t}</Txt></Box>); })}
       <Txt x={90} y={o.ideas.length ? 610 : 564} w={1100} c={l.muted}>Arrows: move    OK: type key    Back: cancel</Txt>
       <Txt x={90} y={o.ideas.length ? 640 : 604} w={1100} lines={o.ideas.length ? 1 : 2} c={l.muted}>{o.ideas.length ? 'Pick a title above, or Done to see everything that fits.' : o.suggest ? 'Titles appear here while you type. Small mistakes are fine.' : 'Choose Done on the bottom row to save this field, or Cancel to discard changes.'}</Txt>
     </Box>

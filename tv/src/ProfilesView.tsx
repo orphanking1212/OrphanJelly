@@ -24,7 +24,7 @@ export function ProfilesView(p: ViewProps) {
   });
 
   const l = look(), name = loadSession().userName || 'Me', limit = (kidsAges.find(([a]) => a === kids.age) ?? kidsAges[2])[1];
-  const tiles = [{ name, sign: name[0].toUpperCase(), sub: kids.on ? 'Asks for the PIN' : 'Everything', c: l.accent, on: l.bg }, { name: 'Kids', sign: 'K', sub: `Titles for ${limit}`.replace('for up', 'up'), c: '#FBBF24', on: '#1F1300' }];
+  const tiles = [{ name, sign: name[0].toUpperCase(), sub: kids.on ? 'Asks for the PIN' : 'Everything', c: l.accent, on: l.on }, { name: 'Kids', sign: 'K', sub: `Titles for ${limit}`.replace('for up', 'up'), c: '#FBBF24', on: '#1F1300' }];
   return (
     <>
       <Backdrop />

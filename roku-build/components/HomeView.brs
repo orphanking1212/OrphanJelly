@@ -139,7 +139,7 @@ sub paintProfile()
     letter.text = "K"
   else
     mark.blendColor = c[1]
-    letter.color = c[0]
+    letter.color = ojInkOn(c)
     letter.text = UCase(Left(ojStr(m.sess.userName), 1))
     if letter.text = "" then letter.text = "?"
   end if
