@@ -197,7 +197,7 @@ export function HomeView(p: ViewProps) {
       <Backdrop />
       <Txt x={40} y={14} w={210} h={48} s="medium" mid b c={l.accent}>{l.brand}</Txt>
       <Tabs x={256} y={14} w={900} labels={m.tabs.slice(0, -1).map((t) => t.title)} at={m.tab} open={m.tabs.findIndex((t) => t.kind === m.open)} focused={m.level === 'top'} />
-      <Box x={1188} y={10} w={52} h={52} r={26} c={onProfile ? l.text : undefined}><Box x={4} y={4} w={44} h={44} r={22} c={kids.on ? '#FBBF24' : l.accent}><Letter w={44} h={44} size={22} c={kids.on ? '#1F1300' : l.bg}>{initial}</Letter></Box></Box>
+      <Box x={1188} y={10} w={52} h={52} r={26} c={onProfile ? l.text : undefined}><Box x={4} y={4} w={44} h={44} r={22} c={kids.on ? '#FBBF24' : l.accent}><Letter w={44} h={44} size={22} c={kids.on ? '#1F1300' : l.on}>{initial}</Letter></Box></Box>
       {m.open === 'stream' ? <Chips x={40} y={78} w={1200} labels={m.subs.map((e) => e.title)} at={m.sub} open={m.section} focused={m.level === 'sub'} />
         : <Txt x={44} y={78} w={1100} h={38} mid c={l.muted}>{`Titles for ${ageLabel()}. The Kids profile shows only these.`}</Txt>}
       <Txt x={44} y={130} w={1190} c={l.muted}>{m.status}</Txt>

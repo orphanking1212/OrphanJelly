@@ -26,6 +26,6 @@ sub onFocusChanged()
   for each id in colors
     label = m.top.findNode(id)
     label.color = colors[id]
-    if on then label.color = c[0]
+    if on then label.color = ojInkOn(c)
   end for
 end sub
