@@ -3,6 +3,7 @@
   <script type="text/brightscript" uri="OjRow.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
   <interface>
+    <field id="itemHasFocus" type="boolean" onChange="onFocusChanged" />
     <field id="itemContent" type="node" onChange="onContent" />
   </interface>
   <children>

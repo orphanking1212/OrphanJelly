@@ -21,6 +21,12 @@ sub init()
   m.dlg = invalid
   m.tasks = []
   m.reqSeq = 0
+  m.typing = m.top.findNode("typing")
+  m.keys = m.top.findNode("keys")
+  m.keys.observeField("text", "onTyping")
+  m.ideas = []
+  m.top.findNode("ideas").observeField("itemSelected", "onIdea")
+  m.top.findNode("typingButtons").observeField("itemSelected", "onTypingButton")
   m.index = invalid
   m.indexKey = ""
   m.askSeq = 0
@@ -50,6 +56,7 @@ sub onActivate()
   end if
   m.sess = sess
   m.query = ""
+  m.typing.visible = false
   ' Answers still on their way belong to the previous visit.
   m.oldTasks = m.tasks
   m.tasks = []
@@ -108,8 +115,74 @@ sub rebuildBar()
 end sub
 
 sub onSearchSelected()
-  openKeyboard()
+  openTyping()
 end sub
+
+' The keyboard of the library search. Titles that fit appear under it while
+' typing; one press opens them.
+sub openTyping()
+  m.ideas = []
+  root = CreateObject("roSGNode", "ContentNode")
+  root.createChild("ContentNode").title = "Search"
+  root.createChild("ContentNode").title = "Cancel"
+  buttons = m.top.findNode("typingButtons")
+  buttons.content = root
+  buttons.jumpToItem = 0
+  m.keys.text = m.query
+  m.top.findNode("ideas").visible = false
+  m.top.findNode("typingNote").text = "Titles appear here while you type. Small mistakes are fine."
+  m.typing.visible = true
+  m.keys.setFocus(true)
+  onTyping()
+end sub
+
+sub closeTyping(text)
+  m.typing.visible = false
+  text = ojCompressSpace(ojStr(text))
+  if text <> "" then
+    m.query = text
+    rebuildBar()
+    focusBar()
+    runSearch()
+  else
+    focusBar()
+  end if
+end sub
+
+sub onIdea()
+  i = m.top.findNode("ideas").itemSelected
+  if i >= 0 and i < m.ideas.Count() then closeTyping(m.ideas[i])
+end sub
+
+sub onTypingButton()
+  if m.top.findNode("typingButtons").itemSelected = 0 then
+    closeTyping(m.keys.text)
+  else
+    closeTyping("")
+  end if
+end sub
+
+' Up and Down between the keyboard, the titles and the buttons.
+function typingKey(k) as boolean
+  ideas = m.top.findNode("ideas")
+  buttons = m.top.findNode("typingButtons")
+  if k = "back" then
+    closeTyping("")
+  else if k = "down" and m.keys.isInFocusChain() then
+    if ideas.visible then
+      ideas.setFocus(true)
+    else
+      buttons.setFocus(true)
+    end if
+  else if k = "down" and ideas.hasFocus() then
+    buttons.setFocus(true)
+  else if k = "up" and buttons.hasFocus() and ideas.visible then
+    ideas.setFocus(true)
+  else if k = "up" and (buttons.hasFocus() or ideas.hasFocus()) then
+    m.keys.setFocus(true)
+  end if
+  return true
+end function
 
 sub openKeyboard()
   dlg = CreateObject("roSGNode", "StandardKeyboardDialog")
@@ -117,10 +190,6 @@ sub openKeyboard()
   dlg.buttons = ["OK", "Cancel"]
   dlg.textEditBox.maxTextLength = 100
   dlg.textEditBox.text = m.query
-  if not m.seerrMode then
-    dlg.message = ["Titles appear here while you type. Small mistakes are fine."]
-    dlg.observeField("text", "onTyping")
-  end if
   dlg.observeField("buttonSelected", "onKeyboardSelected")
   dlg.observeField("wasClosed", "onDialogClosed")
   m.dlg = dlg
@@ -207,10 +276,27 @@ sub askTitles(text, full)
 end sub
 
 sub onTyping()
-  if m.dlg = invalid or m.index = invalid then return
-  text = ojCompressSpace(m.dlg.text)
-  if Len(text) < 2 then return
+  if m.typing.visible = false or m.index = invalid then return
+  text = ojCompressSpace(m.keys.text)
+  if Len(text) < 2 then
+    showIdeas([], "Titles appear here while you type. Small mistakes are fine.")
+    return
+  end if
   askTitles(text, false)
+end sub
+
+sub showIdeas(names, note)
+  m.ideas = names
+  bar = m.top.findNode("ideas")
+  m.top.findNode("typingNote").text = note
+  bar.visible = names.Count() > 0
+  if names.Count() = 0 then return
+  root = CreateObject("roSGNode", "ContentNode")
+  for each name in names
+    root.createChild("ContentNode").title = name
+  end for
+  bar.content = root
+  bar.jumpToItem = 0
 end sub
 
 sub onFound()
@@ -222,14 +308,16 @@ sub onFound()
     showFound()
     return
   end if
-  if m.dlg = invalid then return
+  if m.typing.visible = false then return
   names = []
   for each it in f.items
     names.Push(ojStr(it.Name))
   end for
-  text = "Nothing like that yet. Keep typing."
-  if names.Count() > 0 then text = names.Join("   ·   ")
-  m.dlg.message = [text]
+  if names.Count() > 0 then
+    showIdeas(names, "")
+  else
+    showIdeas([], "Nothing like that yet. Keep typing.")
+  end if
 end sub
 
 sub startTask(req, tag)
@@ -438,6 +526,7 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
   k = LCase(ojStr(key))
+  if m.typing.visible = true then return typingKey(k)
   if m.seerrMode then
     if k = "down" and m.tabs.hasFocus() and m.grid.visible then
       m.inGrid = true
