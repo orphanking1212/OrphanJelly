@@ -7,7 +7,7 @@ sub runTask()
   if method = "" then method = "GET"
   timeout = m.top.timeout
   if timeout = invalid then timeout = 15000
-  result = ojHttpRequest(method, ojStr(m.top.url), m.top.headers, ojStr(m.top.body), timeout)
+  result = ojKidsRequest(method, ojStr(m.top.url), m.top.headers, ojStr(m.top.body), timeout, m.top.forKids = true)
   status = 0
   headers = {}
   if result <> invalid then

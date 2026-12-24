@@ -3,6 +3,7 @@
   <script type="text/brightscript" uri="SearchView.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_kids.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_universe.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_timelines.brs" />
   <interface>
