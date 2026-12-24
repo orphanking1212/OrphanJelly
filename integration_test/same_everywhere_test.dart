@@ -161,6 +161,8 @@ void main() {
     await t.enterText(find.widgetWithText(TextField, 'Password'), user);
     FocusManager.instance.primaryFocus?.unfocus();
     await tap(find.text('Log in'));
+    check('asks who is watching', await until(() => seen(find.byKey(const Key('who-me'))) && seen(find.byKey(const Key('who-kids'))), 30));
+    await go(find.byKey(const Key('who-me')), () => !seen(find.byKey(const Key('who-me'))));
     check('home shows the films', await until(() => seen(find.textContaining('Copper Moon')), 30));
     await picture('home');
     check('no requests tab without Seerr', !seen(find.textContaining(RegExp(r'^(Movie )?Orphanage$'))));
@@ -287,6 +289,7 @@ void main() {
     check('watched reaches the server', await until(() async => (await marks())['Played'] == true) && await until(() => seen(find.text('Mark as unplayed'))));
     await tap(find.text('Mark as unplayed'));
     check('watched can be taken back', await until(() async => (await marks())['Played'] == false));
+    check('title page has more like it', await until(() => seen(find.text('More Like This', skipOffstage: false))));
     await tap(find.byType(BackButton));
     final row = find.text('Favorites');
     for (var i = 0; i < 6 && !await until(() => seen(row), 2); i++) {
@@ -300,10 +303,59 @@ void main() {
     }
     await api('DELETE', '/UserFavoriteItems/$film');
 
+    // ---- search with typing mistakes, then the kids' profile
+    final box = find.byKey(const Key('stream-search-field'));
+    Finder poster(String name) => find.descendant(of: find.byType(GridView), matching: find.text(name));
+    Future<void> search(String text) async {
+      await t.enterText(box, text);
+      await t.pump(const Duration(milliseconds: 600));
+    }
+    await until(() => seen(box));
+    await search('coper mon');
+    check('search forgives mistakes', await until(() => seen(poster('Copper Moon')) && !seen(poster('Star Harbor'))));
+    await search('quiet orchrd');
+    check('grown-ups find every film', await until(() => seen(poster('Quiet Orchard'))));
+    await picture('search');
+    await search('');
+    FocusManager.instance.primaryFocus?.unfocus();
+    final profile = find.byKey(const Key('home-profile'));
+    Future<void> pin(String digits) async {
+      await until(() => seen(find.byKey(const Key('pin-1'))));
+      for (final d in digits.split('')) {
+        await tap(find.byKey(Key('pin-$d')));
+      }
+    }
+    await go(profile, () => seen(find.byKey(const Key('who-kids'))));
+    await go(find.byKey(const Key('who-kids')), () => seen(find.byKey(const Key('pin-1'))));
+    await picture('pin');
+    await pin('2580');
+    await t.pump(const Duration(milliseconds: 500));
+    await pin('2580');
+    check('kids home opens', await until(() => !seen(find.byKey(const Key('who-kids'))) && seen(find.descendant(of: profile, matching: find.text('K'))), 30));
+    await picture('kids');
+    await search('quiet orchard');
+    check('kids do not find an adult film', !await until(() => seen(poster('Quiet Orchard')), 4 ~/ patience + 2));
+    await search('star harbor');
+    check('kids find their own films', await until(() => seen(poster('Star Harbor'))));
+    await search('');
+    FocusManager.instance.primaryFocus?.unfocus();
+    final adult = (await api('GET', '/Items?recursive=true&includeItemTypes=Movie&searchTerm=Quiet%20Orchard'))['Items'][0]['Id'];
+    await session();
+    await tell('?playCommand=PlayNow&itemIds=$adult');
+    check('nobody can send kids an adult film', !await until(() => shown() > Duration.zero, 8 ~/ patience + 2));
+    if (PlayerHost.state.value != null) PlayerHost.close();
+    await until(() => seen(profile.hitTestable()));
+    await go(profile, () => seen(find.byKey(const Key('who-me'))));
+    await go(find.byKey(const Key('who-me')), () => seen(find.byKey(const Key('pin-1'))));
+    await pin('1111');
+    check('a wrong PIN does not leave kids mode', await until(() => seen(find.text('Wrong PIN.'))));
+    await pin('2580');
+    check('the PIN leaves kids mode', await until(() => !seen(find.byKey(const Key('who-me'))) && seen(find.byTooltip('Menu')), 30));
+
     // ---- every settings page, then Seerr
     await tap(find.byTooltip('Menu'), 5);
     if (!await tap(find.text('Settings'), 5)) await tap(find.byIcon(Icons.settings), 5);
-    for (final page in ['Appearance', 'Playback', 'Language', 'WaterFrames', 'Requests & Seerr', 'Account', 'Update', 'About']) {
+    for (final page in ['Appearance', 'Playback', 'Language', 'WaterFrames', 'Kids mode', 'Requests & Seerr', 'Account', 'Update', 'About']) {
       check('settings has: $page', await until(() => seen(find.textContaining(page)), 5));
     }
     await tap(find.textContaining('Requests & Seerr'));
