@@ -338,6 +338,7 @@ sub buildActionList(data)
       addAction("Subtitles:  " + ojChoiceLabel(m.tracks.subs, chosenSubtitle()), "pick_subs")
     end if
   end if
+  if (t = "Episode" or t = "Season") and ojStr(ojField(data, "SeriesId", "")) <> "" then addAction("Go to series", "series")
   if ojItemFavorite(data) then
     addAction("Remove from favorites", "fav")
   else
@@ -375,7 +376,14 @@ sub openPicker(kind)
   m.pickKind = kind
   m.pickChoices = []
   at = 0
-  if kind = "found" then
+  if kind = "season" then
+    for each s in m.seasons
+      label = ojStr(ojField(s, "Name", "Season"))
+      if ojItemPlayed(s) then label = label + "  ·  ✓ Watched"
+      m.pickChoices.Push({ id: ojStr(ojField(s, "Id", "")), label: label })
+      if isPicked(m.pickChoices.Peek()) then at = m.pickChoices.Count() - 1
+    end for
+  else if kind = "found" then
     m.pickChoices = m.found
   else if kind = "language" then
     m.pickChoices = ojSubtitleLanguages()
@@ -413,6 +421,7 @@ sub openPicker(kind)
 end sub
 
 function isPicked(choice)
+  if m.pickKind = "season" then return choice.id = m.currentSeasonId
   if m.pickKind = "audio" then return choice.index = chosenAudio()
   if m.pickKind = "subs" then return choice.index = chosenSubtitle()
   if m.pickKind = "found" then return false
@@ -424,7 +433,13 @@ end function
 sub choosePick(idx)
   if idx < 0 or idx >= m.pickChoices.Count() then return
   choice = m.pickChoices[idx]
-  if m.pickKind = "found" and choice.id = "" then
+  if m.pickKind = "season" then
+    m.currentSeasonId = choice.id
+    m.episodes = []
+    closePicker()
+    fetchEpisodes(m.itemId, choice.id)
+    return
+  else if m.pickKind = "found" and choice.id = "" then
     openPicker("language")
     return
   else if m.pickKind = "found" then
@@ -582,10 +597,23 @@ sub handleSeasons(task)
       if ojStr(ojField(s, "Id", "")) = m.currentSeasonId then chosen = m.currentSeasonId
     end for
   end if
-  if chosen = "" then chosen = ojStr(ojField(m.seasons[0], "Id", ""))
+  if chosen = "" then chosen = startSeason()
   m.currentSeasonId = chosen
   fetchEpisodes(seriesId, chosen)
 end sub
+
+' The season with the next episode to watch; specials only when there is nothing else.
+function startSeason() as string
+  first = ""
+  for each s in m.seasons
+    if ojInt(ojField(s, "IndexNumber", 1), 1) > 0 then
+      if first = "" then first = ojStr(ojField(s, "Id", ""))
+      if not ojItemPlayed(s) then return ojStr(ojField(s, "Id", ""))
+    end if
+  end for
+  if first = "" then first = ojStr(ojField(m.seasons[0], "Id", ""))
+  return first
+end function
 
 sub fetchEpisodes(seriesId, seasonId)
   if seriesId = "" and m.item <> invalid and ojItemType(m.item) = "Series" then
@@ -680,30 +708,55 @@ sub handleNextUp(task)
   emitPlay(ojStr(ojField(ep, "Id", "")), ojStr(ojField(ep, "Name", "")), startTicks)
 end sub
 
+' On a show's page the episodes come before marking and the like.
 sub rebuildList()
   root = CreateObject("roSGNode", "ContentNode")
-  for each a in m.actions
-    c = root.createChild("ContentNode")
-    ensureDetailFields(c)
-    c.title = ojStr(a.label)
-    c.ojKind = "action"
-    c.ojAction = ojStr(a.action)
-  end for
   t = ""
   if m.item <> invalid then t = ojItemType(m.item)
-  if t = "Series" and m.seasons.Count() > 1 then
-    for each s in m.seasons
-      c = root.createChild("ContentNode")
-      ensureDetailFields(c)
-      sid = ojStr(ojField(s, "Id", ""))
-      sn = ojStr(ojField(s, "Name", "Season"))
-      label = "    " + sn
-      if sid = m.currentSeasonId then label = "✓ " + sn
-      c.title = label
-      c.ojKind = "season"
-      c.ojId = sid
+  show = (t = "Series" or t = "Season")
+  if show then
+    for each a in m.actions
+      if a.action = "nextup" or a.action = "series" then addLine(root, a.label, a.action)
     end for
+    if t = "Series" and m.seasons.Count() > 1 then
+      name = ""
+      for each s in m.seasons
+        if ojStr(ojField(s, "Id", "")) = m.currentSeasonId then name = ojStr(ojField(s, "Name", "Season"))
+      end for
+      addLine(root, "Season:  " + name, "pick_season")
+    end if
+    addEpisodes(root, t)
   end if
+  for each a in m.actions
+    if not show or (a.action <> "nextup" and a.action <> "series") then addLine(root, a.label, a.action)
+  end for
+  if not show then addEpisodes(root, t)
+  addMore(root)
+  if root.getChildCount() = 0 then
+    m.status.text = "Nothing to show here."
+    m.list.content = invalid
+    m.list.visible = false
+    return
+  end if
+  m.list.content = root
+  m.list.visible = true
+  if m.focusAt < 0 or m.focusAt >= root.getChildCount() then m.focusAt = 0
+  m.list.jumpToItem = m.focusAt
+  m.hint.text = "OK: select    Back: return"
+  m.hint.visible = (t = "Series" or t = "Season")
+  if m.hint.visible then m.hint.text = "OK: play    *: episode details, audio and subtitles    Back: return"
+  if m.top.visible then m.list.setFocus(true)
+end sub
+
+sub addLine(root, label, action)
+  c = root.createChild("ContentNode")
+  ensureDetailFields(c)
+  c.title = ojStr(label)
+  c.ojKind = "action"
+  c.ojAction = ojStr(action)
+end sub
+
+sub addEpisodes(root, t)
   for each ep in m.episodes
     c = root.createChild("ContentNode")
     ensureDetailFields(c)
@@ -726,21 +779,6 @@ sub rebuildList()
     c.ojTitle = name
     c.ojStartSec = posSec
   end for
-  addMore(root)
-  if root.getChildCount() = 0 then
-    m.status.text = "Nothing to show here."
-    m.list.content = invalid
-    m.list.visible = false
-    return
-  end if
-  m.list.content = root
-  m.list.visible = true
-  if m.focusAt < 0 or m.focusAt >= root.getChildCount() then m.focusAt = 0
-  m.list.jumpToItem = m.focusAt
-  m.hint.text = "OK: select    Back: return"
-  m.hint.visible = (t = "Series" or t = "Season")
-  if m.hint.visible then m.hint.text = "OK: play    *: episode details, audio and subtitles    Back: return"
-  if m.top.visible then m.list.setFocus(true)
 end sub
 
 ' "More like this" goes under what is there already, without moving the cursor.
@@ -787,12 +825,6 @@ sub onItemSelected()
   else if kind = "action" then
     m.focusAt = idx
     handleAction(ojStr(node.ojAction))
-  else if kind = "season" then
-    m.focusAt = idx
-    m.currentSeasonId = ojStr(node.ojId)
-    seriesId = ""
-    if m.item <> invalid then seriesId = ojStr(ojField(m.item, "Id", ""))
-    fetchEpisodes(seriesId, m.currentSeasonId)
   else if kind = "episode" then
     m.focusAt = idx
     emitPlay(ojStr(node.ojId), ojStr(node.ojTitle), ojSecondsToTicks(ojInt(node.ojStartSec, 0)))
@@ -806,6 +838,10 @@ sub handleAction(action)
   else if action = "play0" then
     if m.item = invalid then return
     emitPlay(m.itemId, ojStr(ojField(m.item, "Name", "")), 0&)
+  else if action = "series" then
+    openItem(ojStr(ojField(m.item, "SeriesId", "")))
+  else if action = "pick_season" then
+    openPicker("season")
   else if action = "pick_video" then
     openPicker("video")
   else if action = "pick_audio" then

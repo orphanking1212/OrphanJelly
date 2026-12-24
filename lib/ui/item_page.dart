@@ -155,6 +155,16 @@ class _Detail extends ConsumerWidget {
         if (isEpisode && item.seriesName != null)
           Text(item.seriesName!, style: theme.textTheme.titleMedium),
         Text(item.name, style: theme.textTheme.headlineMedium),
+        if (item.type != 'Series' && item.seriesId != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: FilledButton.tonalIcon(
+              key: const Key('go-to-series'),
+              onPressed: () => context.push('/item/${item.seriesId}'),
+              icon: const Icon(Icons.video_library),
+              label: const Text('Go to series'),
+            ),
+          ),
         if (isEpisode)
           Text(
             'Season ${item.parentIndexNumber ?? 0}, Episode ${item.indexNumber ?? 0}',
@@ -224,11 +234,6 @@ class _Detail extends ConsumerWidget {
                 icon: const Icon(Icons.groups),
                 label: const Text('Watch together'),
               ),
-              if (isEpisode && item.seriesId != null)
-                TextButton(
-                  onPressed: () => context.push('/item/${item.seriesId}'),
-                  child: const Text('Go to series'),
-                ),
             ],
           )
         else if (item.type == 'Series')
@@ -272,6 +277,16 @@ class _Detail extends ConsumerWidget {
                     Expanded(child: info),
                   ],
                 ),
+              // Episodes are what people open a show for: before the cast.
+              if ((isShow || isEpisode) && seriesId != null) ...[
+                const SizedBox(height: 28),
+                _ShowSection(
+                  key: ValueKey(item.id),
+                  seriesId: seriesId,
+                  seasonId: item.type == 'Season' ? item.id : null,
+                  current: isEpisode ? item : null,
+                ),
+              ],
               if (item.people.isNotEmpty) ...[
                 const SizedBox(height: 28),
                 Text('Cast', style: theme.textTheme.titleLarge),
@@ -286,10 +301,6 @@ class _Detail extends ConsumerWidget {
                         _CastCard(person: item.people[i], session: session),
                   ),
                 ),
-              ],
-              if (isShow && seriesId != null) ...[
-                const SizedBox(height: 28),
-                _ShowSection(seriesId: seriesId),
               ],
               if (const {'Movie', 'Series'}.contains(item.type))
                 ItemsRow(
@@ -352,21 +363,39 @@ class _CastCard extends StatelessWidget {
   }
 }
 
+/// A season to choose and its episodes. Opens on the season of the page, or on
+/// the one with the next episode to watch.
 class _ShowSection extends ConsumerStatefulWidget {
   final String seriesId;
-  const _ShowSection({required this.seriesId});
+  final String? seasonId;
+  final MediaItem? current;
+  const _ShowSection(
+      {super.key, required this.seriesId, this.seasonId, this.current});
 
   @override
   ConsumerState<_ShowSection> createState() => _ShowSectionState();
 }
 
 class _ShowSectionState extends ConsumerState<_ShowSection> {
-  String? _seasonId;
+  late String? _seasonId = widget.seasonId;
+
+  MediaItem _start(List<MediaItem> seasons) {
+    final now = widget.current?.parentIndexNumber;
+    for (final s in seasons) {
+      if (now != null && s.indexNumber == now) return s;
+    }
+    final real = [for (final s in seasons) if ((s.indexNumber ?? 1) > 0) s];
+    for (final s in real) {
+      if (now == null && !s.played) return s;
+    }
+    return real.isEmpty ? seasons.first : real.first;
+  }
 
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     if (session == null) return const SizedBox.shrink();
+    final theme = Theme.of(context);
     final seasons = ref.watch(seasonsProvider(widget.seriesId));
 
     return seasons.when(
@@ -377,36 +406,67 @@ class _ShowSectionState extends ConsumerState<_ShowSection> {
       error: (e, _) => Text('Error: $e'),
       data: (list) {
         if (list.isEmpty) return const Text('No seasons found');
-        final first = list.firstWhere(
-          (x) => (x.indexNumber ?? 1) > 0,
-          orElse: () => list.first,
-        );
-        final selected = _seasonId ?? first.id;
+        // Kept, so that marking episodes as watched never changes the season.
+        final selected = list.any((s) => s.id == _seasonId)
+            ? _seasonId!
+            : _seasonId = _start(list).id;
+        final at = list.indexWhere((s) => s.id == selected);
         final eps = ref.watch(episodesProvider((widget.seriesId, selected)));
+        void choose(int i) => setState(() => _seasonId = list[i].id);
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Seasons', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final season in list)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(season.name),
-                        selected: season.id == selected,
-                        onSelected: (_) =>
-                            setState(() => _seasonId = season.id),
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('Episodes', style: theme.textTheme.titleLarge),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (list.length > 1)
+                      IconButton(
+                        tooltip: 'Previous season',
+                        onPressed: at > 0 ? () => choose(at - 1) : null,
+                        icon: const Icon(Icons.chevron_left),
                       ),
-                    ),
-                ],
-              ),
+                    if (list.length > 1)
+                      Flexible(
+                        child: DropdownButton<String>(
+                          key: const Key('season-menu'),
+                          value: selected,
+                          borderRadius: BorderRadius.circular(8),
+                          items: [
+                            for (final s in list)
+                              DropdownMenuItem(
+                                value: s.id,
+                                child: Text(s.played ? '${s.name}  ✓' : s.name,
+                                    overflow: TextOverflow.ellipsis),
+                              ),
+                          ],
+                          onChanged: (id) {
+                            if (id != null) setState(() => _seasonId = id);
+                          },
+                        ),
+                      )
+                    else
+                      Text(list.single.name,
+                          style: theme.textTheme.bodyMedium),
+                    if (list.length > 1)
+                      IconButton(
+                        tooltip: 'Next season',
+                        onPressed: at < list.length - 1
+                            ? () => choose(at + 1)
+                            : null,
+                        icon: const Icon(Icons.chevron_right),
+                      ),
+                  ],
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
             eps.when(
               loading: () => const Padding(
                 padding: EdgeInsets.all(24),
@@ -416,7 +476,11 @@ class _ShowSectionState extends ConsumerState<_ShowSection> {
               data: (episodes) => Column(
                 children: [
                   for (final e in episodes)
-                    _EpisodeTile(item: e, session: session),
+                    _EpisodeTile(
+                      item: e,
+                      session: session,
+                      here: e.id == widget.current?.id,
+                    ),
                 ],
               ),
             ),
@@ -430,7 +494,11 @@ class _ShowSectionState extends ConsumerState<_ShowSection> {
 class _EpisodeTile extends ConsumerWidget {
   final MediaItem item;
   final Session session;
-  const _EpisodeTile({required this.item, required this.session});
+
+  /// The page this list is on is about this episode.
+  final bool here;
+  const _EpisodeTile(
+      {required this.item, required this.session, this.here = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -441,8 +509,12 @@ class _EpisodeTile extends ConsumerWidget {
       return InkWell(
         onTap: () => playItem(context, item, resume: resume),
         borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            color: here ? theme.colorScheme.primary.withAlpha(40) : null,
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -507,6 +579,12 @@ class _EpisodeTile extends ConsumerWidget {
                 type: item.type,
                 startTicks: () => resume ? item.positionTicks : 0,
               ),
+              if (!here)
+                IconButton(
+                  tooltip: 'Episode details',
+                  onPressed: () => context.push('/item/${item.id}'),
+                  icon: const Icon(Icons.info_outline),
+                ),
             ],
           ),
         ),

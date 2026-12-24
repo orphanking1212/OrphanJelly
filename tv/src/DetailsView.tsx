@@ -6,8 +6,14 @@ import { Backdrop, Box, Pic, Slide, Txt, useModel } from './ui';
 import { formatTime, resumeSeconds, runLength, TICKS, type Item } from './util';
 import { useActivate, useKeys, type ViewProps } from './views';
 
-type Line = { kind: 'action' | 'season' | 'episode' | 'open' | 'choice'; title: string; id?: string; like?: boolean; run?: () => void; item?: Item };
-type Pick = '' | 'audio' | 'subs' | 'video' | 'found' | 'language';
+type Line = { kind: 'action' | 'episode' | 'open' | 'choice'; title: string; id?: string; like?: boolean; run?: () => void; item?: Item };
+type Pick = '' | 'season' | 'audio' | 'subs' | 'video' | 'found' | 'language';
+
+/** The season with the next episode to watch; specials only when there is nothing else. */
+function startSeason(seasons: Item[]) {
+  const real = seasons.filter((s) => (s.IndexNumber ?? 1) > 0);
+  return real.find((s) => !s.UserData?.Played) ?? real[0] ?? seasons[0];
+}
 
 export function DetailsView(p: ViewProps) {
   const [m, redraw] = useModel(() => ({ id: '', item: undefined as Item | undefined, seasons: [] as Item[], season: '', list: [] as Item[], more: [] as Item[], trail: [] as string[], status: '', at: 0, first: 0, seq: 0,
@@ -44,7 +50,7 @@ export function DetailsView(p: ViewProps) {
       if (stale()) return;
       m.seasons = items(s);
       if (!m.seasons.length) return say(s.error);
-      if (!m.seasons.some((x) => x.Id === m.season)) m.season = m.seasons[0].Id;
+      if (!m.seasons.some((x) => x.Id === m.season)) m.season = startSeason(m.seasons).Id;
       await episodes(it.Id, m.season, stale);
     } else if (it.Type === 'Season') await episodes(it.SeriesId ?? '', it.Id, stale);
     else if (it.Type === 'BoxSet') {
@@ -133,7 +139,9 @@ export function DetailsView(p: ViewProps) {
   }
 
   function choices(): Line[] {
-    const t = m.tracks!, line = (label: string, on: boolean, run: () => void): Line => ({ kind: 'choice', title: (on ? '●  ' : '    ') + label, run });
+    const line = (label: string, on: boolean, run: () => void): Line => ({ kind: 'choice', title: (on ? '●  ' : '    ') + label, run });
+    if (m.pick === 'season') return m.seasons.map((s) => line((s.Name ?? 'Season') + (s.UserData?.Played ? '  ·  ✓ Watched' : ''), s.Id === m.season, picked(() => { m.season = s.Id; m.list = []; const seq = ++m.seq; episodes(m.id, s.Id, () => seq !== m.seq); })));
+    const t = m.tracks!;
     if (m.pick === 'audio') return t.audio.map((c) => line(c.label, c.index === audioNow(), picked(() => { m.audio = c.index; })));
     if (m.pick === 'subs') return [...t.subs.map((c) => line(c.label, c.index === subNow(), picked(() => { m.sub = c.index; }))), line('Find more online...', false, () => { closePicker(); findSubs(); })];
     if (m.pick === 'found') return m.found.map((f) => line(f.label, false, () => { if (f.id) { closePicker(); getSub(f.id); } else openPicker('language'); }));
@@ -151,7 +159,14 @@ export function DetailsView(p: ViewProps) {
     if (m.pick) return choices();
     const act = (title: string, run: () => void): Line => ({ kind: 'action', title, run }), out: Line[] = [], t = m.tracks;
     const single = !['Series', 'Season', 'BoxSet'].includes(it.Type ?? ''), at = resumeSeconds(it), name = it.Name ?? '';
+    const listed = () => {
+      for (const e of m.list) {
+        const sec = resumeSeconds(e), n = e.Name ?? 'Untitled';
+        out.push({ kind: it.Type === 'BoxSet' ? 'open' : 'episode', title: (e.IndexNumber !== undefined ? `${e.IndexNumber}. ${n}` : n) + (sec > 5 ? `  (resume ${formatTime(sec)})` : ''), item: e, run: () => (it.Type === 'BoxSet' ? open(e.Id) : play(e.Id, n, sec * TICKS)) });
+      }
+    };
     if (it.Type === 'Series') out.push(act('Play Next Up', nextUp));
+    if (it.Type === 'Series' && m.seasons.length > 1) out.push(act(`Season:  ${m.seasons.find((s) => s.Id === m.season)?.Name ?? ''}`, () => openPicker('season')));
     if (single) {
       if (at > 5) out.push(act(`Resume from ${formatTime(at)}`, () => play(it.Id, name, it.UserData!.PlaybackPositionTicks!)), act('Play from beginning', () => play(it.Id, name, 0)));
       else out.push(act('Play', () => play(it.Id, name, 0)));
@@ -161,13 +176,13 @@ export function DetailsView(p: ViewProps) {
         out.push(act(`Subtitles:  ${choiceLabel(t.subs, subNow())}`, () => openPicker('subs')));
       }
     }
+    if ((it.Type === 'Episode' || it.Type === 'Season') && it.SeriesId) out.push(act('Go to series', () => open(it.SeriesId!)));
+    const show = it.Type === 'Series' || it.Type === 'Season';
+    // Episodes come first on a show's page.
+    if (show) listed();
     const fav = !!it.UserData?.IsFavorite, seen = !!it.UserData?.Played;
     out.push(act(fav ? 'Remove from favorites' : 'Add to favorites', () => toggle('FavoriteItems', fav)), act(seen ? 'Mark as unplayed' : 'Mark as played', () => toggle('PlayedItems', seen)), act('Back', back));
-    if (it.Type === 'Series' && m.seasons.length > 1) for (const s of m.seasons) out.push({ kind: 'season', title: (s.Id === m.season ? '✓ ' : '    ') + (s.Name ?? 'Season'), run: () => { m.season = s.Id; const seq = ++m.seq; episodes(it.Id, s.Id, () => seq !== m.seq); } });
-    for (const e of m.list) {
-      const sec = resumeSeconds(e), n = e.Name ?? 'Untitled';
-      out.push({ kind: it.Type === 'BoxSet' ? 'open' : 'episode', title: (e.IndexNumber !== undefined ? `${e.IndexNumber}. ${n}` : n) + (sec > 5 ? `  (resume ${formatTime(sec)})` : ''), item: e, run: () => (it.Type === 'BoxSet' ? open(e.Id) : play(e.Id, n, sec * TICKS)) });
-    }
+    if (!show) listed();
     // Only once the page is complete, so the lines do not move under the cursor.
     if (it.Type !== 'Series' || m.list.length) for (const e of m.more) out.push({ kind: 'open', like: true, title: e.Name ?? 'Untitled', item: e, run: () => open(e.Id) });
     return out;

@@ -34,6 +34,7 @@ import 'core/api/active_cast.dart';
 import 'ui/profiles_page.dart';
 import 'ui/seerr_page.dart';
 import 'ui/settings_page.dart';
+import 'ui/stay_open.dart';
 import 'ui/universe/universe_page.dart';
 import 'ui/who_page.dart';
 
@@ -81,11 +82,12 @@ final _router = GoRouter(
     ),
     GoRoute(
       path: '/',
-      builder: (context, state) => const KidsGate(child: ProfilesPage()),
+      builder: (context, state) =>
+          const StayOpen(child: KidsGate(child: ProfilesPage())),
     ),
-    GoRoute(path: '/connect', builder: (context, state) => const ConnectPage()),
-    GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
-    GoRoute(path: '/who', builder: (context, state) => const WhoPage()),
+    GoRoute(path: '/connect', builder: (context, state) => const StayOpen(parent: '/', child: ConnectPage())),
+    GoRoute(path: '/login', builder: (context, state) => const StayOpen(parent: '/connect', child: LoginPage())),
+    GoRoute(path: '/who', builder: (context, state) => const StayOpen(child: WhoPage())),
     GoRoute(path: '/home', builder: (context, state) => const HomePage()),
     GoRoute(path: '/universe', builder: (context, state) => const UniversePage()),
     GoRoute(

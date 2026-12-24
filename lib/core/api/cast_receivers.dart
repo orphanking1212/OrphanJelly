@@ -34,6 +34,13 @@ abstract class CastReceiver {
   /// Audio and subtitle choices use the server's stream numbers.
   int? audioIndex, subtitleIndex;
 
+  /// Something the viewer should know, though casting works.
+  String? notice;
+
+  /// Whether the phone can press the TV's own remote buttons.
+  bool get hasRemote => false;
+  Future<void> press(String button) async {}
+
   Future<void> start(Session s, String itemId, String title, int startTicks);
   Future<void> togglePause(bool currentlyPaused);
   Future<void> skip(int seconds, int currentTicks);
@@ -66,6 +73,24 @@ String? _ecpState(String xml) {
   final attr = RegExp(r'\bstate="([^"]+)"').firstMatch(xml);
   if (attr != null) return attr.group(1);
   return _tag(xml, 'state');
+}
+
+/// The version of our channel in a Roku's app list, or an empty string.
+String rokuChannelVersion(String appsXml) {
+  final app = RegExp(r'<app\b[^>]*\bid="dev"[^>]*>').stringMatch(appsXml) ?? '';
+  return RegExp(r'\bversion="([^"]*)"').firstMatch(app)?.group(1) ?? '';
+}
+
+/// Unknown versions count as current.
+bool olderThan(String version, String than) {
+  List<int> parts(String v) =>
+      [for (final p in v.split('.')) int.tryParse(p) ?? 0, 0, 0, 0];
+  if (version.isEmpty) return false;
+  final a = parts(version), b = parts(than);
+  for (var i = 0; i < 3; i++) {
+    if (a[i] != b[i]) return a[i] < b[i];
+  }
+  return false;
 }
 
 /// Why a Roku cannot take a cast, judged by its installed app list, or null.
@@ -124,6 +149,16 @@ class RokuReceiver extends CastReceiver {
 
   @override
   String get kind => 'Roku';
+
+  @override
+  bool get hasRemote => true;
+
+  @override
+  Future<void> press(String button) async {
+    try {
+      await _key(button);
+    } catch (_) {}
+  }
 
   final _dio = _plain();
   HttpServer? _server;
@@ -245,11 +280,10 @@ class RokuReceiver extends CastReceiver {
     await res.close();
   }
 
-  bool _queue(String cmd, {int? at}) {
+  bool _queue(String cmd, {int? at, int? seq}) {
     if (_server == null) return false;
-    _seq++;
     _commands.add({
-      'seq': _seq,
+      'seq': seq ?? ++_seq,
       'cmd': cmd,
       if (at != null) 'at': at,
     });
@@ -351,6 +385,12 @@ class RokuReceiver extends CastReceiver {
     }
     final problem = rokuChannelProblem(apps);
     if (problem != null) throw problem;
+    final version = rokuChannelVersion(apps);
+    _bridgeSafe = !olderThan(version, '1.0.1');
+    notice = olderThan(version, '1.0.3')
+        ? 'This TV has an older OrphanJelly channel ($version). '
+            'Install the new Roku file for the best control.'
+        : null;
   }
 
   Future<bool> _channelOpen() async {
@@ -376,19 +416,58 @@ class RokuReceiver extends CastReceiver {
     }
   }
 
+  /// Channels before 1.0.1 freeze on anything they collect from the bridge.
+  bool _bridgeSafe = true;
+
   @override
   Future<void> togglePause(bool currentlyPaused) async {
-    final cmd = currentlyPaused ? 'resume' : 'pause';
-    if (_bridgeRecent && _queue(cmd)) return;
-    await _input({'cmd': cmd});
+    final pause = !currentlyPaused;
+    final sent = await _tell(pause ? 'pause' : 'resume',
+        done: (st) => !st.ended && st.paused == pause);
+    // The channel obeys the remote's own button, too.
+    if (!sent) await _key('Play');
   }
 
   @override
   Future<void> skip(int seconds, int currentTicks) async {
     final to = currentTicks ~/ 10000000 + seconds;
     final at = to < 0 ? 0 : to;
-    if (_bridgeRecent && _queue('seek', at: at)) return;
-    await _input({'cmd': 'seek', 'at': '$at'});
+    await _tell('seek', at: at, done: (st) {
+      final off = st.positionTicks ~/ 10000000 - at;
+      return off >= -2 && off <= 6;
+    });
+  }
+
+  /// Sends a command directly and, if the TV does not act on it, through the
+  /// bridge. The number lets the channel say what it heard and obey only once.
+  Future<bool> _tell(String cmd,
+      {int? at, required bool Function(RemoteStatus) done}) async {
+    final id = ++_seq;
+    try {
+      await _input(
+          {'cmd': cmd, if (at != null) 'at': '$at', 'ojSeq': '$id'});
+    } catch (_) {}
+    if (await _acts(id, directWait, done)) return true;
+    if (!_bridgeSafe || !_queue(cmd, at: at, seq: id)) return false;
+    return _acts(id, bridgeWait, done);
+  }
+
+  Future<bool> _acts(
+      int id, Duration time, bool Function(RemoteStatus) done) async {
+    final watch = Stopwatch()..start();
+    while (watch.elapsed < time) {
+      if (((_lastStatus?['heard'] as num?) ?? 0) >= id) return true;
+      final now = await _playerStatus();
+      if (now != null && done(now)) return true;
+      final told = _lastStatusAt;
+      if (told != null &&
+          DateTime.now().difference(told) < watch.elapsed &&
+          done(_bridgeStatus())) {
+        return true;
+      }
+      await Future.delayed(const Duration(milliseconds: 200));
+    }
+    return false;
   }
 
   @override
@@ -399,7 +478,7 @@ class RokuReceiver extends CastReceiver {
       await _input({'cmd': 'stop'});
     } catch (_) {}
     if (await _stopsWithin(directWait)) return;
-    if (_queue('stop') && await _stopsWithin(bridgeWait)) return;
+    if (_bridgeSafe && _queue('stop') && await _stopsWithin(bridgeWait)) return;
     // Nothing worked: leave the channel, which ends the video for certain.
     await _key('Home');
   }
@@ -424,18 +503,23 @@ class RokuReceiver extends CastReceiver {
 
   @override
   Future<RemoteStatus?> status() async {
-    final st = _lastStatus;
-    final at = _lastStatusAt;
-    if (st != null &&
-        at != null &&
-        DateTime.now().difference(at) < const Duration(seconds: 15)) {
-      final pos = (st['position'] as num?) ?? 0;
-      final paused = st['paused'] == true || st['state'] == 'pause';
-      final state = st['state'];
-      return RemoteStatus(paused, (pos * 10000000).round(),
-          ended: state == 'finished' || state == 'stopped' || state == 'error',
-          error: state == 'error' ? '${st['error'] ?? 'Playback failed'}' : null);
-    }
+    if (_bridgeRecent) return _bridgeStatus();
+    return _playerStatus();
+  }
+
+  /// What the channel last said about itself.
+  RemoteStatus _bridgeStatus() {
+    final st = _lastStatus!;
+    final pos = (st['position'] as num?) ?? 0;
+    final state = st['state'];
+    return RemoteStatus(st['paused'] == true || state == 'pause',
+        (pos * 10000000).round(),
+        ended: state == 'finished' || state == 'stopped' || state == 'error',
+        error: state == 'error' ? '${st['error'] ?? 'Playback failed'}' : null);
+  }
+
+  /// What the Roku itself says about its player.
+  Future<RemoteStatus?> _playerStatus() async {
     try {
       final x = (await _dio.get('$host/query/media-player')).data as String;
       if (_ecpState(x) == 'close') {
