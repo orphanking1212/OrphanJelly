@@ -318,6 +318,10 @@ sub renderHeader(data)
   m.top.findNode("shade").color = theme[0] - &h22
 end sub
 
+sub addSeriesAction(data)
+  if ojStr(ojField(data, "SeriesId", "")) <> "" then addAction("Go to series", "series")
+end sub
+
 sub buildActionList(data)
   m.actions = []
   t = ojItemType(data)
@@ -332,13 +336,14 @@ sub buildActionList(data)
     else
       addAction("Play", "play0")
     end if
+    if t = "Episode" then addSeriesAction(data)
     if m.tracks <> invalid and m.tracks.source <> invalid then
       addAction("Video:  " + videoPickLabel(), "pick_video")
       if m.tracks.audio.Count() > 0 then addAction("Audio:  " + ojChoiceLabel(m.tracks.audio, chosenAudio()), "pick_audio")
       addAction("Subtitles:  " + ojChoiceLabel(m.tracks.subs, chosenSubtitle()), "pick_subs")
     end if
   end if
-  if (t = "Episode" or t = "Season") and ojStr(ojField(data, "SeriesId", "")) <> "" then addAction("Go to series", "series")
+  if t = "Season" then addSeriesAction(data)
   if ojItemFavorite(data) then
     addAction("Remove from favorites", "fav")
   else
