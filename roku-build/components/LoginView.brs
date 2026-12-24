@@ -103,7 +103,8 @@ sub onActivate()
   m.editCol = 0
   m.editShift = false
   payload = m.top.activate
-  if payload <> invalid and ojField(payload, "connectSeerr", false) = true then
+  m.onlySeerr = payload <> invalid and ojField(payload, "connectSeerr", false) = true
+  if m.onlySeerr then
     ' From Settings, already signed in to Jellyfin.
     m.username = ojTrim(ojStr(ojField(sess, "userName", "")))
     if m.seerrUser = "" then m.seerrUser = m.username
@@ -877,6 +878,7 @@ sub finishLogin()
   cancelQuickConnect()
   ev = {}
   ev.action = "loggedIn"
+  ev.seerr = m.onlySeerr = true
   m.top.viewEvent = ev
 end sub
 

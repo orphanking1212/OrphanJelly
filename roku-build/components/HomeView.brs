@@ -2,12 +2,13 @@ sub init()
   m.nav = m.top.findNode("nav")
   m.rows = m.top.findNode("rows")
   m.grid = m.top.findNode("grid")
-  m.header = m.top.findNode("header")
+  m.subs = m.top.findNode("subs")
   m.status = m.top.findNode("status")
-  m.userInfo = m.top.findNode("userInfo")
   m.hint = m.top.findNode("hint")
   m.sess = invalid
   m.entries = []
+  m.tabs = []
+  m.open = "stream"
   m.libs = []
   m.viewsLoaded = false
   m.loadingViews = false
@@ -36,6 +37,9 @@ sub init()
   m.rows.rowFocusAnimationStyle = "floatingFocus"
 
   m.nav.observeField("itemSelected", "onNavSelected")
+  m.nav.observeField("itemFocused", "paintProfile")
+  m.nav.observeField("focusedChild", "paintProfile")
+  m.subs.observeField("itemSelected", "onSubSelected")
   m.rows.observeField("rowItemSelected", "onRowSelected")
   m.grid.observeField("itemSelected", "onGridSelected")
   m.top.observeField("activate", "onActivate")
@@ -43,104 +47,111 @@ end sub
 
 function sessionKey(sess)
   if sess = invalid then return ""
-  return ojStr(ojField(sess, "server", "")) + "|" + ojStr(ojField(sess, "userId", "")) + "|" + ojStr(ojField(sess, "token", ""))
+  k = ojLoadKids()
+  return ojStr(ojField(sess, "server", "")) + "|" + ojStr(ojField(sess, "userId", "")) + "|" + ojStr(ojField(sess, "token", "")) + "|" + ojStr(k.on) + "|" + ojStr(k.age) + "|" + ojStr(k.unrated)
 end function
 
 sub onActivate()
   payload = m.top.activate
   if payload = invalid then payload = {}
-  doRefresh = true
-  if ojField(payload, "refresh", true) = false then doRefresh = false
+  doRefresh = ojField(payload, "refresh", true) <> false
   sess = ojLoadSession()
   if not ojIsLoggedIn(sess) then
-    ev = {}
-    ev.action = "signedOut"
-    m.top.viewEvent = ev
+    m.top.viewEvent = { "action": "signedOut" }
     return
   end if
+  m.kids = ojLoadKids()
   key = sessionKey(sess)
   if key <> m.sessionKey then
     m.sessionKey = key
     m.viewsLoaded = false
     m.loadingViews = false
     m.libs = []
-    m.entries = []
+    m.entries = [homeEntry(), favoritesEntry()]
+    m.open = "stream"
     m.currentSection = 0
     m.homeResults = {}
     m.homePending = 0
+    m.rows.visible = false
+    m.grid.visible = false
+    m.onTop = false
+    doRefresh = true
+    refreshSubs(0)
   end if
   m.sess = sess
-  m.userInfo.text = ojStr(ojField(sess, "userName", "")) + " · " + ojStr(ojField(sess, "server", ""))
-
-  if m.entries.Count() = 0 then buildDefaultEntries()
-  updateSeerrTab()
-  m.nav.setFocus(true)
+  buildTabs()
   m.inContent = false
+  focusMenu()
 
-  if not m.viewsLoaded and not m.loadingViews then
-    loadLibraryViews()
-  end if
-
-  if not doRefresh then
-    return
-  end if
-
-  if m.currentSection < 0 or m.currentSection >= m.entries.Count() then m.currentSection = 0
-  loadSection(m.entries[m.currentSection])
+  if not m.viewsLoaded and not m.loadingViews then loadLibraryViews()
+  if doRefresh then loadSection()
 end sub
 
-function seerrTab()
-  return { "kind": "seerr", "title": "Movie Orphanage" }
+function homeEntry()
+  return { "kind": "home", "title": "Home" }
 end function
 
-' Without a Seerr server Movie Orphanage has nothing to do, so it stays away
-' until one is connected in Settings.
-sub updateSeerrTab()
-  has = false
-  for each e in m.entries
-    if e.kind = "seerr" then has = true
+function favoritesEntry()
+  return { "kind": "favorites", "title": "Favorites" }
+end function
+
+' The top bar. Without a Seerr server Movie Orphanage has nothing to do, so it
+' stays away until one is connected in Settings.
+sub buildTabs()
+  t = [{ "kind": "stream", "title": "Stream" }]
+  if not m.kids.on then t.Push({ "kind": "kids", "title": "Kids" })
+  if not m.kids.on and ojSeerrConnected(ojLoadSeerr()) then t.Push({ "kind": "seerr", "title": "Movie Orphanage" })
+  t.Push({ "kind": "universe", "title": "Multiverse" })
+  t.Push({ "kind": "search", "title": "Search" })
+  t.Push({ "kind": "sync", "title": "SyncPlay" })
+  if not m.kids.on then t.Push({ "kind": "settings", "title": "Settings" })
+  t.Push({ "kind": "profile", "title": "" })
+  m.tabs = t
+  root = CreateObject("roSGNode", "ContentNode")
+  for each e in t
+    root.createChild("ContentNode").title = e.title
   end for
-  want = ojSeerrConnected(ojLoadSeerr())
-  if want = has then return
-  cursor = ojClampInt(m.nav.itemFocused, 0, m.entries.Count() - 1)
-  entries = []
-  at = 0
-  for i = 0 to m.entries.Count() - 1
-    e = m.entries[i]
-    if e.kind <> "seerr" then
-      if i = cursor then at = entries.Count()
-      entries.Push(e)
-      if e.kind = "search" and want then entries.Push(seerrTab())
-    end if
-  end for
-  m.entries = entries
-  refreshNav()
-  m.nav.jumpToItem = at
+  m.nav.content = root
+  m.nav.openItem = openTab()
+  m.nav.jumpToItem = openTab()
+  paintProfile()
 end sub
 
-sub buildDefaultEntries()
-  m.entries = []
-  e0 = {}
-  e0.kind = "home"
-  e0.title = "Stream"
-  m.entries.Push(e0)
-  e1 = {}
-  e1.kind = "favorites"
-  e1.title = "Favorites"
-  m.entries.Push(e1)
-  e2 = {}
-  e2.kind = "search"
-  e2.title = "Search"
-  m.entries.Push(e2)
-  if ojSeerrConnected(ojLoadSeerr()) then m.entries.Push(seerrTab())
-  m.entries.Push({ "kind": "sync", "title": "SyncPlay" })
-  m.entries.Push({ "kind": "universe", "title": "Multiverse" })
-  e3 = {}
-  e3.kind = "settings"
-  e3.title = "Settings"
-  m.entries.Push(e3)
-  refreshNav()
-  m.nav.jumpToItem = 0
+function openTab()
+  for i = 0 to m.tabs.Count() - 1
+    if m.tabs[i].kind = m.open then return i
+  end for
+  return 0
+end function
+
+' the round picture of whoever is watching
+sub paintProfile()
+  if m.kids = invalid then return
+  c = ojThemesUi()[ojThemeIndex()].c
+  ring = m.top.findNode("profileRing")
+  ring.blendColor = c[2]
+  ring.visible = m.nav.hasFocus() and m.nav.itemFocused = m.tabs.Count() - 1
+  mark = m.top.findNode("profileMark")
+  letter = m.top.findNode("profileLetter")
+  if m.kids.on then
+    mark.blendColor = "0xFBBF24FF"
+    letter.color = "0x1F1300FF"
+    letter.text = "K"
+  else
+    mark.blendColor = c[1]
+    letter.color = ojInkOn(c)
+    letter.text = UCase(Left(ojStr(m.sess.userName), 1))
+    if letter.text = "" then letter.text = "?"
+  end if
+end sub
+
+' the menu row the cursor belongs to when it is not on the titles
+sub focusMenu()
+  if m.onTop = true or m.open <> "stream" then
+    m.nav.setFocus(true)
+  else
+    m.subs.setFocus(true)
+  end if
 end sub
 
 sub loadLibraryViews()
@@ -162,102 +173,98 @@ sub onViewsLoaded(task)
   data = ojParseJson(task.response)
   items = ojParseItems(data)
   m.libs = []
+  counts = {}
   for each lib in items
     ct = LCase(ojStr(ojField(lib, "CollectionType", "")))
     if ct <> "music" and ct <> "books" then
-      m.libs.Push(lib)
+      m.libs.Push({ "kind": "library", "id": ojStr(ojField(lib, "Id", "")), "title": ojStr(ojField(lib, "Name", "Library")), "collectionType": ct })
+      counts[ct + "-"] = ojInt(counts[ct + "-"], 0) + 1
     end if
   end for
-  oldEntries = m.entries
-  oldSection = -1
-  if m.currentSection >= 0 and m.currentSection < oldEntries.Count() then
-    oldSection = m.currentSection
-  end if
-  oldKind = ""
-  oldId = ""
-  if oldSection >= 0 then
-    oldKind = ojStr(ojField(oldEntries[oldSection], "kind", ""))
-    oldId = ojStr(ojField(oldEntries[oldSection], "id", ""))
-  end if
-  ' The tab under the cursor keeps the cursor when libraries are added.
-  at = ojClampInt(m.nav.itemFocused, 0, oldEntries.Count() - 1)
-  onKind = ojStr(ojField(oldEntries[at], "kind", ""))
-  onId = ojStr(ojField(oldEntries[at], "id", ""))
-  newEntries = []
-  for each e in oldEntries
-    k = ojStr(ojField(e, "kind", ""))
-    if k = "home" or k = "favorites" then newEntries.Push(e)
+  ' Movies first, then shows. The only library of its kind is simply called
+  ' Movies or TV Shows; several keep their own names.
+  entries = [homeEntry()]
+  for each want in ["movies", "tvshows", ""]
+    for each lib in m.libs
+      ct = lib.collectionType
+      known = ct = "movies" or ct = "tvshows"
+      if ct = want or (want = "" and not known) then
+        if known and counts[ct + "-"] = 1 then
+          lib.title = "Movies"
+          if ct = "tvshows" then lib.title = "TV Shows"
+        end if
+        entries.Push(lib)
+      end if
+    end for
   end for
-  for each lib in m.libs
-    e = {}
-    e.kind = "library"
-    e.id = ojStr(ojField(lib, "Id", ""))
-    e.title = ojStr(ojField(lib, "Name", "Library"))
-    e.collectionType = LCase(ojStr(ojField(lib, "CollectionType", "")))
-    newEntries.Push(e)
-  end for
-  for each e in oldEntries
-    k = ojStr(ojField(e, "kind", ""))
-    if k = "search" or k = "seerr" or k = "sync" or k = "universe" or k = "settings" then newEntries.Push(e)
-  end for
-  m.entries = newEntries
-  newIndex = 0
+  entries.Push(favoritesEntry())
+  ' What is open and what is under the cursor stay so when libraries arrive.
+  at = ojClampInt(m.subs.itemFocused, 0, m.entries.Count() - 1)
+  onEntry = m.entries[at]
+  openEntry = m.entries[ojClampInt(m.currentSection, 0, m.entries.Count() - 1)]
+  m.entries = entries
   cursor = 0
-  for i = 0 to m.entries.Count() - 1
-    e = m.entries[i]
-    if ojStr(ojField(e, "kind", "")) = oldKind and ojStr(ojField(e, "id", "")) = oldId then newIndex = i
-    if ojStr(ojField(e, "kind", "")) = onKind and ojStr(ojField(e, "id", "")) = onId then cursor = i
+  m.currentSection = 0
+  for i = 0 to entries.Count() - 1
+    if sameEntry(entries[i], onEntry) then cursor = i
+    if sameEntry(entries[i], openEntry) then m.currentSection = i
   end for
-  if oldKind = "library" and oldId = "" then newIndex = 0
-  m.currentSection = newIndex
-  refreshNav()
-  m.nav.jumpToItem = cursor
+  refreshSubs(cursor)
 end sub
 
-sub refreshNav()
+function sameEntry(a, b)
+  return a.kind = b.kind and ojStr(a.id) = ojStr(b.id)
+end function
+
+sub refreshSubs(cursor)
   root = CreateObject("roSGNode", "ContentNode")
   for each e in m.entries
-    child = root.createChild("ContentNode")
-    child.title = ojStr(ojField(e, "title", ""))
+    root.createChild("ContentNode").title = ojStr(e.title)
   end for
-  m.nav.content = root
+  m.subs.content = root
+  m.subs.openItem = m.currentSection
+  m.subs.jumpToItem = cursor
 end sub
 
 sub onNavSelected()
   idx = ojInt(m.nav.itemSelected, 0)
-  if idx < 0 or idx >= m.entries.Count() then return
-  e = m.entries[idx]
-  kind = ojStr(ojField(e, "kind", ""))
-  if kind = "search" then
-    ev = {}
-    ev.action = "search"
-    m.top.viewEvent = ev
-    return
+  if idx < 0 or idx >= m.tabs.Count() then return
+  kind = m.tabs[idx].kind
+  if kind = "stream" or kind = "kids" then
+    m.open = kind
+    m.nav.openItem = idx
+    loadSection()
+  else
+    m.top.viewEvent = { "action": kind }
   end if
-  if kind = "universe" then
-    m.top.viewEvent = { "action": "universe" }
-    return
-  end if
-  if kind = "sync" then
-    m.top.viewEvent = { "action": "sync" }
-    return
-  end if
-  if kind = "seerr" then
-    m.top.viewEvent = { "action": "seerr" }
-    return
-  end if
-  if kind = "settings" then
-    ev = {}
-    ev.action = "settings"
-    m.top.viewEvent = ev
-    return
-  end if
-  m.currentSection = idx
-  loadSection(e)
 end sub
 
-sub loadSection(e)
+sub onSubSelected()
+  idx = ojInt(m.subs.itemSelected, 0)
+  if idx < 0 or idx >= m.entries.Count() then return
+  m.currentSection = idx
+  m.subs.openItem = idx
+  loadSection()
+end sub
+
+function kidsLabel()
+  for each a in ojKidsAges()
+    if a.age = m.kids.age then
+      if Left(a.label, 6) = "up to " then return "kids " + a.label
+      return a.label
+    end if
+  end for
+  return "kids"
+end function
+
+sub loadSection()
   if m.sess = invalid then return
+  e = { "kind": "kids", "title": "Kids" }
+  if m.open = "stream" then e = m.entries[ojClampInt(m.currentSection, 0, m.entries.Count() - 1)]
+  m.subs.visible = m.open = "stream"
+  note = m.top.findNode("kidsNote")
+  note.visible = m.open = "kids"
+  note.text = "Titles for " + kidsLabel() + ". The Kids profile shows only these."
   ' The libraries may have failed to load, e.g. when the TV woke up before its network did.
   if not m.viewsLoaded and not m.loadingViews then loadLibraryViews()
   m.allOpen = false
@@ -268,10 +275,8 @@ sub loadSection(e)
   m.grid.visible = false
   m.status.text = "Loading..."
   if kind = "home" then
-    m.header.text = "Stream"
     loadHome(seq)
   else if kind = "favorites" then
-    m.header.text = "Favorites"
     params = {}
     params.AddReplace("userId", ojStr(ojField(m.sess, "userId", "")))
     params.AddReplace("recursive", "true")
@@ -283,8 +288,13 @@ sub loadSection(e)
     params.AddReplace("fields", "PrimaryImageAspectRatio,Overview")
     req = ojApiRequest(m.sess, "GET", "/Items", params, invalid)
     startTask(req, "grid", seq)
+  else if kind = "kids" then
+    params = { "userId": ojStr(m.sess.userId), "recursive": "true", "includeItemTypes": "Movie,Series", "sortBy": "SortName", "sortOrder": "Ascending", "limit": 3000 }
+    req = ojApiRequest(m.sess, "GET", "/Items", params, invalid)
+    req.timeout = 60000
+    req.forKids = true
+    startTask(req, "kidslist", seq)
   else if kind = "library" then
-    m.header.text = ojStr(ojField(e, "title", "Library"))
     loadLibrary(ojStr(ojField(e, "id", "")), ojStr(ojField(e, "collectionType", "")), seq)
   end if
 end sub
@@ -358,6 +368,7 @@ sub startTask(req, tag, seq)
   task.headers = h
   task.body = ojStr(ojField(req, "body", ""))
   task.timeout = ojInt(ojField(req, "timeout", 15000), 15000)
+  task.forKids = req.forKids = true
   task.observeField("done", "onTaskDone")
   m.tasks.Push(task)
   task.control = "RUN"
@@ -381,6 +392,10 @@ sub onTaskDone(ev)
     onViewsLoaded(task)
   else if tag = "home_resume" or tag = "home_nextup" or tag = "home_latest" then
     onHomeRow(task, tag)
+  else if Left(tag, 4) = "rec_" then
+    onRecommended(task, tag)
+  else if tag = "kidslist" then
+    onKidsList(task)
   else if tag = "lib" then
     onLibrary(task, seq)
   else if tag = "boxgenre" then
@@ -406,83 +421,191 @@ sub onHomeRow(task, tag)
 end sub
 
 sub buildHomeRows()
-  root = CreateObject("roSGNode", "ContentNode")
-  sizes = []
-  heights = []
-  rowDefs = []
-  r = {}
-  r.tag = "home_resume"
-  r.title = "Continue Watching"
-  rowDefs.Push(r)
-  r2 = {}
-  r2.tag = "home_nextup"
-  r2.title = "Next Up"
-  rowDefs.Push(r2)
-  r3 = {}
-  r3.tag = "home_latest"
-  r3.title = "Recently Added"
-  rowDefs.Push(r3)
-  added = 0
-  for each rd in rowDefs
-    items = ojField(m.homeResults, ojStr(rd.tag), [])
-    if items.Count() > 0 then
-      row = root.createChild("ContentNode")
-      row.title = ojStr(rd.title)
-      tall = 135
-      narrow = 240
-      for each item in items
-        c = row.createChild("ContentNode")
-        fillItemNode(c, item)
-        shape = { "HDItemWidth": 148.0, "cardW": 140, "cardH": 210, "progress": 0.0 }
-        if item.Type = "Episode" then
-          shape.HDItemWidth = 248.0
-          shape.cardW = 240
-          shape.cardH = 135
-          c.posterUrl = ojImageUrl(m.sess, item.Id, 500)
-          c.title = ojStr(item.SeriesName)
-          c.description = ojItemSubtitle(item) + "  ·  " + ojStr(item.Name)
-        end if
-        if item.UserData <> invalid then
-          if item.UserData.PlayedPercentage <> invalid then shape.progress = item.UserData.PlayedPercentage
-        end if
-        c.addFields(shape)
-        if shape.cardH > tall then tall = shape.cardH
-        if shape.cardW < narrow then narrow = shape.cardW
-      end for
-      sizes.Push([narrow + 8, tall + 58])
-      heights.Push(tall + 112)
-      added = added + 1
+  m.rows.content = CreateObject("roSGNode", "ContentNode")
+  m.homeHeights = []
+  m.homeEmpty = true
+  addHomeRow("Continue Watching", m.homeResults["home_resume"])
+  addHomeRow("Next Up", m.homeResults["home_nextup"])
+  addHomeRow("Recently Added", m.homeResults["home_latest"])
+  loadRecommended()
+end sub
+
+' One more line of titles under the others.
+sub addHomeRow(title, items)
+  if items = invalid then return
+  if items.Count() = 0 then return
+  row = CreateObject("roSGNode", "ContentNode")
+  row.title = title
+  tall = 135
+  for each item in items
+    c = row.createChild("ContentNode")
+    fillItemNode(c, item)
+    shape = { "HDItemWidth": 148.0, "cardW": 140, "cardH": 210, "progress": 0.0 }
+    if item.Type = "Episode" then
+      shape.HDItemWidth = 248.0
+      shape.cardW = 240
+      shape.cardH = 135
+      c.posterUrl = ojImageUrl(m.sess, item.Id, 500)
+      c.title = ojStr(item.SeriesName)
+      c.description = ojItemSubtitle(item) + "  ·  " + ojStr(item.Name)
     end if
+    if item.UserData <> invalid then
+      if item.UserData.PlayedPercentage <> invalid then shape.progress = item.UserData.PlayedPercentage
+    end if
+    c.addFields(shape)
+    if shape.cardH > tall then tall = shape.cardH
   end for
-  if added > 0 then
-    m.rows.rowItemSize = sizes
-    m.rows.rowHeights = heights
-  end if
-  if added = 0 then
-    m.status.text = "Nothing here yet. Open a library from the menu or try Search."
-    m.rows.visible = false
-    m.grid.visible = false
-    if m.top.visible and m.inContent then m.nav.setFocus(true)
-    m.inContent = false
-    return
-  end if
-  m.status.text = ""
+  m.homeHeights.Push(tall + 112)
   labels = []
   sizes = []
   spaces = []
-  for i = 0 to added - 1
+  offsets = []
+  for each h in m.homeHeights
     labels.Push(true)
     sizes.Push([220, 370])
     spaces.Push([14, 0])
+    offsets.Push([4, 10])
   end for
+  m.rows.rowHeights = m.homeHeights
   m.rows.showRowLabel = labels
   m.rows.rowItemSize = sizes
   m.rows.rowItemSpacing = spaces
-  m.rows.content = root
-  m.grid.visible = false
-  m.rows.visible = true
-  m.rows.jumpToRowItem = [0, 0]
-  keepFocus()
+  m.rows.rowLabelOffset = offsets
+  m.rows.content.appendChild(row)
+  if m.homeEmpty then
+    m.homeEmpty = false
+    m.status.text = ""
+    m.grid.visible = false
+    m.rows.visible = true
+    m.rows.jumpToRowItem = [0, 0]
+    keepFocus()
+  end if
+end sub
+
+' Titles like the ones watched last, best first, filled up with the highest
+' rated unwatched ones; and those like the very last one.
+sub loadRecommended()
+  m.rec = { "seeds": [], "names": {}, "like": [], "best": [], "left": 2 }
+  uid = ojStr(m.sess.userId)
+  params = { "userId": uid, "recursive": "true", "includeItemTypes": "Movie,Episode", "filters": "IsPlayed", "sortBy": "DatePlayed", "sortOrder": "Descending", "limit": 20 }
+  startTask(ojApiRequest(m.sess, "GET", "/Items", params, invalid), "rec_seen", m.sectionSeq)
+  params = { "userId": uid, "recursive": "true", "includeItemTypes": "Movie,Series", "filters": "IsUnplayed", "sortBy": "CommunityRating", "sortOrder": "Descending", "limit": 20, "fields": "PrimaryImageAspectRatio" }
+  startTask(ojApiRequest(m.sess, "GET", "/Items", params, invalid), "rec_best", m.sectionSeq)
+end sub
+
+sub onRecommended(task, tag)
+  r = m.rec
+  if r = invalid then return
+  r.left = r.left - 1
+  items = []
+  if task.ok = true then items = ojParseItems(ojParseJson(task.response))
+  if tag = "rec_seen" then
+    for each it in items
+      id = ojStr(it.SeriesId)
+      name = ojStr(it.SeriesName)
+      if id = "" then
+        id = ojStr(it.Id)
+        name = ojStr(it.Name)
+      end if
+      if not r.names.DoesExist(id) then
+        r.names[id] = name
+        r.seeds.Push(id)
+      end if
+    end for
+    for i = 0 to 3
+      if i < r.seeds.Count() then
+        params = { "userId": ojStr(m.sess.userId), "limit": 16, "fields": "PrimaryImageAspectRatio" }
+        startTask(ojApiRequest(m.sess, "GET", "/Items/" + r.seeds[i] + "/Similar", params, invalid), "rec_" + ojStr(i), m.sectionSeq)
+        r.left = r.left + 1
+      end if
+    end for
+  else if tag = "rec_best" then
+    r.best = items
+  else
+    r.like[ojInt(ojMid(tag, 4, 1), 0)] = items
+  end if
+  if r.left <= 0 then showRecommended()
+end sub
+
+sub showRecommended()
+  r = m.rec
+  m.rec = invalid
+  points = {}
+  known = {}
+  because = []
+  for i = 0 to r.like.Count() - 1
+    n = 0
+    if r.like[i] <> invalid then
+      for each it in r.like[i]
+        if isFresh(it, r.names) then
+          if not known.DoesExist(it.Id) then
+            known[it.Id] = it
+            points[it.Id] = 0
+          end if
+          points[it.Id] = points[it.Id] + 16 - n
+          n = n + 1
+          if i = 0 and because.Count() < 12 then because.Push(it)
+        end if
+      end for
+    end if
+  end for
+  order = []
+  for each id in points
+    order.Push({ "id": id, "n": points[id] })
+  end for
+  order.SortBy("n", "r")
+  list = []
+  for each o in order
+    if list.Count() < 16 then list.Push(known[o.id])
+  end for
+  for each it in r.best
+    if list.Count() < 16 and isFresh(it, r.names) and not known.DoesExist(it.Id) then list.Push(it)
+  end for
+  addHomeRow("Recommended for You", list)
+  if because.Count() >= 3 then addHomeRow("Because You Watched " + r.names[r.seeds[0]], because)
+  if m.homeEmpty then
+    m.status.text = "Nothing here yet. Open a library from the menu or try Search."
+    m.rows.visible = false
+    m.grid.visible = false
+    if m.top.visible and m.inContent then focusMenu()
+    m.inContent = false
+  end if
+end sub
+
+function isFresh(it, seen)
+  t = ojStr(it.Type)
+  if t <> "Movie" and t <> "Series" then return false
+  if seen.DoesExist(it.Id) then return false
+  if it.UserData <> invalid then
+    if it.UserData.Played = true then return false
+    if ojNum(it.UserData.PlaybackPositionTicks, 0) > 0 then return false
+  end if
+  return true
+end function
+
+sub onKidsList(task)
+  if task.ok <> true then
+    m.status.text = ojTaskError(task)
+    return
+  end if
+  items = ojParseItems(ojParseJson(task.response))
+  if items.Count() = 0 then
+    m.status.text = "Nothing here for " + kidsLabel() + ". Change the age in Settings > Kids profile."
+    m.inContent = false
+    if m.top.visible then focusMenu()
+    return
+  end if
+  root = CreateObject("roSGNode", "ContentNode")
+  for each part in [["Movies", "Movie"], ["TV Shows", "Series"]]
+    row = CreateObject("roSGNode", "ContentNode")
+    row.title = part[0]
+    for each it in items
+      if ojStr(it.Type) = part[1] then cardNode(row, it)
+    end for
+    if row.getChildCount() > 0 then root.appendChild(row)
+  end for
+  m.status.text = ""
+  showCardRows(root)
 end sub
 
 sub onGridLoaded(task)
@@ -547,7 +670,7 @@ sub focusContent()
     m.rows.setFocus(true)
     m.inContent = true
   else
-    m.nav.setFocus(true)
+    focusMenu()
     m.inContent = false
   end if
 end sub
@@ -599,17 +722,30 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
   k = LCase(ojStr(key))
-  if press and k = "down" and m.nav.hasFocus() then
-    focusContent()
-    if m.inContent then m.nav.jumpToItem = m.currentSection
+  if not press then return false
+  if k = "down" and m.nav.hasFocus() then
+    m.onTop = false
+    m.nav.jumpToItem = openTab()
+    if m.open = "stream" then
+      m.subs.setFocus(true)
+    else
+      focusContent()
+    end if
     return true
   end if
-  if press and k = "up" and m.inContent = true then
-    m.inContent = false
-    m.nav.setFocus(true)
-    return true
+  if m.subs.hasFocus() then
+    if k = "down" then
+      focusContent()
+      if m.inContent then m.subs.jumpToItem = m.currentSection
+      return true
+    else if k = "up" or k = "back" then
+      m.onTop = true
+      m.subs.jumpToItem = m.currentSection
+      m.nav.setFocus(true)
+      return true
+    end if
   end if
-  if press and k = "back" and m.allOpen = true then
+  if k = "back" and m.allOpen = true and m.inContent = true then
     m.allOpen = false
     m.grid.visible = false
     m.rows.visible = true
@@ -617,9 +753,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
     m.inContent = true
     return true
   end if
-  if press and k = "back" and m.inContent = true then
+  if (k = "up" or k = "back") and m.inContent = true then
     m.inContent = false
-    m.nav.setFocus(true)
+    focusMenu()
     return true
   end if
   return false
@@ -714,11 +850,14 @@ sub buildGenreRows()
   if m.libKind = "tvshows" then label = "All Shows"
   root = CreateObject("roSGNode", "ContentNode")
   row = root.createChild("ContentNode")
-  row.title = "Browse"
+  row.title = label
   tile = row.createChild("ContentNode")
-  tile.title = label
+  tile.title = "All titles"
   tile.description = ojStr(m.libItems.Count()) + " titles"
   tile.addFields({ "posterUrl": "", "ojType": "All", "HDItemWidth": 148.0, "cardW": 140, "cardH": 210 })
+  for i = 0 to 19
+    if i < m.libItems.Count() then cardNode(row, m.libItems[i])
+  end for
   names = groups.Keys()
   names.Sort()
   for each g in names
@@ -728,6 +867,11 @@ sub buildGenreRows()
       cardNode(row, it)
     end for
   end for
+  showCardRows(root)
+end sub
+
+' rows of upright cards, all the same size
+sub showCardRows(root)
   sizes = []
   heights = []
   gaps = []

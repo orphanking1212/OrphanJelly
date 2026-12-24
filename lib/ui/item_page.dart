@@ -291,6 +291,12 @@ class _Detail extends ConsumerWidget {
                 const SizedBox(height: 28),
                 _ShowSection(seriesId: seriesId),
               ],
+              if (const {'Movie', 'Series'}.contains(item.type))
+                ItemsRow(
+                  title: 'More Like This',
+                  items: ref.watch(similarProvider(item.id)),
+                  session: session,
+                ),
             ],
           ),
         );

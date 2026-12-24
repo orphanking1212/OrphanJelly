@@ -23,7 +23,10 @@ class StoredSession {
 /// there it is kept the way Jellyfin's own web page keeps it.
 class SessionStorage {
   static const _key = 'orphanjelly_session';
-  final FlutterSecureStorage _store = FlutterSecureStorage();
+  // The newer Mac keychain only opens for apps signed with a paid Apple account;
+  // without this the sign-in would be forgotten at every start.
+  final FlutterSecureStorage _store = FlutterSecureStorage(
+      mOptions: const MacOsOptions(usesDataProtectionKeychain: false));
 
   Future<void> _write(String value) async => kIsWeb
       ? (await SharedPreferences.getInstance()).setString(_key, value)

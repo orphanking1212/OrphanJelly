@@ -90,6 +90,26 @@ class JellyfinApi {
     );
   }
 
+  /// Whether [pw] is the password of the signed-in user. Asked as another
+  /// device, because a second sign-in ends the first one of the same device.
+  Future<bool> passwordIs(Session s, String pw) async {
+    try {
+      final asker = _client.replaceFirst('DeviceId="', 'DeviceId="pin-');
+      final r = await _dio(const Duration(seconds: 10)).post(
+        '${s.baseUrl}/Users/AuthenticateByName',
+        data: {'Username': s.userName, 'Pw': pw},
+        options: Options(headers: {'Authorization': asker}),
+      );
+      _dio(const Duration(seconds: 10))
+          .post('${s.baseUrl}/Sessions/Logout',
+              options: Options(headers: {'Authorization': '$asker, Token="${r.data['AccessToken']}"'}))
+          .ignore();
+      return r.data['User']['Id'] == s.userId;
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<List<Map<String, dynamic>>> libraries(Session s) async {
     final r = await _dio(const Duration(seconds: 10)).get(
       '${s.baseUrl}/UserViews',

@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import '../browser.dart';
+import '../kids.dart';
 import 'device_identity.dart';
 import '../search_rank.dart';
 import 'jellyfin_api.dart';
@@ -244,7 +245,10 @@ class MediaItem {
 class MediaPage {
   final List<MediaItem> items;
   final int total;
-  const MediaPage({required this.items, required this.total});
+
+  /// How many the server sent, before kids mode took some out.
+  final int sent;
+  MediaPage({required this.items, required this.total, int? sent}) : sent = sent ?? items.length;
 }
 
 /// One entry in an explicit playback queue (used by the Universe Map's
@@ -296,9 +300,11 @@ String imageUrl(Session s, String id, {int maxHeight = 400}) =>
     '${s.baseUrl}/Items/$id/Images/Primary?maxHeight=$maxHeight&quality=90&api_key=${s.token}';
 
 class MediaApi {
-  /// Stream search ordered by closeness to [term]. Movies, shows and collections are
-  /// fetched apart from episodes, so episodes can never push a movie off the list.
-  Future<List<MediaItem>> searchRanked(Session s, String term) async {
+  /// Stream search ordered by closeness to [term], typing mistakes included.
+  /// Titles come from [titles]; episodes are only known to the server, and
+  /// follow after, so they can never push a movie off the list.
+  Future<List<MediaItem>> searchRanked(
+      Session s, String term, Future<List<MediaItem>> titles) async {
     Future<List<MediaItem>> fetch(String types, int limit) async {
       final r = await _dio(s).get('/Items', queryParameters: {
         'userId': s.userId,
@@ -306,25 +312,99 @@ class MediaApi {
         'recursive': true,
         'includeItemTypes': types,
         'limit': limit,
-        'fields': 'PrimaryImageAspectRatio',
+        'fields': 'PrimaryImageAspectRatio,Genres',
       });
       return _parse(r.data);
     }
 
     final results = await Future.wait([
-      fetch('Movie,Series,BoxSet', 60),
+      titles.catchError((_) => fetch('Movie,Series,BoxSet', 60)),
       fetch('Episode', 30).catchError((_) => <MediaItem>[]),
     ]);
-    final titles = rankByRelevance<MediaItem>(
+    final found = rankByRelevance<MediaItem>(
       term,
       results[0],
       (m) => m.name,
-      bonus: (m) => m.type == 'BoxSet' ? 0 : 5,
+      bonus: (m) => m.type == 'BoxSet' ? -5 : 0,
+      year: (m) => m.year,
+      genres: (m) => m.genres,
       preferShorter: true,
+      onlyMatches: true,
     );
     final episodes =
         rankByRelevance<MediaItem>(term, results[1], (m) => m.name);
-    return [...titles, ...episodes.take(6)];
+    return [...found.take(80), ...episodes.take(6)];
+  }
+
+  /// Every movie, show and collection, for searching while somebody types.
+  Future<List<MediaItem>> allTitles(Session s,
+      {String types = 'Movie,Series,BoxSet', String? parentId}) async {
+    final r = await _dio(s, timeout: 90).get('/Items', queryParameters: {
+      'userId': s.userId,
+      'recursive': true,
+      'includeItemTypes': types,
+      if (parentId != null) 'parentId': parentId,
+      'sortBy': 'SortName',
+      'sortOrder': 'Ascending',
+      'fields': 'PrimaryImageAspectRatio,Genres',
+    });
+    return _parse(r.data);
+  }
+
+  Future<List<MediaItem>> similar(Session s, String id, {int limit = 12}) async {
+    final r = await _dio(s).get('/Items/$id/Similar', queryParameters: {
+      'userId': s.userId,
+      'limit': limit,
+      'fields': 'PrimaryImageAspectRatio',
+    });
+    return _parse(r.data);
+  }
+
+  /// Titles like the ones watched last, best first, filled up with the highest
+  /// rated unwatched ones; and those like the very last one, with its name.
+  Future<({List<MediaItem> forYou, List<MediaItem> because, String last})>
+      recommendations(Session s) async {
+    Future<List<MediaItem>> list(Map<String, dynamic> q) async =>
+        _parse((await _dio(s).get('/Items', queryParameters: {
+          'userId': s.userId,
+          'recursive': true,
+          'sortOrder': 'Descending',
+          'limit': 20,
+          'fields': 'PrimaryImageAspectRatio',
+          ...q,
+        }))
+            .data);
+    final both = await Future.wait([
+      list({'includeItemTypes': 'Movie,Episode', 'filters': 'IsPlayed', 'sortBy': 'DatePlayed'}),
+      list({'includeItemTypes': 'Movie,Series', 'filters': 'IsUnplayed', 'sortBy': 'CommunityRating'}),
+    ]);
+    final seeds = <String, String>{};
+    for (final i in both[0]) {
+      seeds.putIfAbsent(i.seriesId ?? i.id, () => i.seriesName ?? i.name);
+    }
+    bool fresh(MediaItem i) =>
+        !seeds.containsKey(i.id) && !i.played && i.positionTicks == 0 &&
+        const {'Movie', 'Series'}.contains(i.type);
+    final like = await Future.wait([
+      for (final id in seeds.keys.take(4))
+        similar(s, id, limit: 16).catchError((_) => <MediaItem>[]),
+    ]);
+    final points = <String, int>{}, items = <String, MediaItem>{};
+    for (final l in like) {
+      for (final (n, i) in l.where(fresh).indexed) {
+        items[i.id] = i;
+        points[i.id] = (points[i.id] ?? 0) + 16 - n;
+      }
+    }
+    final forYou = items.values.toList()
+      ..sort((a, b) => points[b.id]!.compareTo(points[a.id]!));
+    forYou.addAll(both[1].where((i) => fresh(i) && !items.containsKey(i.id)));
+    final because = like.isEmpty ? <MediaItem>[] : like.first.where(fresh).take(12).toList();
+    return (
+      forYou: forYou.take(16).toList(),
+      because: because.length < 3 ? <MediaItem>[] : because,
+      last: seeds.isEmpty ? '' : seeds.values.first,
+    );
   }
 
   /// Intro, outro and recap ranges from the server, in the order given.
@@ -361,7 +441,8 @@ class MediaApi {
         connectTimeout: const Duration(seconds: 10),
         receiveTimeout: Duration(seconds: timeout),
         headers: {'Authorization': '$_client, Token="${s.token}"'},
-      ));
+      ))
+        ..interceptors.add(KidsFilter(s));
 
   List<MediaItem> _parse(dynamic data) {
     final list = data is Map ? (data['Items'] as List) : (data as List);
@@ -389,9 +470,17 @@ class MediaApi {
     });
     final d = r.data as Map<String, dynamic>;
     final items = _parse(d);
+    if (items.isEmpty && startIndex == 0 && search.isNotEmpty) {
+      // Nothing by that spelling: look for the closest titles.
+      final close = rankByRelevance<MediaItem>(
+          search, await allTitles(s, parentId: parentId), (m) => m.name,
+          year: (m) => m.year, preferShorter: true, onlyMatches: true);
+      return MediaPage(items: close, total: close.length);
+    }
     return MediaPage(
       items: items,
       total: (d['TotalRecordCount'] as num?)?.toInt() ?? items.length,
+      sent: d['SentCount'] as int?,
     );
   }
 
@@ -403,7 +492,7 @@ class MediaApi {
     int limit = 60,
   }) async {
     final term = query.trim();
-    if (term.isEmpty) return const MediaPage(items: [], total: 0);
+    if (term.isEmpty) return MediaPage(items: [], total: 0);
     final r = await _dio(s).get('/Items', queryParameters: {
       'userId': s.userId,
       'searchTerm': term,
@@ -420,6 +509,7 @@ class MediaApi {
     return MediaPage(
       items: items,
       total: (d['TotalRecordCount'] as num?)?.toInt() ?? items.length,
+      sent: d['SentCount'] as int?,
     );
   }
 
@@ -497,7 +587,10 @@ class MediaApi {
       'fields': 'Overview,People,Genres,MediaSources,MediaStreams',
     });
     final list = _parse(r.data);
-    if (list.isEmpty) throw StateError('Item not found');
+    if (list.isEmpty) {
+      if ((r.data as Map)['SentCount'] == 1) throw const KidsBlocked();
+      throw StateError('Item not found');
+    }
     return list.first;
   }
 

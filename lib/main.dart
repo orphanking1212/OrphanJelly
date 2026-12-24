@@ -22,6 +22,7 @@ import 'ui/controller_navigation.dart';
 import 'ui/gamepad.dart';
 import 'ui/home_page.dart';
 import 'ui/item_page.dart';
+import 'ui/kids_pin.dart';
 import 'ui/library_page.dart';
 import 'ui/login_page.dart';
 import 'ui/mobile_shell.dart';
@@ -34,6 +35,7 @@ import 'ui/profiles_page.dart';
 import 'ui/seerr_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/universe/universe_page.dart';
+import 'ui/who_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -75,20 +77,24 @@ final _router = GoRouter(
     GoRoute(path: '/boot', builder: (context, state) => const BootPage()),
     GoRoute(
       path: '/onboarding',
-      builder: (context, state) => const OnboardingPage(),
+      builder: (context, state) => const KidsGate(child: OnboardingPage()),
     ),
-    GoRoute(path: '/', builder: (context, state) => const ProfilesPage()),
+    GoRoute(
+      path: '/',
+      builder: (context, state) => const KidsGate(child: ProfilesPage()),
+    ),
     GoRoute(path: '/connect', builder: (context, state) => const ConnectPage()),
     GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
+    GoRoute(path: '/who', builder: (context, state) => const WhoPage()),
     GoRoute(path: '/home', builder: (context, state) => const HomePage()),
     GoRoute(path: '/universe', builder: (context, state) => const UniversePage()),
     GoRoute(
       path: '/settings',
-      builder: (context, state) => const SettingsPage(),
+      builder: (context, state) => const KidsGate(child: SettingsPage()),
     ),
     GoRoute(
       path: '/requests',
-      builder: (context, state) => const SeerrPage(),
+      builder: (context, state) => const KidsGate(child: SeerrPage()),
     ),
     GoRoute(
       path: '/library/:id',

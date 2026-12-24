@@ -26,6 +26,7 @@ All downloads are on the [releases page](https://github.com/orphanking1212/Orpha
 Then:
 
 - [First start: connecting to Jellyfin](first-start.md)
+- [Kids mode: a profile for children](kids.md)
 - [Seerr: requesting movies and shows](seerr.md) (optional)
 
 ## Before you start

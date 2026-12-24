@@ -19,7 +19,7 @@ Apple only allows apps that are signed. The download is **not** signed, so you s
 
 ## Picture in picture
 
-While a video plays, tap the **Picture in picture over other apps** button at the top. The small window stays while you use other apps. iPhones do not open it by themselves when you leave the app.
+Not available on iPhone and iPad yet. The small player inside the app works.
 
 ## Problems
 

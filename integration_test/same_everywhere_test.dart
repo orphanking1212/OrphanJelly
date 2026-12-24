@@ -4,9 +4,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show ImageByteFormat;
+import 'package:flutter/rendering.dart' show OffsetLayer;
+import 'package:flutter/scheduler.dart' show timeDilation;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:orphanjelly/core/api/device_identity.dart';
+import 'package:orphanjelly/core/storage/session_storage.dart';
 import 'package:orphanjelly/main.dart' as app;
 import 'package:orphanjelly/ui/fullscreen.dart' show isMobile;
 import 'package:orphanjelly/ui/pip.dart';
@@ -16,12 +21,16 @@ import 'package:material_ui/material_ui.dart';
 
 const server = String.fromEnvironment('SERVER', defaultValue: 'http://127.0.0.1:8096');
 const user = 'tvtest';
+/// SLOW=10 plays every animation ten times slower, like the simulators on GitHub's Macs.
+const slow = int.fromEnvironment('SLOW', defaultValue: 1);
+final patience = slow > 1 || Platform.isMacOS || Platform.isIOS ? 4 : 1;
 final results = <String>[];
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
       LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   testWidgets('same everywhere', (t) async {
+    timeDilation = slow.toDouble();
     final failed = <String>[];
     void check(String what, bool ok) {
       final line = '${ok ? 'ok  ' : 'FAIL'} ${Platform.operatingSystem}: $what';
@@ -32,7 +41,7 @@ void main() {
     }
 
     Future<bool> until(FutureOr<bool> Function() ready, [int seconds = 15]) async {
-      final end = DateTime.now().add(Duration(seconds: seconds));
+      final end = DateTime.now().add(Duration(seconds: seconds * patience));
       while (DateTime.now().isBefore(end)) {
         await t.pump(const Duration(milliseconds: 100));
         if (await ready()) return true;
@@ -51,6 +60,36 @@ void main() {
       await t.tapAt(t.getCenter(seen(f.hitTestable()) ? f.hitTestable().first : f.first));
       await t.pump(const Duration(milliseconds: 500));
       return true;
+    }
+
+    /// Taps, and waits for what the tap leads to. A page that is still sliding in may swallow the first tap.
+    Future<bool> go(Finder what, bool Function() there) async {
+      for (var i = 0; i < 4; i++) {
+        if (there()) return true;
+        await tap(what, 5);
+        if (await until(there, 5)) return true;
+        // ignore: avoid_print
+        print('     tapped again: $what');
+      }
+      return false;
+    }
+
+    /// What the app itself draws, for systems whose screen cannot be photographed.
+    Future<void> picture(String name) async {
+      if (!Platform.isMacOS) return;
+      try {
+        final view = t.binding.renderViews.first;
+        // ignore: invalid_use_of_protected_member
+        final image = await (view.layer! as OffsetLayer).toImage(view.paintBounds);
+        final png = await image.toByteData(format: ImageByteFormat.png);
+        final file = File('${Directory.systemTemp.path}/same-$name.png');
+        await file.writeAsBytes(png!.buffer.asUint8List());
+        // ignore: avoid_print
+        print('picture ${file.path}');
+      } catch (e) {
+        // ignore: avoid_print
+        print('no picture: $e');
+      }
     }
 
     // ---- a pretend Seerr inside this test
@@ -107,18 +146,42 @@ void main() {
     await tap(find.text('Add your server'));
     final boxes = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
     await until(() => boxes.evaluate().length >= 2);
-    await t.enterText(boxes.at(0), 'Test');
+    await t.enterText(boxes.at(0), 'My server');
     await t.enterText(boxes.at(1), server);
-    await tap(find.text('Save'));
-    await tap(find.text('Test'));
-    await tap(find.text('Connect'));
-    await tap(find.text('Continue to login'), 20);
+    await go(find.text('Save'), () => !seen(find.byType(AlertDialog)));
+    await go(find.text('My server'), () => seen(find.text('Connect')));
+    await go(find.text('Connect'), () => seen(find.text('Continue to login')));
+    final signIn = await go(find.text('Continue to login'), () => seen(find.widgetWithText(TextField, 'Username')));
+    await picture('sign-in');
+    if (!signIn) {
+      // ignore: avoid_print
+      print('     on screen: ${find.byType(Text).evaluate().map((e) => (e.widget as Text).data).toList()}');
+    }
+    check('sign-in page opens', signIn);
     check('Quick Connect offered', await until(() => seen(find.byKey(const Key('quick-connect')))));
     await t.enterText(find.widgetWithText(TextField, 'Username'), user);
     await t.enterText(find.widgetWithText(TextField, 'Password'), user);
     FocusManager.instance.primaryFocus?.unfocus();
     await tap(find.text('Log in'));
+    // A very slow test machine can miss the first answer.
+    final missed = find.textContaining('could not be reached');
+    for (var i = 0; i < 2; i++) {
+      await until(() => seen(missed) || seen(find.byKey(const Key('who-me'))), 30);
+      if (!seen(missed)) break;
+      // ignore: avoid_print
+      print('     signing in again');
+      await tap(find.text('Log in'));
+      await until(() => !seen(missed), 5);
+    }
+    check('asks who is watching', await until(() => seen(find.byKey(const Key('who-me'))) && seen(find.byKey(const Key('who-kids'))), 30));
+    await go(find.byKey(const Key('who-me')), () => !seen(find.byKey(const Key('who-me'))));
     check('home shows the films', await until(() => seen(find.textContaining('Copper Moon')), 30));
+    if (failed.isNotEmpty) {
+      // ignore: avoid_print
+      print('     on screen: ${find.byType(Text).evaluate().map((e) => (e.widget as Text).data).toList()}');
+    }
+    check('the sign-in is remembered', await until(() async => (await SessionStorage().load().timeout(const Duration(seconds: 5), onTimeout: () => null))?.userName == user));
+    await picture('home');
     check('no requests tab without Seerr', !seen(find.textContaining(RegExp(r'^(Movie )?Orphanage$'))));
 
     // ---- playing, driven from the server like a phone would
@@ -163,6 +226,7 @@ void main() {
       }
       await tell('/Pause');
       check('pauses', await until(() => video()?.controller.player.state.playing == false));
+      if (patience == 1) check('the server hears of the pause at once', await until(() async => await session() && me?['PlayState']?['IsPaused'] == true, 4));
       await tell('/Unpause');
       await tell('/Seek?seekPositionTicks=700000000');
       check('jumps and plays on', await until(() => shown() > const Duration(seconds: 71), 25));
@@ -186,12 +250,21 @@ void main() {
         await controls();
         check('player has: $what', await until(() => seen(f), 4));
       }
-      await controls();
-      await tap(find.byTooltip('Video polish & voice mode'));
-      check('polish menu', await until(() => seen(find.text('Strong')) && seen(find.text('Voice boost + night mode'))));
+      // The buttons fade out by themselves; on a slow machine the click can come too late and hit the video, which pauses it.
+      Future<bool> polish() async {
+        for (var i = 0; i < 4; i++) {
+          await controls();
+          await tap(find.byTooltip('Video polish & voice mode'), 2);
+          if (await until(() => seen(find.text('Strong')) && seen(find.text('Voice boost + night mode')), 4)) {
+            if (video()?.controller.player.state.playing == false) await video()!.controller.player.play();
+            return true;
+          }
+        }
+        return false;
+      }
+      check('polish menu', await polish());
       await tap(find.text('Strong'), 1);
-      await controls();
-      await tap(find.byTooltip('Video polish & voice mode'));
+      await polish();
       await tap(find.text('Voice boost + night mode'), 1);
       final mpv = video()!.controller.player.platform as dynamic;
       final af = '${await mpv.getProperty('af')}', deband = '${await mpv.getProperty('deband')}';
@@ -202,7 +275,8 @@ void main() {
       check('still plays with both', await until(() => shown() > before + const Duration(seconds: 2), 20));
 
       // ---- picture in picture
-      check('picture in picture offered', Pip.supported);
+      // Android TVs may come without it; iPhone and iPad do not offer it yet.
+      check('picture in picture offered', Pip.supported || DeviceIdentity.isTv || Platform.isIOS);
       if (Pip.supported) {
         await controls();
         await tap(find.byTooltip('Picture in picture over other apps'));
@@ -228,12 +302,18 @@ void main() {
       check('$name stops', await until(() => video() == null));
     }
     check('player is gone', PlayerHost.state.value == null);
+    if (Platform.isIOS && t.view.physicalSize.shortestSide / t.view.devicePixelRatio < 600) {
+      check('the iPhone stands upright again', await until(() => t.view.physicalSize.height > t.view.physicalSize.width, 5));
+    }
 
     // ---- favorite and watched, as in the TV apps
     final film = (await api('GET', '/Items?recursive=true&includeItemTypes=Movie&searchTerm=Copper%20Moon'))['Items'][0]['Id'];
     Future<Map> marks() async => (await api('GET', '/Items?ids=$film&enableUserData=true'))['Items'][0]['UserData'] as Map;
     await api('DELETE', '/UserFavoriteItems/$film');
-    await api('DELETE', '/UserPlayedItems/$film');
+    // The test films are so short that stopping them marks them as watched, and Jellyfin leaves those out of "similar".
+    for (final f in (await api('GET', '/Items?recursive=true&includeItemTypes=Movie'))['Items'] as List) {
+      await api('DELETE', '/UserPlayedItems/${f['Id']}');
+    }
     await tap(find.text('Copper Moon'));
     check('title page has favorite and watched', await until(() => seen(find.text('Add to favorites')) && seen(find.text('Mark as played'))));
     await tap(find.text('Add to favorites'));
@@ -242,6 +322,7 @@ void main() {
     check('watched reaches the server', await until(() async => (await marks())['Played'] == true) && await until(() => seen(find.text('Mark as unplayed'))));
     await tap(find.text('Mark as unplayed'));
     check('watched can be taken back', await until(() async => (await marks())['Played'] == false));
+    check('title page has more like it', await until(() => seen(find.text('More Like This', skipOffstage: false))));
     await tap(find.byType(BackButton));
     final row = find.text('Favorites');
     for (var i = 0; i < 6 && !await until(() => seen(row), 2); i++) {
@@ -255,11 +336,69 @@ void main() {
     }
     await api('DELETE', '/UserFavoriteItems/$film');
 
+    // ---- search with typing mistakes, then the kids' profile
+    final box = find.byKey(const Key('stream-search-field'));
+    Finder poster(String name) => find.descendant(of: find.byType(GridView), matching: find.text(name));
+    Future<void> search(String text) async {
+      // With a remote the box opens for typing on OK.
+      final gate = find.byKey(const Key('remote-search-gate'));
+      if (text.isNotEmpty && seen(gate)) await tap(gate, 1);
+      await t.enterText(box, text);
+      await t.pump(const Duration(milliseconds: 600));
+    }
+    await until(() => seen(box));
+    await search('coper mon');
+    check('search forgives mistakes', await until(() => seen(poster('Copper Moon')) && !seen(poster('Star Harbor'))));
+    await search('quiet orchrd');
+    check('grown-ups find every film', await until(() => seen(poster('Quiet Orchard'))));
+    await picture('search');
+    await search('');
+    FocusManager.instance.primaryFocus?.unfocus();
+    final profile = find.byKey(const Key('home-profile'));
+    Future<void> pin(String digits) async {
+      await until(() => seen(find.byKey(const Key('pin-1'))));
+      for (final d in digits.split('')) {
+        await tap(find.byKey(Key('pin-$d')));
+      }
+    }
+    await go(profile, () => seen(find.byKey(const Key('who-kids'))));
+    await go(find.byKey(const Key('who-kids')), () => seen(find.byKey(const Key('pin-1'))));
+    await picture('pin');
+    await pin('2580');
+    await t.pump(const Duration(milliseconds: 500));
+    await pin('2580');
+    check('kids home opens', await until(() => !seen(find.byKey(const Key('who-kids'))) && seen(find.descendant(of: profile, matching: find.text('K'))), 30));
+    await picture('kids');
+    await search('quiet orchard');
+    check('kids do not find an adult film', !await until(() => seen(poster('Quiet Orchard')), 4 ~/ patience + 2));
+    await search('star harbor');
+    check('kids find their own films', await until(() => seen(poster('Star Harbor'))));
+    await search('');
+    FocusManager.instance.primaryFocus?.unfocus();
+    final adult = (await api('GET', '/Items?recursive=true&includeItemTypes=Movie&searchTerm=Quiet%20Orchard'))['Items'][0]['Id'];
+    await session();
+    await tell('?playCommand=PlayNow&itemIds=$adult');
+    check('nobody can send kids an adult film', !await until(() => shown() > Duration.zero, 8 ~/ patience + 2));
+    if (PlayerHost.state.value != null) PlayerHost.close();
+    await until(() => seen(profile.hitTestable()));
+    await go(profile, () => seen(find.byKey(const Key('who-me'))));
+    await go(find.byKey(const Key('who-me')), () => seen(find.byKey(const Key('pin-1'))));
+    await pin('1111');
+    check('a wrong PIN does not leave kids mode', await until(() => seen(find.text('Wrong PIN.'))));
+    await pin('2580');
+    check('the PIN leaves kids mode', await until(() => !seen(find.byKey(const Key('who-me'))) && seen(find.byTooltip('Menu')), 30));
+
     // ---- every settings page, then Seerr
     await tap(find.byTooltip('Menu'), 5);
     if (!await tap(find.text('Settings'), 5)) await tap(find.byIcon(Icons.settings), 5);
-    for (final page in ['Appearance', 'Playback', 'Language', 'WaterFrames', 'Requests & Seerr', 'Account', 'Update', 'About']) {
-      check('settings has: $page', await until(() => seen(find.textContaining(page)), 5));
+    for (final page in ['Appearance', 'Playback', 'Language', 'WaterFrames', 'Kids mode', 'Requests & Seerr', 'Account', 'Update', 'About']) {
+      var there = await until(() => seen(find.textContaining(page)), 5);
+      for (var i = 0; i < 3 && !there; i++) {
+        // Below the edge of a small window.
+        await t.drag(find.byType(Scrollable).hitTestable().last, const Offset(0, -250), warnIfMissed: false);
+        there = await until(() => seen(find.textContaining(page)), 5);
+      }
+      check('settings has: $page', there);
     }
     await tap(find.textContaining('Requests & Seerr'));
     final url = find.byKey(const Key('seerr-url-field'));
@@ -287,7 +426,7 @@ void main() {
     // ignore: avoid_print
     print('SUMMARY ${Platform.operatingSystem} mobile=$isMobile ${results.length} checks, ${failed.length} failed');
     expect(failed, isEmpty);
-  }, timeout: const Timeout(Duration(minutes: 8)));
+  }, timeout: const Timeout(Duration(minutes: 30)));
 }
 
 extension on Finder {

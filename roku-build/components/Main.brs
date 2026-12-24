@@ -2,6 +2,8 @@ sub init()
   m.bg = m.top.findNode("bg")
   m.loginView = m.top.findNode("loginView")
   m.homeView = m.top.findNode("homeView")
+  m.profilesView = m.top.findNode("profilesView")
+  m.choosing = false
   m.searchView = m.top.findNode("searchView")
   m.detailsView = m.top.findNode("detailsView")
   m.settingsView = m.top.findNode("settingsView")
@@ -23,6 +25,7 @@ sub init()
 
   m.loginView.observeField("viewEvent", "onLoginEvent")
   m.homeView.observeField("viewEvent", "onHomeEvent")
+  m.profilesView.observeField("viewEvent", "onProfilesEvent")
   m.searchView.observeField("viewEvent", "onSearchEvent")
   m.detailsView.observeField("viewEvent", "onDetailsEvent")
   m.settingsView.observeField("viewEvent", "onSettingsEvent")
@@ -35,6 +38,7 @@ end sub
 sub hideAll()
   m.loginView.visible = false
   m.homeView.visible = false
+  m.profilesView.visible = false
   m.searchView.visible = false
   m.detailsView.visible = false
   m.settingsView.visible = false
@@ -48,6 +52,10 @@ sub showView(viewName, payload)
   if viewName = "login" then
     m.loginView.visible = true
     m.loginView.activate = payload
+  else if viewName = "profiles" then
+    m.choosing = ojField(payload, "choose", false) = true
+    m.profilesView.visible = true
+    m.profilesView.activate = payload
   else if viewName = "home" then
     m.homeView.visible = true
     m.homeView.activate = payload
@@ -77,19 +85,20 @@ sub showView(viewName, payload)
 end sub
 
 sub applyLook()
-  for each id in ["bg", "loginView", "homeView", "searchView", "detailsView", "settingsView"]
+  for each id in ["bg", "loginView", "profilesView", "homeView", "searchView", "detailsView", "settingsView"]
     ojApplyTheme(m.top.findNode(id))
   end for
 end sub
 
 sub showLoginOrHome()
   sess = ojLoadSession()
-  if ojIsLoggedIn(sess) then
-    p = {}
-    p.refresh = true
-    showView("home", p)
-  else
+  if not ojIsLoggedIn(sess) then
     showView("login", {})
+  else if ojLoadKids().pin <> "" and m.link = invalid then
+    ' Once the kids' profile is set up, every start asks who is watching.
+    showView("profiles", { "choose": true })
+  else
+    showView("home", { "refresh": true })
   end if
 end sub
 
@@ -145,10 +154,18 @@ sub onLoginEvent()
   if d = invalid then return
   action = ojStr(ojField(d, "action", ""))
   if action = "loggedIn" then
-    p = {}
-    p.refresh = true
-    showView("home", p)
+    if d.seerr = true then
+      showView("home", { "refresh": true })
+    else
+      showView("profiles", { "choose": true })
+    end if
   end if
+end sub
+
+sub onProfilesEvent()
+  d = m.profilesView.viewEvent
+  if d = invalid then return
+  if ojStr(ojField(d, "action", "")) = "home" then showView("home", { "refresh": true })
 end sub
 
 sub onHomeEvent()
@@ -171,6 +188,8 @@ sub onHomeEvent()
     showView("search", { "seerr": true })
   else if action = "settings" then
     showView("settings", {})
+  else if action = "profile" then
+    showView("profiles", {})
   else if action = "signedOut" then
     showView("login", {})
   end if
@@ -275,7 +294,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
       showView("search", { "resume": true })
       return true
     end if
-    if m.current = "details" or m.current = "search" or m.current = "settings" then
+    ' At a start there is nothing behind the profiles: Back leaves the channel.
+    if m.current = "profiles" and m.choosing then return false
+    if m.current = "details" or m.current = "search" or m.current = "settings" or m.current = "profiles" then
       sess = ojLoadSession()
       if ojIsLoggedIn(sess) then
         p = {}
@@ -526,7 +547,7 @@ sub launchSignals(viewName)
   if viewName = "login" and m.signingIn <> true then
     m.signingIn = true
     m.top.signalBeacon("AppDialogInitiate")
-  else if viewName = "home" or viewName = "player" then
+  else if viewName = "home" or viewName = "player" or viewName = "profiles" then
     if m.signingIn = true then m.top.signalBeacon("AppDialogComplete")
     m.launched = true
     m.top.signalBeacon("AppLaunchComplete")

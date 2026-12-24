@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import 'kids.dart';
 import 'platform.dart';
 import 'api/jellyfin_api.dart';
 import 'api/media_api.dart';
@@ -11,17 +12,19 @@ class Download {
   double progress; // 1 = finished
   String? error;
   int positionMs; // where watching stopped
+  final int? age; // who it is meant for, for kids mode
 
   /// Separate subtitle files saved next to the video: (file name, label).
   List<(String, String)> subtitles;
   Download(this.id, this.title,
-      {this.progress = 0, this.positionMs = 0, this.subtitles = const []});
+      {this.progress = 0, this.positionMs = 0, this.age, this.subtitles = const []});
 
   factory Download.fromJson(Map<String, dynamic> j) => Download(
         '${j['id']}',
         '${j['title']}',
         progress: 1,
         positionMs: (j['position'] as num?)?.toInt() ?? 0,
+        age: (j['age'] as num?)?.toInt(),
         subtitles: [
           for (final s in j['subtitles'] as List? ?? const [])
             ('${s['file']}', '${s['label']}'),
@@ -32,6 +35,7 @@ class Download {
         'id': id,
         'title': title,
         'position': positionMs,
+        if (age != null) 'age': age,
         'subtitles': [
           for (final s in subtitles) {'file': s.$1, 'label': s.$2},
         ],
@@ -100,7 +104,8 @@ class Downloads {
     final title = item.seriesName == null
         ? item.name
         : '${item.seriesName} - ${item.name}';
-    final d = Download(item.id, title);
+    final d = Download(item.id, title,
+        age: await KidsFilter.ageOf(s, item.officialRating, item.seriesId));
     list.value = [...list.value.where((x) => x.id != item.id), d];
     final target = await file(item.id);
     final part = File('${target.path}.part');

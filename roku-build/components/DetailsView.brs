@@ -11,6 +11,7 @@ sub init()
   m.seasons = []
   m.currentSeasonId = ""
   m.episodes = []
+  m.more = []
   m.actions = []
   m.tasks = []
   m.reqSeq = 0
@@ -41,6 +42,7 @@ sub clearPicks()
 end sub
 
 sub onActivate()
+  m.list.focusBitmapBlendColor = ojThemesUi()[ojThemeIndex()].c[1]
   payload = m.top.activate
   if payload = invalid then payload = {}
   if ojField(payload, "returning", false) = true and m.itemId <> "" then
@@ -72,6 +74,7 @@ sub clearPage()
   m.seasons = []
   m.currentSeasonId = ""
   m.episodes = []
+  m.more = []
   m.actions = []
   m.focusAt = 0
   m.pickKind = ""
@@ -145,7 +148,9 @@ sub onTaskDone(ev)
   end for
   m.tasks = remaining
   tag = ojStr(task.tag)
-  if tag = "item" then
+  if Left(tag, 5) = "more " then
+    if task.ok = true and tag = "more " + m.itemId then handleMore(task)
+  else if tag = "item" then
     handleItem(task)
   else if tag = "seasons" then
     handleSeasons(task)
@@ -206,6 +211,10 @@ sub handleItem(task)
   m.seasons = []
   m.episodes = []
   t = ojItemType(data)
+  if (t = "Movie" or t = "Series") and m.more.Count() = 0 then
+    params = { "userId": ojStr(m.sess.userId), "limit": 12, "fields": "Overview" }
+    startTask(ojApiRequest(m.sess, "GET", "/Items/" + m.itemId + "/Similar", params, invalid), "more " + m.itemId)
+  end if
   if t = "Series" then
     buildActionList(data)
     fetchSeasons(ojStr(ojField(data, "Id", "")))
@@ -717,6 +726,7 @@ sub rebuildList()
     c.ojTitle = name
     c.ojStartSec = posSec
   end for
+  addMore(root)
   if root.getChildCount() = 0 then
     m.status.text = "Nothing to show here."
     m.list.content = invalid
@@ -731,6 +741,28 @@ sub rebuildList()
   m.hint.visible = (t = "Series" or t = "Season")
   if m.hint.visible then m.hint.text = "OK: play    *: episode details, audio and subtitles    Back: return"
   if m.top.visible then m.list.setFocus(true)
+end sub
+
+' "More like this" goes under what is there already, without moving the cursor.
+sub handleMore(task)
+  m.more = ojParseItems(ojParseJson(task.response))
+  if m.pickKind <> "" or m.list.content = invalid or m.list.visible = false then return
+  addMore(m.list.content)
+end sub
+
+sub addMore(root)
+  for each it in m.more
+    c = root.createChild("ContentNode")
+    ensureDetailFields(c)
+    parts = ["More like this"]
+    if it.ProductionYear <> invalid then parts.Push(it.ProductionYear.ToStr())
+    length = ojLength(it.RunTimeTicks)
+    if length <> "" then parts.Push(length)
+    c.title = ojStr(ojField(it, "Name", "Untitled"))
+    c.addFields({ "thumb": ojImageUrl(m.sess, it.Id, 300), "sub": parts.Join("  ·  "), "desc": ojStr(it.Overview) })
+    c.ojKind = "open"
+    c.ojId = ojStr(ojField(it, "Id", ""))
+  end for
 end sub
 
 sub ensureDetailFields(c)

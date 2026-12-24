@@ -5,6 +5,8 @@
   <interface>
     <field id="content" type="node" onChange="onContent" />
     <field id="barWidth" type="float" value="1200" />
+    <field id="look" type="string" value="equal" />
+    <field id="openItem" type="integer" value="-1" onChange="paintTabs" />
     <field id="maxTabWidth" type="float" value="168" />
     <field id="jumpToItem" type="integer" alwaysNotify="true" onChange="onJump" />
     <field id="itemFocused" type="integer" />

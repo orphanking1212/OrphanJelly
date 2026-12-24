@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import '../kids.dart';
 import 'device_identity.dart';
 import 'jellyfin_api.dart';
 
@@ -45,7 +46,8 @@ class SyncPlay {
       headers: {
         'Authorization': '${DeviceIdentity.authHeader}, Token="${s.token}"'
       },
-    ));
+    ))
+      ..interceptors.add(KidsFilter(s));
   }
 
   static Future<void> _post(String path, [Map<String, dynamic>? body]) =>

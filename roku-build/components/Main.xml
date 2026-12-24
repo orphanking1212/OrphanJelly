@@ -3,6 +3,7 @@
   <script type="text/brightscript" uri="Main.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_kids.brs" />
   <interface>
     <field id="launchArgs" type="assocarray" alwaysNotify="true" />
     <field id="inputArgs" type="assocarray" alwaysNotify="true" />
@@ -10,6 +11,7 @@
   <children>
     <Rectangle id="bg" width="1280" height="720" color="0x111014FF" />
     <LoginView id="loginView" visible="false" width="1280" height="720" />
+    <ProfilesView id="profilesView" visible="false" width="1280" height="720" />
     <HomeView id="homeView" visible="false" width="1280" height="720" />
     <SearchView id="searchView" visible="false" width="1280" height="720" />
     <DetailsView id="detailsView" visible="false" width="1280" height="720" />

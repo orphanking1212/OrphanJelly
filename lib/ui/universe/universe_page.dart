@@ -12,6 +12,7 @@ import '../gamepad.dart';
 import '../../core/api/jellyfin_api.dart';
 import '../../core/api/media_api.dart';
 import '../../core/api/universe_api.dart';
+import '../../core/kids.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/providers/settings_provider.dart';
 import '../../core/universe/universe_engine.dart';
@@ -1016,7 +1017,7 @@ class _UniversePageState extends ConsumerState<UniversePage>
       header.add(Row(
         children: [
           const Expanded(child: _PanelTitle('Multiverse')),
-          _SmallButton(
+          if (!Kids.on) _SmallButton(
             label: _edit ? 'Done' : 'Edit',
             onTap: () => setState(() => _edit = !_edit),
           ),
@@ -1153,7 +1154,7 @@ class _UniversePageState extends ConsumerState<UniversePage>
       header.add(Row(
         children: [
           Expanded(child: _PanelTitle(u.name)),
-          _SmallButton(
+          if (!Kids.on) _SmallButton(
             label: _edit ? 'Done' : 'Edit',
             onTap: () => setState(() => _edit = !_edit),
           ),
