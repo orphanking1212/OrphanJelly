@@ -30,7 +30,7 @@ sub draw()
   end for
   if Left(limit, 6) <> "up to " then limit = "for " + limit
   list = [
-    { "name": name, "sign": UCase(Left(name, 1)), "note": mine, "back": c[1], "ink": c[0] }
+    { "name": name, "sign": UCase(Left(name, 1)), "note": mine, "back": c[1], "ink": ojInkOn(c) }
     { "name": "Kids", "sign": "K", "note": "Titles " + limit, "back": "0xFBBF24FF", "ink": "0x1F1300FF" }
   ]
   m.tiles.removeChildrenIndex(m.tiles.getChildCount(), 0)

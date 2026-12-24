@@ -105,7 +105,7 @@ sub paintTabs()
       if i <> m.top.openItem then label.color = c[3]
       if here and i = m.pos then
         pill.blendColor = c[1]
-        label.color = c[0]
+        label.color = ojInkOn(c)
       end if
     end if
   end for

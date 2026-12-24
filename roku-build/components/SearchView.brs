@@ -752,6 +752,7 @@ sub drawTree()
     button.vertAlign = "center"
     button.font = "font:SmallestBoldSystemFont"
     button.color = theme[0]
+    if m.arc = -1 and m.col = i then button.color = ojInkOn(theme)
     button.text = names[i]
   end for
   if m.arc >= 0 then

@@ -242,7 +242,7 @@ export function SearchView(p: ViewProps) {
             </Box>
           );
         })}
-        {treeButtons.map((t, i) => { const on = m.arc < 0 && m.col === i, w = i ? 296 : 130, x = i ? 290 + i * 310 : 460; return <Box key={t} x={x} y={108} w={w} h={48} c={on ? l.accent : l.muted}><Txt w={w} h={48} s="smallest" b mid align="center" c={l.bg}>{t}</Txt></Box>; })}
+        {treeButtons.map((t, i) => { const on = m.arc < 0 && m.col === i, w = i ? 296 : 130, x = i ? 290 + i * 310 : 460; return <Box key={t} x={x} y={108} w={w} h={48} c={on ? l.accent : l.muted}><Txt w={w} h={48} s="smallest" b mid align="center" c={on ? l.on : l.bg}>{t}</Txt></Box>; })}
         {m.guide && <Box x={290} y={250} w={700} h={340} c={l.bg}><Box w={700} h={6} c={l.accent} />
           <Txt x={40} y={30} w={620} lines={10} c={l.text}>{'Getting around\n\nRewind: zoom out\nFast forward: zoom in\nUp / Down: change arc\nLeft / Right: move along an arc\nOK: details    Back: close this guide'}</Txt></Box>}
       </>
