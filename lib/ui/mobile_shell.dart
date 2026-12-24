@@ -11,6 +11,7 @@ import '../core/settings/home_layout.dart';
 /// Icon, short name and full name of each home tab.
 const homeTabInfo = {
   'stream': (Icons.play_circle_outline, 'Stream', 'Stream'),
+  'kids': (Icons.child_care, 'Kids', 'Kids'),
   'orphanage': (Icons.movie_filter_outlined, 'Orphanage', 'Movie Orphanage'),
   'multiverse': (Icons.hub_outlined, 'Multiverse', 'Multiverse'),
 };

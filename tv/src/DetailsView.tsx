@@ -1,15 +1,16 @@
 import { api, choiceLabel, foundSubtitles, get, imageUrl, items, languageName, languages, loadSession, newSubtitle, posterUrl, qualities, sameTrack, subtitlePath, subtitleProblem, tracksOf, videoChoices, wantedSubtitleLanguage, type Found, type Tracks } from './api';
 import { moreKey } from './platform';
+import { moreLikeThis } from './recommend';
 import { look } from './theme';
 import { Backdrop, Box, Pic, Slide, Txt, useModel } from './ui';
 import { formatTime, resumeSeconds, runLength, TICKS, type Item } from './util';
 import { useActivate, useKeys, type ViewProps } from './views';
 
-type Line = { kind: 'action' | 'season' | 'episode' | 'open' | 'choice'; title: string; id?: string; run?: () => void; item?: Item };
+type Line = { kind: 'action' | 'season' | 'episode' | 'open' | 'choice'; title: string; id?: string; like?: boolean; run?: () => void; item?: Item };
 type Pick = '' | 'audio' | 'subs' | 'video' | 'found' | 'language';
 
 export function DetailsView(p: ViewProps) {
-  const [m, redraw] = useModel(() => ({ id: '', item: undefined as Item | undefined, seasons: [] as Item[], season: '', list: [] as Item[], trail: [] as string[], status: '', at: 0, first: 0, seq: 0,
+  const [m, redraw] = useModel(() => ({ id: '', item: undefined as Item | undefined, seasons: [] as Item[], season: '', list: [] as Item[], more: [] as Item[], trail: [] as string[], status: '', at: 0, first: 0, seq: 0,
     tracks: undefined as Tracks | undefined, tracksFor: '', source: '', audio: undefined as number | undefined, sub: undefined as number | undefined, quality: 0,
     pick: '' as Pick, pickAt: 0, kept: 0, found: [] as Found[], language: '', subSeq: 0 }));
   const say = (t: string) => { m.status = t; redraw(); };
@@ -21,7 +22,7 @@ export function DetailsView(p: ViewProps) {
   });
 
   function show(id: string) {
-    Object.assign(m, { id, item: undefined, seasons: [], season: '', list: [], at: 0, first: 0, pick: '', status: 'Loading details...', subSeq: m.subSeq + 1 });
+    Object.assign(m, { id, item: undefined, seasons: [], season: '', list: [], more: [], at: 0, first: 0, pick: '', status: 'Loading details...', subSeq: m.subSeq + 1 });
     redraw();
     load();
   }
@@ -36,6 +37,7 @@ export function DetailsView(p: ViewProps) {
     m.item = it;
     if (m.tracksFor !== m.id) Object.assign(m, { tracksFor: m.id, tracks: tracksOf(it), source: '', audio: undefined, sub: undefined, quality: 0 });
     m.status = '';
+    if (['Movie', 'Series'].includes(it.Type ?? '') && !m.more.length) moreLikeThis(it.Id).then((more) => { if (m.id === it.Id) { m.more = more; redraw(); } });
     if (it.Type === 'Series') {
       say('Loading seasons...');
       const s = await get(`/Shows/${it.Id}/Seasons`, { fields: 'Overview' });
@@ -166,6 +168,8 @@ export function DetailsView(p: ViewProps) {
       const sec = resumeSeconds(e), n = e.Name ?? 'Untitled';
       out.push({ kind: it.Type === 'BoxSet' ? 'open' : 'episode', title: (e.IndexNumber !== undefined ? `${e.IndexNumber}. ${n}` : n) + (sec > 5 ? `  (resume ${formatTime(sec)})` : ''), item: e, run: () => (it.Type === 'BoxSet' ? open(e.Id) : play(e.Id, n, sec * TICKS)) });
     }
+    // Only once the page is complete, so the lines do not move under the cursor.
+    if (it.Type !== 'Series' || m.list.length) for (const e of m.more) out.push({ kind: 'open', like: true, title: e.Name ?? 'Untitled', item: e, run: () => open(e.Id) });
     return out;
   }
   function back() { const last = m.trail.pop(); if (last) show(last); else { m.subSeq++; p.back(); } }
@@ -210,7 +214,7 @@ export function DetailsView(p: ViewProps) {
               {line.item ? <>
                 <Box x={10} y={4} w={146} h={82} c={l.card} /><Pic x={10} y={4} w={146} h={82} src={imageUrl(line.item.Id, 300)} />
                 <Txt x={172} y={4} w={970} b c={i === at ? l.bg : l.text}>{line.title}</Txt>
-                <Txt x={172} y={32} w={970} s="smallest" c={i === at ? l.bg : l.muted}>{[runLength(line.item.RunTimeTicks), line.item.UserData?.Played && '✓ Watched'].filter(Boolean).join('  ·  ')}</Txt>
+                <Txt x={172} y={32} w={970} s="smallest" c={i === at ? l.bg : l.muted}>{[line.like && 'More like this', line.like && line.item.ProductionYear, runLength(line.item.RunTimeTicks), line.item.UserData?.Played && '✓ Watched'].filter(Boolean).join('  ·  ')}</Txt>
                 <Txt x={172} y={58} w={970} s="smallest" c={i === at ? l.bg : l.text}>{line.item.Overview ?? ''}</Txt>
               </> : <Txt x={20} y={30} w={1120} b c={i === at ? l.bg : l.text}>{line.title}</Txt>}
             </Box>

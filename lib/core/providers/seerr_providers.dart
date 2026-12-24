@@ -28,7 +28,10 @@ final visibleTabsProvider = Provider<List<String>>((ref) {
   final seerr = ref.watch(seerrConfigProvider.select((c) => c?.isAuthenticated ?? false));
   return [
     for (final t in ref.watch(activeLayoutProvider).visibleTabs)
-      if (t != 'orphanage' || seerr) t,
+      if ((t != 'orphanage' || seerr) &&
+          (!const {'orphanage', 'kids'}.contains(t) ||
+              !ref.watch(kidsRulesProvider).$1))
+        t,
   ];
 });
 

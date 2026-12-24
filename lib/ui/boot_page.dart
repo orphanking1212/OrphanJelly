@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
+import '../core/providers/settings_provider.dart';
 import '../core/startup/startup_repository.dart';
 
 /// Runs at launch: restores the saved login, re-picks local/remote
@@ -35,6 +36,8 @@ class _BootPageState extends ConsumerState<BootPage> {
       return;
     }
 
+    // Kids mode must be known before the first title is asked for.
+    await ref.read(settingsProvider.future);
     final storage = ref.read(sessionStorageProvider);
     final saved = await storage.load();
     if (saved == null) {
@@ -55,7 +58,9 @@ class _BootPageState extends ConsumerState<BootPage> {
       if (ok) {
         ref.read(selectedProfileProvider.notifier).select(saved.profile);
         ref.read(sessionProvider.notifier).set(session);
-        context.go('/home');
+        // Once the kids' profile is set up, every start asks who is watching.
+        final kids = ref.read(settingsProvider).value?.kidsPin.isNotEmpty ?? false;
+        context.go(kids ? '/who' : '/home');
         return;
       }
       await storage.clear();

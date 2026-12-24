@@ -1,5 +1,6 @@
 import { get, items, loadSeerr, posterUrl, seerr, seerrConnected } from './api';
 import { cardOf, lookKey } from './HomeView';
+import { loadTitles, search as findTitles, suggest } from './search';
 import { look } from './theme';
 import { Backdrop, Box, Grid, GridState, Pic, TabBar, Txt, ask, typeText, useModel, type CardData } from './ui';
 import { groupUniverses, type Collection, type Config, type Universe } from './universe';
@@ -23,6 +24,7 @@ export function SearchView(p: ViewProps) {
     if (p.payload.resume) return;
     m.seq++;
     Object.assign(m, { mode: p.payload.universe ? 'universe' : p.payload.seerr ? 'seerr' : 'search', query: '', grid: null, inGrid: false, tab: 0, open: null, status: 'Select the search box to find movies, shows and episodes.' });
+    if (m.mode === 'search') loadTitles();
     if (m.mode === 'universe') loadUniverses();
     if (m.mode === 'seerr') { if (seerrConnected(loadSeerr())) discover('/api/v1/discover/trending'); else m.status = 'Seerr is not connected. Connect it in Settings.'; }
     redraw();
@@ -33,18 +35,21 @@ export function SearchView(p: ViewProps) {
     if (!q) return;
     m.query = q;
     if (m.mode === 'seerr') discover('/api/v1/search', { query: q }, true); else search();
-  });
+  }, false, m.mode === 'search' ? suggest : undefined);
 
   async function search() {
     const seq = ++m.seq;
     m.grid = null;
     say(`Searching for "${m.query}"...`);
-    const r = await get('/Items', { searchTerm: m.query, recursive: true, includeItemTypes: 'Movie,Series,Episode,BoxSet', sortBy: 'SortName', sortOrder: 'Ascending', limit: 80, fields: 'PrimaryImageAspectRatio,Overview' });
+    // Titles come from the list this app keeps, which forgives mistakes; the server knows the episodes.
+    const [r] = await Promise.all([get('/Items', { searchTerm: m.query, recursive: true, includeItemTypes: 'Movie,Series,Episode,BoxSet', sortBy: 'SortName', sortOrder: 'Ascending', limit: 80, fields: 'PrimaryImageAspectRatio,Overview' }), loadTitles()]);
     if (seq !== m.seq) return;
-    const list = items(r);
+    const hits = findTitles(m.query).slice(0, 80), known = new Set(hits.map((h) => h.it.Id)), rest = items(r).filter((it) => !known.has(it.Id));
+    const list = [...hits.map((h) => h.it), ...rest];
+    const guessed = hits.length > 0 && hits[0].score < 72 && !rest.length;
     m.inGrid = list.length > 0;
     m.grid = list.length ? grid5(list.map((it) => cardOf(it, 190, 280))) : null;
-    say(!r.ok ? r.error : list.length ? '' : `No results for "${m.query}".`);
+    say(!r.ok && !list.length ? r.error : guessed ? `Closest titles to "${m.query}"` : list.length ? '' : `No results for "${m.query}".`);
   }
 
   // ---- Seerr

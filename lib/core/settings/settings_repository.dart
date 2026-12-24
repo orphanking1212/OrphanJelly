@@ -1,4 +1,5 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import '../kids.dart' show kKidsAges;
 import 'app_settings.dart';
 
 /// Persistence boundary for settings. Keeping this behind an interface makes
@@ -36,6 +37,10 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
   static const seerrApiKeyKey = 'seerr_api_key';
   static const seerrSessionCookieKey = 'seerr_session_cookie';
   static const seerrUserNameKey = 'seerr_user_name';
+  static const kidsOnKey = 'kids_on';
+  static const kidsAgeKey = 'kids_age';
+  static const kidsUnratedKey = 'kids_unrated';
+  static const kidsPinKey = 'kids_pin';
 
   static const List<String> allKeys = [
     localBitrateKey,
@@ -62,6 +67,10 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
     seerrApiKeyKey,
     seerrSessionCookieKey,
     seerrUserNameKey,
+    kidsOnKey,
+    kidsAgeKey,
+    kidsUnratedKey,
+    kidsPinKey,
   ];
 
   static T _read<T>(SharedPreferences prefs, String key, T fallback) {
@@ -140,6 +149,12 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
               .trim(),
       seerrUserName:
           _read<String>(prefs, seerrUserNameKey, d.seerrUserName).trim(),
+      kidsOn: _read<bool>(prefs, kidsOnKey, d.kidsOn),
+      kidsAge: kKidsAges.any((a) => a.$1 == _read<int>(prefs, kidsAgeKey, d.kidsAge))
+          ? _read<int>(prefs, kidsAgeKey, d.kidsAge)
+          : d.kidsAge,
+      kidsUnrated: _read<bool>(prefs, kidsUnratedKey, d.kidsUnrated),
+      kidsPin: _read<String>(prefs, kidsPinKey, d.kidsPin),
     );
   }
 
@@ -172,6 +187,10 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
       prefs.setString(seerrApiKeyKey, settings.seerrApiKey),
       prefs.setString(seerrSessionCookieKey, settings.seerrSessionCookie),
       prefs.setString(seerrUserNameKey, settings.seerrUserName),
+      prefs.setBool(kidsOnKey, settings.kidsOn),
+      prefs.setInt(kidsAgeKey, settings.kidsAge),
+      prefs.setBool(kidsUnratedKey, settings.kidsUnrated),
+      prefs.setString(kidsPinKey, settings.kidsPin),
     ]);
   }
 

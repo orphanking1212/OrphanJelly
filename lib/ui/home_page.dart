@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../core/api/jellyfin_api.dart';
+import '../core/kids.dart';
 import '../core/providers/app_providers.dart';
 import '../core/providers/media_providers.dart';
 import '../core/providers/seerr_providers.dart';
@@ -17,7 +18,9 @@ import '../core/theme/orphan_widgets.dart';
 import 'seerr_page.dart';
 import 'sync_sheet.dart';
 import 'downloads_page.dart';
+import 'kids_pin.dart';
 import 'layout_page.dart';
+import 'who_page.dart';
 import 'widgets.dart';
 import 'remote_text_fields.dart';
 
@@ -154,13 +157,18 @@ class _HomePageState extends ConsumerState<HomePage>
     ref.invalidate(homeSectionsProvider);
     ref.invalidate(sectionItemsProvider);
     ref.invalidate(streamSearchProvider);
+    ref.invalidate(titlesProvider);
+    ref.invalidate(recommendationsProvider);
+    ref.invalidate(kidsTitlesProvider);
     ref.invalidate(seerrStatusProvider);
     ref.invalidate(seerrDiscoverProvider);
     ref.invalidate(seerrSearchProvider);
     ref.invalidate(seerrRequestsProvider);
   }
 
-  void _logout() {
+  Future<void> _logout() async {
+    if (Kids.on && !await askPin(context, ref)) return;
+    if (!mounted) return;
     ref.read(sessionProvider.notifier).set(null);
     context.go('/');
   }
@@ -170,6 +178,7 @@ class _HomePageState extends ConsumerState<HomePage>
     final session = ref.watch(sessionProvider);
     if (session == null) return notLoggedIn(context);
     ref.listen(visibleTabsProvider, (_, tabs) => _useTabs(tabs));
+    final kids = ref.watch(kidsRulesProvider);
     final tokens = AppThemeTokens.of(context);
     final topInset = MediaQuery.paddingOf(context).top;
     final narrow = MediaQuery.sizeOf(context).width < 640;
@@ -216,7 +225,10 @@ class _HomePageState extends ConsumerState<HomePage>
                           height: _headerHeight,
                           child: _BarTab(
                             icon: homeTabInfo[t]!.$1,
-                            label: homeTabInfo[t]!.$3,
+                            // Short names where four long ones do not fit.
+                            label: MediaQuery.sizeOf(context).width < 900
+                                ? homeTabInfo[t]!.$2
+                                : homeTabInfo[t]!.$3,
                             iconOnly: narrow,
                           ),
                         ),
@@ -239,6 +251,12 @@ class _HomePageState extends ConsumerState<HomePage>
                 icon: const Icon(Icons.groups),
                 onPressed: () =>
                     showSyncSheet(context, userName: session.userName),
+              ),
+              IconButton(
+                key: const Key('home-profile'),
+                tooltip: 'Switch profile',
+                icon: const ProfileMark(),
+                onPressed: () => context.push('/who'),
               ),
               PopupMenuButton<_HomeMenuAction>(
                 key: const Key('home-menu'),
@@ -263,7 +281,7 @@ class _HomePageState extends ConsumerState<HomePage>
                       value: _HomeMenuAction.settings,
                       child: _MenuRow(icon: Icons.settings, label: 'Settings'),
                     ),
-                    const PopupMenuItem(
+                    if (!kids.$1) const PopupMenuItem(
                       value: _HomeMenuAction.layout,
                       child: _MenuRow(
                           icon: Icons.dashboard_customize_outlined,
@@ -308,12 +326,14 @@ class _HomePageState extends ConsumerState<HomePage>
                 children: [
                   for (final (i, t) in _tabs.indexed)
                     KeyedSubtree(
-                      key: ValueKey(t),
+                      // Kids mode starts every tab afresh.
+                      key: ValueKey((t, kids)),
                       child: _tabFocus(
                         i,
                         switch (t) {
                           'orphanage' => const SeerrPage(embedded: true),
                           'multiverse' => const UniversePage(embedded: true),
+                          'kids' => _KidsBody(session: session),
                           _ => _StreamBody(session: session),
                         },
                       ),
@@ -413,12 +433,13 @@ class _StreamBodyState extends ConsumerState<_StreamBody> {
 
   void _onSearchChanged(String value) {
     _debounce?.cancel();
+    ref.read(titlesProvider); // ready by the time typing stops
     final term = value.trim();
     if (term.isEmpty) {
       if (_query.isNotEmpty) setState(() => _query = '');
       return;
     }
-    _debounce = Timer(const Duration(milliseconds: 350), () {
+    _debounce = Timer(const Duration(milliseconds: 180), () {
       if (!mounted || term == _query) return;
       setState(() => _query = term);
     });
@@ -575,6 +596,8 @@ final homeRowsProvider = Provider.autoDispose<List<(String, String)>>((ref) {
             'section:${d['Section']}|${d['AdditionalData'] ?? ''}',
             '${d['DisplayText'] ?? d['Section']}'
           ),
+    ('recommended', 'Recommended for You'),
+    ('because', 'Because You Watched'),
     ('favorites', 'Favorites'),
   ];
 });
@@ -589,6 +612,10 @@ class _StreamingFeed extends ConsumerWidget {
       'resume' => ref.watch(resumeProvider),
       'nextup' => ref.watch(nextUpProvider),
       'favorites' => ref.watch(favoritesProvider),
+      'recommended' =>
+        ref.watch(recommendationsProvider).whenData((r) => r.forYou),
+      'because' =>
+        ref.watch(recommendationsProvider).whenData((r) => r.because),
       'latest' => ref.watch(latestProvider(id.substring(7))),
       _ => () {
           final key = id.substring(8);
@@ -597,7 +624,8 @@ class _StreamingFeed extends ConsumerWidget {
               (key.substring(0, bar), key.substring(bar + 1))));
         }(),
     };
-    return ItemsRow(title: title, items: items, session: session);
+    final last = id == 'because' ? ref.watch(recommendationsProvider).value?.last ?? '' : '';
+    return ItemsRow(title: '$title $last'.trim(), items: items, session: session);
   }
 
   @override
@@ -624,6 +652,39 @@ class _StreamingFeed extends ConsumerWidget {
           const Padding(
             padding: EdgeInsets.all(32),
             child: Center(child: CircularProgressIndicator()),
+          ),
+      ],
+    );
+  }
+}
+
+/// The Kids tab of a grown-up: what the kids' profile shows.
+class _KidsBody extends ConsumerWidget {
+  final Session session;
+  const _KidsBody({required this.session});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final titles = ref.watch(kidsTitlesProvider);
+    final age = ref.watch(kidsRulesProvider).$2;
+    final label = kKidsAges.firstWhere((a) => a.$1 == age, orElse: () => kKidsAges[2]).$2;
+    final empty = titles.value?.isEmpty ?? false;
+    return ListView(
+      padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 32),
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Text(
+              empty
+                  ? 'Nothing here yet for: $label. Change the age in Settings > Kids mode.'
+                  : 'Titles for: $label. The Kids profile shows only these.',
+              key: const Key('kids-note')),
+        ),
+        for (final (title, type) in const [('Movies', 'Movie'), ('TV Shows', 'Series')])
+          ItemsRow(
+            title: title,
+            items: titles.whenData((l) => [for (final i in l) if (i.type == type) i]),
+            session: session,
           ),
       ],
     );

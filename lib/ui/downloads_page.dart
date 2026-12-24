@@ -3,6 +3,7 @@ import '../core/platform.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/api/media_api.dart';
 import '../core/downloads.dart';
+import '../core/kids.dart';
 import 'local_player.dart';
 import 'player_host.dart';
 import 'widgets.dart';
@@ -73,7 +74,9 @@ class _DownloadsPageState extends State<DownloadsPage> {
         appBar: AppBar(title: const Text('Downloads')),
         body: ValueListenableBuilder(
           valueListenable: Downloads.list,
-          builder: (context, items, _) => items.isEmpty
+          builder: (context, all, _) {
+            final items = all.where((d) => Kids.allows(d.age)).toList();
+            return items.isEmpty
               ? const Center(
                   child: Text('Nothing yet. Use Download on a movie or episode.'))
               : GridView.extent(
@@ -83,7 +86,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
                   crossAxisSpacing: 12,
                   padding: const EdgeInsets.all(16),
                   children: [for (final d in items) _tile(d)],
-                ),
+                );
+          },
         ),
       );
 

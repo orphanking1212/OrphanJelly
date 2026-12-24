@@ -1,5 +1,6 @@
 import { memo, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Image, Platform, StyleSheet, Text, View } from 'react-native';
+import { PIN_LENGTH } from './kids';
 import { look } from './theme';
 
 /** Every position in this app is in the Roku channel's 1280x720 units; k turns them into this screen's. */
@@ -29,6 +30,13 @@ export function Txt({ x = 0, y = 0, w, h, s = 'small', b, c, align = 'left', mid
     </View>
   );
 }
+
+/** One big letter, as large as asked. */
+export const Letter = ({ x = 0, y = 0, w, h, size, c, children }: { x?: number; y?: number; w: number; h: number; size: number; c: string; children: string }) => (
+  <View style={{ position: 'absolute', left: x * screen.k, top: y * screen.k, width: w * screen.k, height: h * screen.k, alignItems: 'center', justifyContent: 'center' }}>
+    <Text style={{ color: c, fontSize: size * screen.k, lineHeight: size * 1.2 * screen.k, fontWeight: '700' }}>{children}</Text>
+  </View>
+);
 
 export const Pic = ({ x = 0, y = 0, w, h, src, fit = 'cover' }: Place & { src: string | number; fit?: 'cover' | 'contain' | 'stretch' }) =>
   src === '' ? null : <Image source={typeof src === 'string' && /^(https?|data):/.test(src) ? { uri: src } : src} resizeMode={fit} style={{ position: 'absolute', left: u(x), top: u(y), width: u(w), height: u(h) }} />;
@@ -84,6 +92,7 @@ export const Card = memo(function Card({ x, y, d, focus }: { x: number; y: numbe
       {focus && <Box w={d.w + 8} h={d.h + 8} c={l.accent} />}
       <Box x={4} y={4} w={d.w} h={d.h} c={l.card} />
       <Pic x={4} y={4} w={d.w} h={d.h} src={d.poster} />
+      {d.type === 'All' && <Txt x={4} y={4} w={d.w} h={d.h} s="medium" b mid align="center" c={l.accent}>See all</Txt>}
       {!!d.progress && <Box x={4} y={d.h - 1} w={(d.w * d.progress) / 100} h={5} c={l.accent} />}
       {d.badge !== undefined && <Box x={d.w - 34} y={12} w={30} h={30} c={d.badge >= 4 ? '#22C55E' : '#F59E0B'}><Txt w={30} h={30} b mid align="center" c="#000001">{d.badge >= 4 ? '✓' : '…'}</Txt></Box>}
       <Txt x={4} y={d.h + 10} w={d.w} s="smallest" c={l.text}>{d.title}</Txt>
@@ -96,9 +105,17 @@ export const Card = memo(function Card({ x, y, d, focus }: { x: number; y: numbe
 
 export type Row = { title: string; cards: CardData[] };
 export class RowsState {
+  /** Rows that arrive later go under the others, so nothing moves away from the cursor. */
+  add(rows: Row[]) {
+    for (const row of rows) {
+      let at = 0; this.rows.push(row);
+      this.xs.push(row.cards.map((c) => { const x = at; at += c.w + 8 + this.gap; return x; }));
+      this.heights.push(Math.max(...row.cards.map((c) => c.h)) + 112); this.cols.push(0); this.offs.push(0);
+    }
+  }
   r = 0; cols: number[] = []; offs: number[] = [];
   xs: number[][]; heights: number[]; key = Math.random();
-  constructor(public rows: Row[], gap: number) {
+  constructor(public rows: Row[], private gap: number) {
     this.xs = rows.map((row) => { let at = 0; return row.cards.map((c) => { const x = at; at += c.w + 8 + gap; return x; }); });
     this.heights = rows.map((row) => Math.max(...row.cards.map((c) => c.h)) + 112);
     rows.forEach((_, i) => { this.cols[i] = 0; this.offs[i] = 0; });
@@ -186,16 +203,46 @@ export function TabBar({ x, y, labels, at, focused, barWidth = 1200 }: { x: numb
   );
 }
 
+// ---- the two rows at the top of the home screen: tabs with a line under the open one, and sections as pills
+
+const widths = (labels: string[], pad: number) => { let at = 0; return labels.map((t) => { const w = pad + t.length * 10.2, x = at; at += w; return { x, w }; }); };
+type Bar = { x: number; y: number; w: number; labels: string[]; at: number; open: number; focused: boolean };
+export function Tabs({ x, y, w, labels, at, open, focused }: Bar) {
+  const l = look(), p = widths(labels, 30);
+  return (
+    <Box x={x} y={y} w={w} h={48}>
+      {labels.map((t, i) => { const on = focused && i === at; return (
+        <Box key={i} x={p[i].x} w={p[i].w} h={40} r={8} c={on ? l.accent : undefined}><Txt w={p[i].w} h={40} s="smallest" b mid align="center" c={on ? l.bg : i === open ? l.accent : l.text}>{t}</Txt></Box>); })}
+      {p[open] && <Slide x={p[open].x + 14} y={43}><Box w={p[open].w - 28} h={4} r={2} c={l.accent} /></Slide>}
+    </Box>
+  );
+}
+export function Chips({ x, y, w, labels, at, open, focused }: Bar) {
+  const l = look(), p = widths(labels, 46), c = p[at] ?? p[0], shift = Math.max(0, c.x + c.w - w);
+  return (
+    <Box x={x} y={y} w={w} h={38} clip>
+      <Slide x={-shift}>
+        {labels.map((t, i) => { const on = focused && i === at; return (
+          <Box key={i} x={p[i].x} w={p[i].w - 10} h={38} r={19} c={on ? l.accent : l.card}><Txt w={p[i].w - 10} h={38} s="smallest" b mid align="center" c={on ? l.bg : i === open ? l.accent : l.muted}>{t}</Txt></Box>); })}
+      </Slide>
+    </Box>
+  );
+}
+
 // ---- messages and the keyboard, drawn over everything
 
 export type Dialog = { kind: 'message'; title: string; text: string; buttons: string[]; pick(i: number): void; at: number };
-export type Keyboard = { kind: 'keyboard'; title: string; hint: string; value: string; secret: boolean; done(text: string | null): void; row: number; col: number; shift: boolean };
-export const overlay = { now: null as Dialog | Keyboard | null, redraw: () => {} };
-const show = (o: Dialog | Keyboard | null) => { overlay.now = o; overlay.redraw(); };
+export type Keyboard = { kind: 'keyboard'; title: string; hint: string; value: string; secret: boolean; done(text: string | null): void; row: number; col: number; shift: boolean; suggest?: (typed: string) => string[]; ideas: string[] };
+export type PinPad = { kind: 'pin'; title: string; text: string; value: string; row: number; col: number; done(pin: string): void };
+type Shown = Dialog | Keyboard | PinPad | null;
+export const overlay = { now: null as Shown, redraw: () => {} };
+const show = (o: Shown) => { overlay.now = o; overlay.redraw(); };
 export const ask = (title: string, text: string, buttons: string[], pick: (i: number) => void) => show({ kind: 'message', title, text, buttons, pick, at: 0 });
-export const typeText = (title: string, value: string, hint: string, done: (text: string | null) => void, secret = false) => show({ kind: 'keyboard', title, value, hint, secret, done, row: 0, col: 0, shift: false });
+export const askPinPad = (title: string, text: string, done: (pin: string) => void) => show({ kind: 'pin', title, text, value: '', row: 1, col: 1, done });
+export const typeText = (title: string, value: string, hint: string, done: (text: string | null) => void, secret = false, suggest?: (typed: string) => string[]) => show({ kind: 'keyboard', title, value, hint, secret, done, row: 0, col: 0, shift: false, suggest, ideas: suggest?.(value) ?? [] });
 
 const keyRows = ['abcdefghij', 'klmnopqrst', 'uvwxyz0123', '456789.:/-', '_@?=&+%~#,'].map((r) => r.split(''));
+const pinRows = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['Del', '0', 'Cancel']];
 const actions = ['Shift', 'Del', 'Space', 'Clear', 'Done', 'Cancel'];
 const symbols: { [k: string]: string } = { '.': '!', ':': ';', '/': '\\', '-': '|', _: '$', '@': '^', '?': '*', '=': '(', '&': ')', '+': '[', '%': ']', '~': '"', '#': "'", ',': '`' };
 const shifted = (c: string) => symbols[c] ?? c.toUpperCase();
@@ -211,16 +258,32 @@ export function overlayKey(k: string): boolean {
     overlay.redraw();
     return true;
   }
+  if (o.kind === 'pin') {
+    const type = (c: string) => { o.value += c; if (o.value.length === PIN_LENGTH) { show(null); o.done(o.value); } };
+    const key = pinRows[o.row][o.col];
+    if (k === 'back' || (k === 'ok' && key === 'Cancel')) { show(null); return true; }
+    if (k === 'up') o.row = (o.row + 3) % 4;
+    else if (k === 'down') o.row = (o.row + 1) % 4;
+    else if (k === 'left') o.col = (o.col + 2) % 3;
+    else if (k === 'right') o.col = (o.col + 1) % 3;
+    else if (k === 'char:\b' || (k === 'ok' && key === 'Del')) o.value = o.value.slice(0, -1);
+    else if (/^char:\d$/.test(k)) type(k[5]);
+    else if (k === 'ok') type(key);
+    overlay.redraw();
+    return true;
+  }
   const finish = (text: string | null) => { show(null); o.done(text); };
-  const len = () => (o.row === 5 ? actions.length : 10);
+  // Titles that fit what was typed so far are one more row under the keys.
+  const len = () => (o.row === 6 ? o.ideas.length : o.row === 5 ? actions.length : 10), rows = o.ideas.length ? 7 : 6, was = o.value;
   if (k === 'char:\b') o.value = o.value.slice(0, -1);
   else if (k.startsWith('char:')) o.value += k.slice(5);
-  else if (k === 'up') o.row = (o.row + 5) % 6;
-  else if (k === 'down') o.row = (o.row + 1) % 6;
+  else if (k === 'up') o.row = (o.row + rows - 1) % rows;
+  else if (k === 'down') o.row = (o.row + 1) % rows;
   else if (k === 'left') o.col = (o.col + len() - 1) % len();
   else if (k === 'right') o.col = (o.col + 1) % len();
   else if (k === 'back') { finish(null); return true; }
   else if (k === 'ok') {
+    if (o.row === 6) { finish(o.ideas[o.col]); return true; }
     if (o.row < 5) { const c = keyRows[o.row][o.col]; o.value += o.shift ? shifted(c) : c; o.shift = false; }
     else switch (actions[o.col]) {
       case 'Shift': o.shift = !o.shift; break;
@@ -231,6 +294,7 @@ export function overlayKey(k: string): boolean {
       case 'Cancel': finish(null); return true;
     }
   }
+  if (o.suggest && o.value !== was) { o.ideas = o.suggest(o.value); if (o.row === 6) o.row = 5; }
   if (o.col >= len()) o.col = len() - 1;
   overlay.redraw();
   return true;
@@ -252,6 +316,19 @@ export function Overlay() {
       </Box>
     );
   }
+  if (o.kind === 'pin') {
+    return (
+      <Box w={1280} h={720} c="rgba(0,0,0,0.7)">
+        <Box x={400} y={90} w={480} h={540} c={l.card} r={14}>
+          <Txt x={20} y={26} w={440} s="medium" b align="center" c={l.head}>{o.title}</Txt>
+          <Txt x={30} y={66} w={420} h={48} lines={2} align="center" s="smallest" c={l.muted}>{o.text}</Txt>
+          {[0, 1, 2, 3].map((i) => <Box key={i} x={160 + i * 44} y={128} w={24} h={24} r={12} c={l.muted}>{i >= o.value.length ? <Box x={3} y={3} w={18} h={18} r={9} c={l.card} /> : <Box w={24} h={24} r={12} c={l.accent} />}</Box>)}
+          {pinRows.map((row, r) => row.map((t, c) => { const on = r === o.row && c === o.col; return (
+            <Box key={t} x={60 + c * 124} y={178 + r * 84} w={112} h={72} r={10} c={on ? l.accent : l.bg}><Txt w={112} h={72} s={t.length > 1 ? 'small' : 'large'} mid b align="center" c={on ? l.bg : l.text}>{t}</Txt></Box>); }))}
+        </Box>
+      </Box>
+    );
+  }
   const shown = o.secret ? '•'.repeat(o.value.length) : o.value;
   return (
     <Box w={1280} h={720} c={l.bg}>
@@ -263,8 +340,10 @@ export function Overlay() {
         <Box key={`${r}.${c}`} x={90 + c * 110} y={210 + r * 54} w={104} h={48} r={4} c={on ? l.accent : t === 'Shift' && o.shift ? l.bg : undefined}>
           <Txt w={104} h={48} mid b align="center" c={on ? l.bg : l.text}>{r < 5 && o.shift ? shifted(t) : t}</Txt>
         </Box>); }))}
-      <Txt x={90} y={564} w={1100} c={l.muted}>Arrows: move    OK: type key    Back: cancel</Txt>
-      <Txt x={90} y={604} w={1100} lines={2} c={l.muted}>Choose Done on the bottom row to save this field, or Cancel to discard changes.</Txt>
+      {o.ideas.map((t, i) => { const on = o.row === 6 && i === o.col, w = Math.floor(1094 / Math.max(3, o.ideas.length)); return (
+        <Box key={i} x={90 + i * w} y={546} w={w - 10} h={50} r={25} c={on ? l.accent : l.bg}><Txt x={14} w={w - 38} h={50} s="smallest" b mid align="center" c={on ? l.bg : l.text}>{t}</Txt></Box>); })}
+      <Txt x={90} y={o.ideas.length ? 610 : 564} w={1100} c={l.muted}>Arrows: move    OK: type key    Back: cancel</Txt>
+      <Txt x={90} y={o.ideas.length ? 640 : 604} w={1100} lines={o.ideas.length ? 1 : 2} c={l.muted}>{o.ideas.length ? 'Pick a title above, or Done to see everything that fits.' : o.suggest ? 'Titles appear here while you type. Small mistakes are fine.' : 'Choose Done on the bottom row to save this field, or Cancel to discard changes.'}</Txt>
     </Box>
   );
 }

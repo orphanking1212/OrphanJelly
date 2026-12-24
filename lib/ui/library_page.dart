@@ -48,10 +48,13 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     if (_scroll.hasClients &&
         _scroll.position.pixels > _scroll.position.maxScrollExtent - 400 &&
         !_loading &&
-        _items.length < _total) {
+        _at < _total) {
       _load();
     }
   }
+
+  /// How far into the library we are, counting what kids mode hides.
+  int _at = 0;
 
   Future<void> _load({bool reset = false}) async {
     final s = ref.read(sessionProvider);
@@ -61,21 +64,27 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       _error = null;
       if (reset) {
         _items.clear();
-        _total = 0;
+        _total = _at = 0;
       }
     });
     try {
-      final page = await ref.read(mediaApiProvider).libraryItems(
-            s,
-            widget.libraryId,
-            startIndex: _items.length,
-            search: _search,
-          );
-      if (!mounted) return;
-      setState(() {
-        _items.addAll(page.items);
-        _total = page.total;
-      });
+      // Kids mode may leave little of a page: go on until there is enough to scroll.
+      var added = 0;
+      do {
+        final page = await ref.read(mediaApiProvider).libraryItems(
+              s,
+              widget.libraryId,
+              startIndex: _at,
+              search: _search,
+            );
+        if (!mounted) return;
+        added += page.items.length;
+        setState(() {
+          _items.addAll(page.items);
+          _total = page.sent == 0 ? _at : page.total;
+          _at += page.sent;
+        });
+      } while (added < 40 && _at < _total);
     } catch (e) {
       if (mounted) setState(() => _error = e.toString());
     } finally {

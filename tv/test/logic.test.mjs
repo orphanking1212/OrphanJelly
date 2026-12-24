@@ -43,3 +43,16 @@ test('what people type leads to Seerr', async () => {
   assert.ok(seerrAddresses('https://a.b/x').every((a) => a.startsWith('https://')));
   assert.deepEqual([seerrAddresses(' '), seerrAddresses('http://')], [[], []]);
 });
+
+test('kids mode: ages of ratings', async () => {
+  const { ratingAge } = await load('src/kids.ts'), { readFileSync } = await import('node:fs');
+  for (const [r, age] of Object.entries(JSON.parse(readFileSync('../test/ratings.json')))) assert.equal(ratingAge(r) ?? null, age, r);
+});
+
+test('search: mistakes, short forms and half words find the title', async () => {
+  const { rank, words } = await load('src/match.ts'), { readFileSync } = await import('node:fs');
+  const d = JSON.parse(readFileSync('../test/search.json')), all = d.titles.map((Name) => ({ it: { Id: Name, Name, Type: 'Movie' }, words: words(Name) }));
+  const wrong = Object.entries(d.first).filter(([q, t]) => rank(q, all)[0]?.it.Name !== t).map(([q]) => [q, rank(q, all).slice(0, 3).map((h) => [h.it.Name, h.score])]);
+  assert.deepEqual(wrong, []);
+  for (const q of d.none) assert.deepEqual(rank(q, all), [], q);
+});
