@@ -213,10 +213,10 @@ export function DetailsView(p: ViewProps) {
             <Box key={i} y={i * 96} w={1160} h={90} r={6} c={i === at ? l.accent : undefined}>
               {line.item ? <>
                 <Box x={10} y={4} w={146} h={82} c={l.card} /><Pic x={10} y={4} w={146} h={82} src={imageUrl(line.item.Id, 300)} />
-                <Txt x={172} y={4} w={970} b c={i === at ? l.bg : l.text}>{line.title}</Txt>
-                <Txt x={172} y={32} w={970} s="smallest" c={i === at ? l.bg : l.muted}>{[line.like && 'More like this', line.like && line.item.ProductionYear, runLength(line.item.RunTimeTicks), line.item.UserData?.Played && '✓ Watched'].filter(Boolean).join('  ·  ')}</Txt>
-                <Txt x={172} y={58} w={970} s="smallest" c={i === at ? l.bg : l.text}>{line.item.Overview ?? ''}</Txt>
-              </> : <Txt x={20} y={30} w={1120} b c={i === at ? l.bg : l.text}>{line.title}</Txt>}
+                <Txt x={172} y={4} w={970} b c={i === at ? l.on : l.text}>{line.title}</Txt>
+                <Txt x={172} y={32} w={970} s="smallest" c={i === at ? l.on : l.muted}>{[line.like && 'More like this', line.like && line.item.ProductionYear, runLength(line.item.RunTimeTicks), line.item.UserData?.Played && '✓ Watched'].filter(Boolean).join('  ·  ')}</Txt>
+                <Txt x={172} y={58} w={970} s="smallest" c={i === at ? l.on : l.text}>{line.item.Overview ?? ''}</Txt>
+              </> : <Txt x={20} y={30} w={1120} b c={i === at ? l.on : l.text}>{line.title}</Txt>}
             </Box>
           ))}
         </Slide>
