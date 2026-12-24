@@ -12,7 +12,8 @@ All downloads are on the [releases page](https://github.com/orphanking1212/Orpha
 | Linux PC, Steam Deck | `Linux-x64.tar.gz` | [Linux](linux.md) | Easy |
 | Raspberry Pi, ARM computer | `RaspberryPi-ARM64.tar.gz` | [Raspberry Pi](raspberry-pi.md) | Easy |
 | Mac | `Mac-unsigned.zip` | [Mac](mac.md) | Easy |
-| Xbox | `Browser` | [Xbox and browsers](browser.md) | Medium, once |
+| Xbox, in its browser | `Browser` | [Xbox and browsers](browser.md) | Medium, once |
+| Xbox, as its own app | `Xbox-app.zip` | [Xbox app](xbox.md) | Hard |
 | Chromebook, or a TV with a web browser (many Hisense, Philips and Panasonic models) | `Browser` | [Xbox and browsers](browser.md) | Medium, once |
 | Roku | `Roku.zip` | [Roku](roku.md) | Medium |
 | LG TV | `LG.ipk` | [LG](lg.md) | Medium |
@@ -20,6 +21,8 @@ All downloads are on the [releases page](https://github.com/orphanking1212/Orpha
 | Samsung TV | `Samsung-UNSIGNED.wgt` | [Samsung](samsung.md) | Hard |
 | iPhone, iPad | `iOS-UNSIGNED.ipa` | [iPhone and iPad](iphone.md) | Medium |
 | Apple TV | `AppleTV-UNSIGNED.ipa` | [Apple TV](apple-tv.md) | Hard |
+
+The file with `TV-makers` in its name is [for TV makers](../tv-makers.md). You cannot install it yourself.
 
 **Shortcut for Samsung and LG owners:** the [browser version](browser.md) works without any developer mode. If you are new to this, start there.
 

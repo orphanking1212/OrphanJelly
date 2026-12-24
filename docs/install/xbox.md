@@ -9,7 +9,7 @@ This guide installs OrphanJelly as its own app: its own tile, the full screen, n
 - an Xbox One, Series S or Series X
 - a computer on the same network
 - a Microsoft developer account. Microsoft now offers it free to individuals in many countries; elsewhere there is a small one-time fee.
-- the file with `Xbox` in its name, unpacked
+- the file with `Xbox-app.zip` in its name, unpacked
 
 **Good to know first:** this uses the console's Developer Mode. While it is on, your normal games do not start; you switch back when you want to play. If you do not want that, use the browser version.
 
