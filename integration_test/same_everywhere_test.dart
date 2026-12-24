@@ -379,7 +379,13 @@ void main() {
     await tap(find.byTooltip('Menu'), 5);
     if (!await tap(find.text('Settings'), 5)) await tap(find.byIcon(Icons.settings), 5);
     for (final page in ['Appearance', 'Playback', 'Language', 'WaterFrames', 'Kids mode', 'Requests & Seerr', 'Account', 'Update', 'About']) {
-      check('settings has: $page', await until(() => seen(find.textContaining(page)), 5));
+      var there = await until(() => seen(find.textContaining(page)), 5);
+      if (!there) {
+        // Below the edge of a small window.
+        await t.drag(find.textContaining('Account').first, const Offset(0, -250));
+        there = await until(() => seen(find.textContaining(page)), 5);
+      }
+      check('settings has: $page', there);
     }
     await tap(find.textContaining('Requests & Seerr'));
     final url = find.byKey(const Key('seerr-url-field'));

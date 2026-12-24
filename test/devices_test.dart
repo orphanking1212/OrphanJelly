@@ -197,6 +197,12 @@ void main() {
       expect(t.takeException(), isNull, reason: 'at $width');
       expect(find.text('Stream').hitTestable(), findsOneWidget, reason: 'at $width');
       await t.pumpWidget(const SizedBox());
+      await t.pumpWidget(_app(_Repo(const AppSettings()), const LayoutPage(),
+          server: 'sjc22-bt123-0a1b2c3d-4e5f-6071-8293.local'));
+      await _settle(t);
+      expect(t.takeException(), isNull, reason: 'inner page at $width');
+      expect(find.text('Layout').hitTestable(), findsOneWidget, reason: 'inner page at $width');
+      await t.pumpWidget(const SizedBox());
     }
   });
 
