@@ -265,8 +265,8 @@ void main() {
       check('still plays with both', await until(() => shown() > before + const Duration(seconds: 2), 20));
 
       // ---- picture in picture
-      // Android TVs may come without it.
-      check('picture in picture offered', Pip.supported || DeviceIdentity.isTv);
+      // Android TVs may come without it, and Apple's pretend iPhone has none.
+      check('picture in picture offered', Pip.supported || DeviceIdentity.isTv || (Platform.environment['SIMULATOR_DEVICE_NAME'] ?? '').startsWith('iPhone'));
       if (Pip.supported) {
         await controls();
         await tap(find.byTooltip('Picture in picture over other apps'));
@@ -292,6 +292,9 @@ void main() {
       check('$name stops', await until(() => video() == null));
     }
     check('player is gone', PlayerHost.state.value == null);
+    if (Platform.isIOS && t.view.physicalSize.shortestSide / t.view.devicePixelRatio < 600) {
+      check('the iPhone stands upright again', await until(() => t.view.physicalSize.height > t.view.physicalSize.width, 5));
+    }
 
     // ---- favorite and watched, as in the TV apps
     final film = (await api('GET', '/Items?recursive=true&includeItemTypes=Movie&searchTerm=Copper%20Moon'))['Items'][0]['Id'];
@@ -380,9 +383,9 @@ void main() {
     if (!await tap(find.text('Settings'), 5)) await tap(find.byIcon(Icons.settings), 5);
     for (final page in ['Appearance', 'Playback', 'Language', 'WaterFrames', 'Kids mode', 'Requests & Seerr', 'Account', 'Update', 'About']) {
       var there = await until(() => seen(find.textContaining(page)), 5);
-      if (!there) {
+      for (var i = 0; i < 3 && !there; i++) {
         // Below the edge of a small window.
-        await t.drag(find.textContaining('Account').first, const Offset(0, -250));
+        await t.drag(find.byType(Scrollable).hitTestable().last, const Offset(0, -250), warnIfMissed: false);
         there = await until(() => seen(find.textContaining(page)), 5);
       }
       check('settings has: $page', there);
