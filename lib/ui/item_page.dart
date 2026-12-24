@@ -185,7 +185,7 @@ class _Detail extends ConsumerWidget {
         ],
         if (item.overview != null && item.overview!.isNotEmpty) ...[
           const SizedBox(height: 16),
-          Text(item.overview!, style: theme.textTheme.bodyLarge),
+          _Overview(item.overview!, short: isShow || isEpisode),
         ],
         const SizedBox(height: 20),
         if (playable)
@@ -253,7 +253,7 @@ class _Detail extends ConsumerWidget {
       builder: (context, constraints) {
         final narrow = constraints.maxWidth < 640;
         final posterWidth = narrow
-            ? (isEpisode ? constraints.maxWidth - 32 : 200.0)
+            ? (isEpisode ? constraints.maxWidth - 32 : (isShow ? 130.0 : 200.0))
             : (isEpisode ? 320.0 : 220.0);
         final sizedPoster = SizedBox(
           width: posterWidth.clamp(120.0, isEpisode ? 320.0 : 220.0),
@@ -312,6 +312,39 @@ class _Detail extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// On the pages of shows a long description must not push the episodes away.
+class _Overview extends StatefulWidget {
+  final String text;
+  final bool short;
+  const _Overview(this.text, {required this.short});
+
+  @override
+  State<_Overview> createState() => _OverviewState();
+}
+
+class _OverviewState extends State<_Overview> {
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Text(widget.text,
+        maxLines: widget.short && !_all ? 3 : null,
+        overflow: widget.short && !_all ? TextOverflow.ellipsis : null,
+        style: Theme.of(context).textTheme.bodyLarge);
+    if (!widget.short || widget.text.length < 140) return text;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        text,
+        TextButton(
+          onPressed: () => setState(() => _all = !_all),
+          child: Text(_all ? 'Show less' : 'Read more'),
+        ),
+      ],
     );
   }
 }

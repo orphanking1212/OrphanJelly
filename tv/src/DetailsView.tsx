@@ -165,18 +165,20 @@ export function DetailsView(p: ViewProps) {
         out.push({ kind: it.Type === 'BoxSet' ? 'open' : 'episode', title: (e.IndexNumber !== undefined ? `${e.IndexNumber}. ${n}` : n) + (sec > 5 ? `  (resume ${formatTime(sec)})` : ''), item: e, run: () => (it.Type === 'BoxSet' ? open(e.Id) : play(e.Id, n, sec * TICKS)) });
       }
     };
+    const toSeries = () => { if (it.SeriesId) out.push(act('Go to series', () => open(it.SeriesId!))); };
     if (it.Type === 'Series') out.push(act('Play Next Up', nextUp));
     if (it.Type === 'Series' && m.seasons.length > 1) out.push(act(`Season:  ${m.seasons.find((s) => s.Id === m.season)?.Name ?? ''}`, () => openPicker('season')));
     if (single) {
       if (at > 5) out.push(act(`Resume from ${formatTime(at)}`, () => play(it.Id, name, it.UserData!.PlaybackPositionTicks!)), act('Play from beginning', () => play(it.Id, name, 0)));
       else out.push(act('Play', () => play(it.Id, name, 0)));
+      if (it.Type === 'Episode') toSeries();
       if (t?.source) {
         out.push(act(`Video:  ${videoLabel()}`, () => openPicker('video')));
         if (t.audio.length) out.push(act(`Audio:  ${choiceLabel(t.audio, audioNow())}`, () => openPicker('audio')));
         out.push(act(`Subtitles:  ${choiceLabel(t.subs, subNow())}`, () => openPicker('subs')));
       }
     }
-    if ((it.Type === 'Episode' || it.Type === 'Season') && it.SeriesId) out.push(act('Go to series', () => open(it.SeriesId!)));
+    if (it.Type === 'Season') toSeries();
     const show = it.Type === 'Series' || it.Type === 'Season';
     // Episodes come first on a show's page.
     if (show) listed();
