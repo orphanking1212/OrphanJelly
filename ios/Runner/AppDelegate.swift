@@ -30,6 +30,7 @@ class PipWindow: NSObject, AVPictureInPictureControllerDelegate {
   private var clock: Any?
   private var answer: FlutterResult?
   private var expanding = false
+  private var notes = ""
 
   init(_ messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "orphanjelly/pip", binaryMessenger: messenger)
@@ -92,6 +93,15 @@ class PipWindow: NSObject, AVPictureInPictureControllerDelegate {
       asked = true
       DispatchQueue.main.async { c.startPictureInPicture() }
     }
+    notes = ""
+    var ticks = 0
+    Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self, weak controller] t in
+      guard let self, let controller, self.controller === controller, self.answer != nil else { t.invalidate(); return }
+      ticks += 1
+      self.notes += " | at \(player.currentTime().seconds) possible \(controller.isPictureInPicturePossible) active \(controller.isPictureInPictureActive) asked \(asked) item \(player.currentItem?.status.rawValue ?? -1) shown \(layer.isReadyForDisplay) rate \(player.rate) app \(UIApplication.shared.applicationState.rawValue) scene \(view.window?.windowScene?.activationState.rawValue ?? -9) alpha \(view.alpha) err \(String(describing: player.currentItem?.error))"
+      if ticks == 5 { view.alpha = 1 }
+      if ticks > 2 && controller.isPictureInPicturePossible { controller.startPictureInPicture() }
+    }
     DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self, weak controller] in
       guard let self, let controller, self.controller === controller, self.answer != nil else { return }
       self.giveUp("the video did not start")
@@ -99,7 +109,7 @@ class PipWindow: NSObject, AVPictureInPictureControllerDelegate {
   }
 
   private func giveUp(_ why: String) {
-    if let answer { fail(answer, why) }
+    if let answer { fail(answer, why + notes) }
     clean()
   }
 
