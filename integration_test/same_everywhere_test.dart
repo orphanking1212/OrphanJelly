@@ -275,8 +275,8 @@ void main() {
       check('still plays with both', await until(() => shown() > before + const Duration(seconds: 2), 20));
 
       // ---- picture in picture
-      // Android TVs may come without it, and Apple's pretend iPhone has none.
-      check('picture in picture offered', Pip.supported || DeviceIdentity.isTv || (Platform.environment['SIMULATOR_DEVICE_NAME'] ?? '').startsWith('iPhone'));
+      // Android TVs may come without it; iPhone and iPad do not offer it yet.
+      check('picture in picture offered', Pip.supported || DeviceIdentity.isTv || Platform.isIOS);
       if (Pip.supported) {
         await controls();
         await tap(find.byTooltip('Picture in picture over other apps'));

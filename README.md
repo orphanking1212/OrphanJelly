@@ -75,7 +75,7 @@ Type `coper mon` and find *Copper Moon*. Titles appear while you type, mistakes 
 | Video polish | ✅ light | ✅ full | ✅ | – |
 | Send videos to a TV | ✅ | ✅ | other Jellyfin apps | receives them |
 | Downloads for offline | ✅ | ✅ | – | – |
-| Picture in picture | ✅ phones and tablets | ✅ | where the browser can | – |
+| Picture in picture | ✅ Android phones and tablets | ✅ | where the browser can | – |
 | Watch together (SyncPlay) | ✅ | ✅ | ✅ | ✅ |
 | Kids profile with a PIN | ✅ | ✅ | ✅ | ✅ |
 | Recommendations from your library | ✅ | ✅ | ✅ | ✅ |
