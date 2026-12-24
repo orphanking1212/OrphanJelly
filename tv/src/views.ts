@@ -3,8 +3,8 @@ import type { Key } from './keys';
 import type { VideoHandle } from './videoTypes';
 
 export type PlayPayload = { itemId?: string; title?: string; startTicks?: number; sourceId?: string; audioIndex?: number; subtitleIndex?: number; quality?: number; queue?: { id: string; type: string }[]; from?: ViewName };
-export type ViewName = 'login' | 'home' | 'search' | 'details' | 'settings' | 'player';
-export type Payload = { id: number; refresh?: boolean; resume?: boolean; returning?: boolean; seerr?: boolean; universe?: boolean; connectSeerr?: boolean; item?: string; play?: PlayPayload };
+export type ViewName = 'login' | 'profiles' | 'home' | 'search' | 'details' | 'settings' | 'player';
+export type Payload = { id: number; refresh?: boolean; resume?: boolean; returning?: boolean; seerr?: boolean; universe?: boolean; connectSeerr?: boolean; choose?: boolean; item?: string; play?: PlayPayload };
 /** go() opens another screen, back() is what the Back key means on this one. */
 export type ViewProps = { active: boolean; payload: Payload; go(view: ViewName, p?: Omit<Payload, 'id'>): void; back(): void; sync(): void };
 

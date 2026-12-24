@@ -65,7 +65,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           if (s == null || !mounted || !t.isActive) return;
           t.cancel();
           ref.read(sessionProvider.notifier).set(s);
-          context.go('/home');
+          context.go('/who');
         } catch (_) {
           // One lost answer is fine; several mean the code ran out.
           if (++misses >= 3 && t.isActive) {
@@ -90,7 +90,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
           .read(apiProvider)
           .login(baseUrl, _user.text.trim(), _pass.text);
       ref.read(sessionProvider.notifier).set(s);
-      if (mounted) context.go('/home');
+      if (mounted) context.go('/who');
     } catch (e) {
       if (mounted) setState(() => _error = 'Login failed. ${accountError(e)}');
     } finally {

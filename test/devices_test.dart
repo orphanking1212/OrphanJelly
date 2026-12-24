@@ -264,7 +264,7 @@ void main() {
     await t.tap(find.byKey(const Key('layout-save')));
     await _settle(t);
     expect(repo.value.homeLayout.hiddenRows, {'nextup'});
-    expect(repo.value.homeLayout.tabs, ['orphanage', 'stream', 'multiverse']);
+    expect(repo.value.homeLayout.tabs, ['kids', 'stream', 'orphanage', 'multiverse']);
   });
 
   testWidgets('a TV remote can leave text fields', (t) async {
@@ -396,7 +396,7 @@ void main() {
     expect(HomeLayout.decodeList(HomeLayout.encodeList([l])), [l]);
     expect(HomeLayout.decode('nonsense'), const HomeLayout());
     expect(HomeLayout.decode('{"tabs":["bogus","multiverse"]}').tabs,
-        ['multiverse', 'stream', 'orphanage']);
+        ['multiverse', 'stream', 'kids', 'orphanage']);
     expect(l.arrange(['a', 'x', 'b']), ['x', 'a', 'b']);
   });
 }

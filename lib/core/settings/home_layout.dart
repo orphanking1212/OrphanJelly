@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 /// The three home tabs, in their original order.
-const List<String> kHomeTabs = ['stream', 'orphanage', 'multiverse'];
+const List<String> kHomeTabs = ['stream', 'kids', 'orphanage', 'multiverse'];
 
 const List<String> kRowSpacingLabels = ['Compact', 'Normal', 'Roomy'];
 
