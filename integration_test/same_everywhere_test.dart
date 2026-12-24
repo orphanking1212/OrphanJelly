@@ -10,6 +10,7 @@ import 'package:flutter/scheduler.dart' show timeDilation;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:orphanjelly/core/api/device_identity.dart';
 import 'package:orphanjelly/core/storage/session_storage.dart';
 import 'package:orphanjelly/main.dart' as app;
 import 'package:orphanjelly/ui/fullscreen.dart' show isMobile;
@@ -264,7 +265,8 @@ void main() {
       check('still plays with both', await until(() => shown() > before + const Duration(seconds: 2), 20));
 
       // ---- picture in picture
-      check('picture in picture offered', Pip.supported);
+      // Android TVs may come without it.
+      check('picture in picture offered', Pip.supported || DeviceIdentity.isTv);
       if (Pip.supported) {
         await controls();
         await tap(find.byTooltip('Picture in picture over other apps'));
@@ -325,6 +327,9 @@ void main() {
     final box = find.byKey(const Key('stream-search-field'));
     Finder poster(String name) => find.descendant(of: find.byType(GridView), matching: find.text(name));
     Future<void> search(String text) async {
+      // With a remote the box opens for typing on OK.
+      final gate = find.byKey(const Key('remote-search-gate'));
+      if (text.isNotEmpty && seen(gate)) await tap(gate, 1);
       await t.enterText(box, text);
       await t.pump(const Duration(milliseconds: 600));
     }
