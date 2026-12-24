@@ -373,11 +373,20 @@ class RokuReceiver extends CastReceiver {
   }
 
   Future<void> _checkChannel() async {
+    _bridgeSafe = true;
+    notice = null;
     String apps;
     try {
       apps = (await _dio.get('$host/query/apps')).data as String;
     } on DioException catch (e) {
-      if (e.response?.statusCode == 403) throw _rokuBlocked;
+      if (e.response?.statusCode == 403) {
+        // "Limited" control hides the app list but still allows a launch.
+        // The buttons then go through the bridge.
+        notice = 'This Roku limits control by phones. For faster buttons, set '
+            'Settings > System > Advanced system settings > '
+            'Control by mobile apps to Enabled.';
+        return;
+      }
       if (e.response == null) {
         throw 'the Roku is not answering. Check that it is on the same network';
       }
@@ -443,11 +452,14 @@ class RokuReceiver extends CastReceiver {
   Future<bool> _tell(String cmd,
       {int? at, required bool Function(RemoteStatus) done}) async {
     final id = ++_seq;
+    var wait = directWait;
     try {
       await _input(
           {'cmd': cmd, if (at != null) 'at': '$at', 'ojSeq': '$id'});
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 403) wait = Duration.zero;
     } catch (_) {}
-    if (await _acts(id, directWait, done)) return true;
+    if (await _acts(id, wait, done)) return true;
     if (!_bridgeSafe || !_queue(cmd, at: at, seq: id)) return false;
     return _acts(id, bridgeWait, done);
   }
@@ -474,10 +486,13 @@ class RokuReceiver extends CastReceiver {
   Future<void> stop() async {
     // Asked directly first: channels before 1.0.1 freeze on a stop command
     // they collect from the bridge.
+    var wait = directWait;
     try {
       await _input({'cmd': 'stop'});
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 403) wait = Duration.zero;
     } catch (_) {}
-    if (await _stopsWithin(directWait)) return;
+    if (await _stopsWithin(wait)) return;
     if (_bridgeSafe && _queue('stop') && await _stopsWithin(bridgeWait)) return;
     // Nothing worked: leave the channel, which ends the video for certain.
     await _key('Home');

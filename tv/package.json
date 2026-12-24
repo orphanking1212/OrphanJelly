@@ -1,7 +1,7 @@
 {
   "name": "orphanjelly-tv",
   "private": true,
-  "version": "1.0.3",
+  "version": "1.0.4",
   "scripts": { "build": "node build.mjs", "check": "tsc --noEmit", "test": "node --test test/*.test.mjs" },
   "dependencies": {
     "@types/react": "19.2", "@types/react-dom": "19.2", "esbuild": "^0.28.2", "hls.js": "^1.7.5",

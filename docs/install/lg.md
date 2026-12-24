@@ -23,7 +23,7 @@ This guide installs the real app. **You need:** an LG TV from 2020 or newer (web
 npm install -g @webos-tools/cli
 ares-setup-device          # add: name "tv", the TV's IP address, port 9922, user "prisoner"
 ares-novacom --device tv --getkey     # asks for the passphrase
-ares-install --device tv OrphanJelly-v1.0.3-LG.ipk
+ares-install --device tv OrphanJelly-v1.0.4-LG.ipk
 ```
 
 Use the exact name of your downloaded file in the last line.
