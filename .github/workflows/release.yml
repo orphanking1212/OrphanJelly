@@ -14,8 +14,8 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, target: windows }
-          - { os: macos-15-intel, target: macos }
-          - { os: macos-15-intel, target: ios }
+          - { os: macos-15, target: macos }
+          - { os: macos-15, target: ios }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     env:
@@ -32,7 +32,7 @@ jobs:
         with:
           channel: any
           flutter-version: ${{ steps.ver.outputs.v }}
-      # The Intel Macs are free sooner, but start with an older Xcode.
+      # The Intel Macs have no graphics at all, so nothing would be drawn there. These start with an older Xcode.
       - if: matrix.target != 'windows'
         run: |
           ls -d /Applications/Xcode*.app
