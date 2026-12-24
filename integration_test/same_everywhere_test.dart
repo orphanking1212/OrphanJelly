@@ -304,6 +304,8 @@ void main() {
     check('player is gone', PlayerHost.state.value == null);
     if (Platform.isIOS && t.view.physicalSize.shortestSide / t.view.devicePixelRatio < 600) {
       check('the iPhone stands upright again', await until(() => t.view.physicalSize.height > t.view.physicalSize.width, 5));
+      await until(() => false, 2);
+      check('the iPhone stays upright', t.view.physicalSize.height > t.view.physicalSize.width);
     }
 
     // ---- favorite and watched, as in the TV apps
@@ -400,8 +402,14 @@ void main() {
       }
       check('settings has: $page', there);
     }
-    await tap(find.textContaining('Requests & Seerr'));
     final url = find.byKey(const Key('seerr-url-field'));
+    final requests = find.textContaining('Requests & Seerr');
+    // On a phone lying on its side the list has moved past it by now.
+    for (var i = 0; i < 6 && !seen(requests.hitTestable()); i++) {
+      await t.drag(find.byType(Scrollable).hitTestable().last, const Offset(0, 150), warnIfMissed: false);
+      await t.pump(const Duration(milliseconds: 500));
+    }
+    await go(requests, () => seen(url));
     await until(() => seen(url));
     await t.enterText(find.descendant(of: url, matching: find.byType(EditableText)).or(url), '127.0.0.1:${seerr.port}');
     final key = find.byKey(const Key('seerr-api-key-field'));

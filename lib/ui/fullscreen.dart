@@ -22,12 +22,20 @@ void setFullscreen(bool on) {
         view.physicalSize.shortestSide / view.devicePixelRatio < 600;
     if (Platform.isIOS && phone && !on && _sideways) {
       // An iPhone stays on its side when it is merely allowed to turn back,
-      // so it is told to, and may turn freely again a moment later.
+      // so it is told to, and may turn freely again once it stands.
       _sideways = false;
       SystemChrome.setPreferredOrientations(
           const [DeviceOrientation.portraitUp]);
-      _upright = Timer(const Duration(milliseconds: 900),
-          () => SystemChrome.setPreferredOrientations(const []));
+      // Let go too early, halfway through the turn, it swings back on its side.
+      var upright = 0, waited = 0;
+      _upright = Timer.periodic(const Duration(milliseconds: 250), (timer) {
+        upright = view.physicalSize.height > view.physicalSize.width
+            ? upright + 1
+            : 0;
+        if (upright < 8 && ++waited < 60) return;
+        timer.cancel();
+        SystemChrome.setPreferredOrientations(const []);
+      });
       return;
     }
     _sideways = on;
