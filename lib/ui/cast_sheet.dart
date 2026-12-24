@@ -303,7 +303,9 @@ class CastControls extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodySmall),
               ),
-            Text(_clock(cast.positionTicks)),
+            Text(cast.skipped == 0
+                ? _clock(cast.positionTicks)
+                : '${_clock(cast.positionTicks)}   (${cast.skipped > 0 ? '+' : ''}${cast.skipped} s)'),
             const SizedBox(height: 12),
             if (cast.busy)
               const Padding(

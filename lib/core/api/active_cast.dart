@@ -109,9 +109,21 @@ class ActiveCast extends ChangeNotifier {
     return _send();
   }
 
+  /// How far the last quick skips add up, in seconds. Zero after a moment.
+  int skipped = 0;
+  Timer? _skipEnd;
+
   Future<void> skip(int seconds) {
-    final to = positionTicks + seconds * 10000000;
+    // Five minutes at most in one go.
+    final sum = (skipped + seconds).clamp(-300, 300);
+    final to = positionTicks + (sum - skipped) * 10000000;
+    skipped = sum;
     positionTicks = to < 0 ? 0 : to;
+    _skipEnd?.cancel();
+    _skipEnd = Timer(const Duration(milliseconds: 1500), () {
+      skipped = 0;
+      if (current.value == this) notifyListeners();
+    });
     _wantTicks = positionTicks;
     return _send();
   }
@@ -186,6 +198,7 @@ class ActiveCast extends ChangeNotifier {
   /// Lets go of the device without stopping what it plays.
   void release() {
     _poll?.cancel();
+    _skipEnd?.cancel();
     rx?.close();
     if (current.value == this) current.value = null;
   }

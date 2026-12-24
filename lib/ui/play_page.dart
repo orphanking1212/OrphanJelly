@@ -8,9 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'fullscreen.dart';
+import 'skip_badge.dart';
 import 'touch_controls.dart';
 import '../core/browser.dart';
 import '../core/platform.dart';
+import '../core/skip_stack.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/api/media_api.dart';
 import '../core/providers/account_providers.dart';
@@ -77,6 +79,18 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   bool _muted = false;
   double _volume = 100;
   double? _dragMs;
+
+  /// Quick skips add up on screen and become one jump.
+  late final SkipStack _skips = SkipStack(
+    position: () => _player.state.position,
+    length: () => _player.state.duration,
+    seek: _userSeek,
+  )..addListener(() {
+      if (mounted) setState(() {});
+    });
+
+  /// On a TV, Up selects the time bar: Left and Right then move along it.
+  bool _onBar = false;
   Duration _lastPos = Duration.zero;
   DateTime _openedAt = DateTime.now();
   String? _error;
@@ -635,6 +649,10 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   /// Back closes an open menu, then shrinks or closes the player.
   void _back() {
     if (!mounted) return;
+    if (_onBar && _skips.pending) {
+      _skips.clear();
+      return;
+    }
     final navigator = Navigator.of(context);
     if (navigator.canPop()) {
       navigator.pop();
@@ -695,6 +713,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       s.cancel();
     }
     _skipTimer?.cancel();
+    _skips.dispose();
     if (kIsWeb) {
       final player = _player;
       player.handle.then(browserEnhanceEnd).whenComplete(player.dispose);
@@ -724,6 +743,10 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     if (ModalRoute.of(context)?.isCurrent == false) return false;
     switch (b) {
       case PadButton.a:
+        if (_skips.pending) {
+          _skips.commit();
+          return true;
+        }
         final skip = _trackSkip(_player.state.position);
         if (skip != null && (!_skipFaded || _controlsVisible)) {
           _skip(skip.end);
@@ -742,9 +765,9 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       case PadButton.right:
         _seekBy(_settings.seekStep);
       case PadButton.up:
-        _setVolume(_volume + 5);
+        _upDown(1);
       case PadButton.down:
-        _setVolume(_volume - 5);
+        _upDown(-1);
       default:
         break;
     }
@@ -777,6 +800,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   }
 
   Future<void> _userSeek(Duration to) async {
+    if (_skips.pending) _skips.clear();
     if (SyncPlay.active) {
       await SyncPlay.seek(to.inMicroseconds * 10);
     } else {
@@ -919,14 +943,20 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     }
   }
 
-  Future<void> _seekBy(int seconds) async {
-    final st = _player.state;
-    var t = st.position + Duration(seconds: seconds);
-    if (t < Duration.zero) t = Duration.zero;
-    if (st.duration > Duration.zero && t > st.duration) t = st.duration;
-    try {
-      await _userSeek(t);
-    } catch (_) {}
+  void _seekBy(int seconds, {bool controls = true}) {
+    _skips.add(seconds, bar: _onBar);
+    if (controls) _showControls();
+  }
+
+  /// Up and Down on a TV remote: the time bar and back. The TV has its own
+  /// volume buttons.
+  void _upDown(int direction) {
+    if (!DeviceIdentity.isTv) {
+      _setVolume(_volume + 5 * direction);
+      return;
+    }
+    if (direction < 0 && _skips.pending) _skips.clear();
+    setState(() => _onBar = direction > 0);
     _showControls();
   }
 
@@ -969,7 +999,10 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     _hideTimer?.cancel();
     _hideTimer = Timer(Duration(seconds: isMobile ? 5 : 3), () {
       if (mounted && _player.state.playing) {
-        setState(() => _controlsVisible = false);
+        setState(() {
+          _controlsVisible = false;
+          _onBar = false;
+        });
       }
     });
   }
@@ -1496,6 +1529,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                 final maxMs =
                     dur > Duration.zero ? dur.inMilliseconds.toDouble() : 1.0;
                 final posMs = (_dragMs ??
+                        _skips.value?.to.inMilliseconds.toDouble() ??
                         (pos.data ?? Duration.zero).inMilliseconds.toDouble())
                     .clamp(0.0, maxMs)
                     .toDouble();
@@ -1568,6 +1602,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
               final total = dur.inMilliseconds.toDouble();
               final maxMs = total > 0 ? total : 1.0;
               final posMs = (_dragMs ??
+                      _skips.value?.to.inMilliseconds.toDouble() ??
                       (pos.data ?? Duration.zero).inMilliseconds.toDouble())
                   .clamp(0.0, maxMs)
                   .toDouble();
@@ -1683,14 +1718,22 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     return CallbackShortcuts(
         bindings: {
           const SingleActivator(LogicalKeyboardKey.space): _togglePlay,
+          if (DeviceIdentity.isTv) ...{
+            const SingleActivator(LogicalKeyboardKey.select): () =>
+                _onPad(PadButton.a),
+            const SingleActivator(LogicalKeyboardKey.mediaRewind): () =>
+                _seekBy(-_settings.seekStep),
+            const SingleActivator(LogicalKeyboardKey.mediaFastForward): () =>
+                _seekBy(_settings.seekStep),
+          },
           const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
               _seekBy(-_settings.seekStep),
           const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
               _seekBy(_settings.seekStep),
           const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-              _setVolume(_volume + 5),
+              _upDown(1),
           const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-              _setVolume(_volume - 5),
+              _upDown(-1),
           const SingleActivator(LogicalKeyboardKey.keyF): _toggleFullscreen,
           const SingleActivator(LogicalKeyboardKey.keyM): _toggleMute,
           const SingleActivator(LogicalKeyboardKey.escape): _onEscape,
@@ -1723,7 +1766,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                         ? TouchLayer(
                             onTap: _toggleControls,
                             onSeek: (direction) =>
-                                _seekBy(direction * _settings.seekStep),
+                                _seekBy(direction * _settings.seekStep,
+                                    controls: false),
                           )
                         : GestureDetector(
                       behavior: HitTestBehavior.translucent,
@@ -1817,6 +1861,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                       },
                     ),
                   ),
+                  Positioned.fill(child: SkipBadge(stack: _skips)),
                   if (_error != null)
                     Positioned.fill(
                       child: Container(

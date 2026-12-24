@@ -56,3 +56,17 @@ test('search: mistakes, short forms and half words find the title', async () => 
   assert.deepEqual(wrong, []);
   for (const q of d.none) assert.deepEqual(rank(q, all), [], q);
 });
+
+test('skips add up to five minutes, the time bar has no limit and speeds up', async () => {
+  const { addSeek, seekSum } = await load('src/seek.ts');
+  const press = (n, dir, bar, from, end) => { let s; for (let i = 0; i < n; i++) s = addSeek(s, dir, bar, from, end); return s; };
+  assert.equal(seekSum(press(3, 1, false, 100, 7200)), '+30 s');
+  assert.equal(press(99, 1, false, 100, 7200).to, 400);
+  assert.equal(press(99, -1, false, 1000, 7200).to, 700);
+  assert.equal(press(4, -1, false, 15, 7200).to, 0);
+  assert.equal(press(20, 1, false, 100, 160).to, 159);
+  let s = press(3, 1, false, 100, 7200); s = addSeek(s, -1, false, 0, 7200); assert.equal(seekSum(s), '+20 s');
+  assert.equal(press(5, 1, true, 100, 7200).to, 150);
+  assert.equal(press(20, 1, true, 100, 7200).to, 100 + 50 + 300 + 300);
+  assert.equal(press(400, 1, true, 100, 7200).to, 7199);
+});

@@ -1,3 +1,4 @@
+import { addSeek, seekSum, SKIP, type Seek } from './seek';
 import { Video, canPlayFile, segmentContainer } from './Video';
 import { api, choiceLabel, foundSubtitles, get, hasChoice, items, languageName, languages, loadSession, makeUrl, newSubtitle, qualities, sameTrack, streamLabel, streamUrl, subtitlePath, subtitleProblem, tracksOf, videoChoices, wantedSubtitleLanguage, type Found, type Tracks } from './api';
 import fadeBottom from './images/fade_bottom.png';
@@ -19,16 +20,17 @@ const fresh = () => ({
   attempt: 0, good: 0, stall: 0, last: 0, failed: false, reported: false, wasPaused: false, sinceReport: 0,
   message: '', toast: '', toastLeft: 0, shown: false, area: 'bar' as Area, button: 'play', menu: '' as Menu, menuAt: 0,
   segments: [] as { kind: string; from: number; to: number }[], skip: -1, skipOver: false, queue: [] as { id: string; type: string }[],
+  seek: undefined as Seek | undefined, landed: undefined as { t: number; at: number } | undefined,
   found: [] as Found[], language: '', subSeq: 0, stopping: false, wanted: {} as { sourceId?: string; audioIndex?: number; subtitleIndex?: number },
 });
 
 export function PlayerView(p: ViewProps) {
-  const [m, redraw] = useModel(() => ({ ...fresh(), token: 0, hide: undefined as ReturnType<typeof setTimeout> | undefined, skipTimer: undefined as ReturnType<typeof setTimeout> | undefined, video: { current: null as VideoHandle | null }, peerSeek: 0 }));
+  const [m, redraw] = useModel(() => ({ ...fresh(), token: 0, hide: undefined as ReturnType<typeof setTimeout> | undefined, skipTimer: undefined as ReturnType<typeof setTimeout> | undefined, seekTimer: undefined as ReturnType<typeof setTimeout> | undefined, video: { current: null as VideoHandle | null }, peerSeek: 0 }));
   const video = m.video;
 
   useActivate(p, () => {
     if (m.reported) report('stopped');
-    clearTimeout(m.hide); clearTimeout(m.skipTimer);
+    clearTimeout(m.hide); clearTimeout(m.skipTimer); clearSeek();
     const play = p.payload.play ?? {};
     Object.assign(m, fresh(), { token: m.token + 1, peerSeek: 0, title: play.title || 'Video', quality: play.quality ?? 0, message: 'Loading...', queue: [...(play.queue ?? [])], wanted: { sourceId: play.sourceId, audioIndex: play.audioIndex, subtitleIndex: play.subtitleIndex } });
     showControls();
@@ -83,6 +85,7 @@ export function PlayerView(p: ViewProps) {
   }
 
   function playFrom(seconds: number) {
+    clearSeek(); m.landed = undefined;
     stopEncoding();
     m.session = randomHex(16);
     const file = fileUrl();
@@ -204,19 +207,38 @@ export function PlayerView(p: ViewProps) {
   }
   function seekTo(target: number, fromGroup = false) {
     const end = duration(), t = Math.max(0, end > 0 ? Math.min(target, end - 1) : target);
+    clearSeek();
     showControls();
     if (group.on && !fromGroup) { syncSend('Seek', { PositionTicks: Math.floor(t) * TICKS }); return; }
     m.last = t;
+    m.landed = { t, at: Date.now() };
     video.current?.seek(t);
   }
-  const jump = (by: number) => seekTo(position() + by);
+  /** The video needs a moment to arrive; until then it is where it jumped to. */
+  const place = () => { const now = position(), l = m.landed; return l && Date.now() - l.at < 4000 && Math.abs(now - l.t) > 6 ? l.t : now; };
+  function clearSeek() { clearTimeout(m.seekTimer); m.seek = undefined; }
+  /** Presses add up on screen and become one jump. */
+  function jump(dir: number, bar = false) {
+    m.seek = addSeek(m.seek, dir, bar, place(), duration());
+    clearTimeout(m.seekTimer);
+    m.seekTimer = setTimeout(commitSeek, m.seek.bar ? 2000 : 600);
+    showControls();
+  }
+  function commitSeek() {
+    const s = m.seek;
+    if (!s || s.sent) return;
+    seekTo(s.to);
+    m.seek = { ...s, sent: true };
+    m.seekTimer = setTimeout(() => { m.seek = undefined; redraw(); }, 800);
+    redraw();
+  }
 
   function leave() {
     if (m.stopping) return;
     m.last = position();
     if (m.reported) report('stopped');
     stopEncoding();
-    clearTimeout(m.hide); clearTimeout(m.skipTimer);
+    clearTimeout(m.hide); clearTimeout(m.skipTimer); clearSeek();
     Object.assign(m, { stopping: true, reported: false, url: '', shown: false, menu: '', message: '', toast: '', subSeq: m.subSeq + 1 });
     redraw();
     p.back();
@@ -241,13 +263,13 @@ export function PlayerView(p: ViewProps) {
   function next() { hideControls(); stopEncoding(); m.url = ''; finished(); }
 
   const buttons = () => {
-    const b = [['restart', 'Restart'], ['back', '-10s'], ['play', m.state === 'paused' ? 'Play' : 'Pause'], ['fwd', '+30s']];
+    const b = [['restart', 'Restart'], ['back', `-${SKIP}s`], ['play', m.state === 'paused' ? 'Play' : 'Pause'], ['fwd', `+${SKIP}s`]];
     if (m.queue.length || (!group.on && m.item?.Type === 'Episode')) b.push(['next', 'Next']);
     if (m.tracks?.audio.length) b.push(['audio', 'Audio']);
     if (m.tracks) b.push(['subs', 'Subtitles'], ['video', 'Video']);
     return [...b, ['info', 'Info']];
   };
-  const pressButton: { [id: string]: () => void } = { restart: () => seekTo(0), back: () => jump(-10), play: togglePause, fwd: () => jump(30), next };
+  const pressButton: { [id: string]: () => void } = { restart: () => seekTo(0), back: () => jump(-1), play: togglePause, fwd: () => jump(1), next };
 
   // ---- side panel: audio, subtitles, video and info
   function openMenu(kind: Menu) { clearTimeout(m.hide); m.menu = kind; m.menuAt = Math.max(0, menuRows().findIndex((r) => r.on)); redraw(); }
@@ -306,6 +328,7 @@ export function PlayerView(p: ViewProps) {
     if (m.stopping) return true;
     if (k === 'back') {
       if (m.menu) closeMenu();
+      else if (m.seek && !m.seek.sent) { clearSeek(); showControls(); }
       else if (m.shown && m.state === 'playing') { hideControls(); redraw(); }
       else leave();
       return true;
@@ -325,13 +348,13 @@ export function PlayerView(p: ViewProps) {
     if (k === 'playpause') { togglePause(); return true; }
     if (k === 'play') { if (m.state === 'paused') togglePause(); return true; }
     if (k === 'pause') { if (m.state !== 'paused') togglePause(); return true; }
-    if (k === 'rewind') { jump(-10); return true; }
-    if (k === 'forward') { jump(30); return true; }
+    if (k === 'rewind') { jump(-1); return true; }
+    if (k === 'forward') { jump(1); return true; }
     if (!m.shown) {
       if (k === 'ok') { if (canSkip()) doSkip(); else togglePause(); }
-      else if (k === 'left') jump(-10);
-      else if (k === 'right') jump(30);
-      else if (k === 'up' || k === 'down' || k === 'options') { showControls(); m.area = 'buttons'; redraw(); }
+      else if (k === 'left') jump(-1);
+      else if (k === 'right') jump(1);
+      else if (k === 'up' || k === 'down' || k === 'options') { showControls(); m.area = k === 'up' ? 'bar' : 'buttons'; redraw(); }
       else return false;
       return true;
     }
@@ -342,10 +365,10 @@ export function PlayerView(p: ViewProps) {
     else if (k === 'left' || k === 'right') {
       const by = k === 'left' ? -1 : 1;
       if (m.area === 'buttons') m.button = row[Math.min(row.length - 1, Math.max(0, at + by))][0];
-      else if (m.area === 'bar') jump(by < 0 ? -10 : 30);
+      else if (m.area === 'bar') jump(by, true);
     } else if (k === 'ok') {
       if (m.area === 'skip') doSkip();
-      else if (m.area === 'bar') togglePause();
+      else if (m.area === 'bar') { if (m.seek && !m.seek.sent) commitSeek(); else togglePause(); }
       else if (pressButton[row[at][0]]) { pressButton[row[at][0]](); if (row[at][0] === 'next') return true; }
       else { openMenu(row[at][0] as Menu); return true; }
     } else return false;
@@ -354,7 +377,7 @@ export function PlayerView(p: ViewProps) {
   });
 
   if (!p.active) return null;
-  const accent = look().accent, pos = position(), end = duration(), ratio = end > 0 ? Math.min(1, pos / end) : 0, row = buttons(), bw = Math.min(160, Math.floor((1200 - (row.length - 1) * 10) / row.length)), knob = m.area === 'bar' ? 26 : 16;
+  const accent = look().accent, pos = m.seek ? m.seek.to : place(), end = duration(), ratio = end > 0 ? Math.min(1, pos / end) : 0, row = buttons(), bw = Math.min(160, Math.floor((1200 - (row.length - 1) * 10) / row.length)), knob = m.area === 'bar' ? 26 : 16;
   const white = '#FFFFFF', dim = '#D8E0F2', grey = '#8FA0C4', dark = '#101828', cardColor = '#2A3350';
   const Button = (x: number, y: number, w: number, h: number, text: string, on: boolean) => <Box key={`${text}${y}`} x={x} y={y} w={w} h={h} c={on ? white : cardColor}><Txt x={8} w={w - 16} h={h} b mid align="center" c={on ? dark : white}>{text}</Txt></Box>;
   const skipLit = !m.shown || m.area === 'skip';
@@ -373,6 +396,8 @@ export function PlayerView(p: ViewProps) {
           <Txt x={40} y={568} w={100} b c={white}>{formatTime(pos)}</Txt>
           <Box x={150} y={578} w={980} h={6} c="rgba(255,255,255,0.31)" />
           <Box x={150} y={578} w={980 * ratio} h={6} c={accent} />
+          {m.seek && <Box x={Math.min(960, Math.max(40, 150 + 980 * ratio - 140))} y={500} w={280} h={60} r={10} c="rgba(11,16,32,0.92)"><Txt w={280} h={60} s="medium" b mid align="center" c={white}>{m.seek.bar ? `${formatTime(m.seek.to)}   (${seekSum(m.seek)})` : `${seekSum(m.seek)}   ${formatTime(m.seek.to)}`}</Txt></Box>}
+          {(m.seek ? m.seek.bar && !m.seek.sent : m.area === 'bar') && <Txt x={150} y={594} w={980} s="smallest" align="center" c={dim}>{m.seek ? 'OK: play from here    Back: cancel' : 'Left and Right: move along the time bar'}</Txt>}
           <Box x={150 + 980 * ratio - knob / 2} y={581 - knob / 2} w={knob} h={knob} c={white} />
           <Txt x={1140} y={568} w={100} b align="right" c={white}>{end > 0 ? `-${formatTime(end - pos)}` : ''}</Txt>
           {row.map(([id, text], i) => Button(40 + i * (bw + 10), 626, bw, 52, text, m.area === 'buttons' && id === m.button))}
