@@ -33,6 +33,12 @@ Old or heavily compressed files look cleaner: less noise, smoother skies, a touc
 ### 📺 Your phone finds your TV
 Send videos to **Roku, Chromecast, DLNA TVs** and other Jellyfin apps. Roku needs no Google account or cloud: phone and Roku talk directly.
 
+### 🧸 A profile for the kids
+**Who's watching?** Your profile shows everything; the Kids profile only what suits their age. Leaving it takes your PIN. It is built into the app on every device, TVs and Roku included. [How it works](docs/install/kids.md)
+
+### 🔎 Search that forgives, and ideas for tonight
+Type `coper mon` and find *Copper Moon*. Titles appear while you type, mistakes and half words included. The home screen suggests unwatched titles from **your own library** that resemble what you watched last. This happens between your device and your server; nobody else learns what you watch.
+
 <table><tr>
 <td><img src="docs/images/galaxy.jpg" alt="One galaxy up close"></td>
 <td><img src="docs/images/home.jpg" alt="Home screen on a computer"></td>
@@ -70,6 +76,9 @@ Send videos to **Roku, Chromecast, DLNA TVs** and other Jellyfin apps. Roku need
 | Downloads for offline | ✅ | ✅ | – | – |
 | Picture in picture | ✅ phones and tablets | ✅ | where the browser can | – |
 | Watch together (SyncPlay) | ✅ | ✅ | ✅ | ✅ |
+| Kids profile with a PIN | ✅ | ✅ | ✅ | ✅ |
+| Recommendations from your library | ✅ | ✅ | ✅ | ✅ |
+| Search that forgives mistakes | ✅ | ✅ | ✅ | ✅ |
 | Request movies (Seerr, optional) | ✅ | ✅ | ✅ with the helper | ✅ |
 | Skip intros, recaps and credits | ✅ | ✅ | ✅ | ✅ |
 | Favorites, mark as watched | ✅ | ✅ | ✅ | ✅ |
@@ -89,6 +98,7 @@ Send videos to **Roku, Chromecast, DLNA TVs** and other Jellyfin apps. Roku need
 | Plays inside Minecraft | ✅ | ❌ | ❌ |
 | Boosts dialogue, evens out loud scenes | ✅ | some apps | some services |
 | Cleans up noisy video on your device | ✅ | ❌ | ❌ |
+| Kids profile you can switch to without signing out | ✅ | ❌ (needs its own account) | ✅ |
 | Requesting new titles built in | ✅ | ❌ | ❌ |
 | Watch together | ✅ | most apps | some services |
 | In your device's app store | ❌ | ✅ | ✅ |
@@ -97,7 +107,7 @@ OrphanJelly is a hobby project made with a lot of help from AI. If your device's
 
 ## How well tested is it?
 
-The same walk through the app runs automatically on Android, Google TV, iPhone, iPad, Windows, Mac and Linux: setup, sign-in, three kinds of video, pausing, jumping, picture in picture, night mode and Seerr. The TV apps were tested on LG's, Samsung's, Amazon's and Apple's virtual TVs, and the browser version in Chrome posing as an Xbox.
+The same walk through the app runs automatically on Android, Google TV, iPhone, iPad, Windows, Mac and Linux: setup, sign-in, three kinds of video, pausing, jumping, picture in picture, night mode, search, the kids' profile and Seerr. The TV apps were tested on LG's, Samsung's, Amazon's and Apple's virtual TVs, the Roku channel in an open source Roku simulator, and the browser version in Chrome posing as an Xbox.
 
 **Not tried on the real thing yet:** Xbox, Apple TV, Raspberry Pi, GrapheneOS, iPhone, LG, Samsung and Vega OS TVs. If you have one, please [tell us](https://github.com/orphanking1212/OrphanJelly/issues) how it went.
 

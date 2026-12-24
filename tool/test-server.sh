@@ -12,6 +12,9 @@ film -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart "$W/Films/Coppe
 film -c:v libx264 -pix_fmt yuv420p -c:a ac3 "$W/Films/Star Harbor (2019).mkv" &
 film -c:v libx265 -x265-params log-level=error -pix_fmt yuv420p10le -c:a aac "$W/Films/Quiet Orchard (2021).mkv" &
 wait
+# What they are about, so that nothing is looked up: ratings for the kids' profile, one genre for "More Like This".
+info(){ echo "<movie><title>$1</title><year>$2</year><mpaa>$3</mpaa><genre>Drama</genre><lockdata>true</lockdata></movie>" > "$T/Films/$1 ($2).nfo"; }
+info "Copper Moon" 2023 G; info "Star Harbor" 2019 PG; info "Quiet Orchard" 2021 R
 nohup "$BIN" --datadir "$W/data" --cachedir "$W/cache" ${WEB:+--webdir "$WEB"} --ffmpeg "$FF" > jellyfin.log 2>&1 &
 A='MediaBrowser Client="ci", Device="ci", DeviceId="ci", Version="1"'
 call(){ curl -s -m 20 -X "$1" -H "Authorization: $A" -H 'Content-Type: application/json' "$B$2" ${3:+-d "$3"}; }
