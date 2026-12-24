@@ -1,0 +1,33 @@
+name: try
+# Temporary: only the walk through the app on a Mac and an iPhone.
+on: { push: { branches: ['mac-try'] } }
+jobs:
+  walk:
+    strategy: { fail-fast: false, matrix: { target: [macos, iPhone, iPad] } }
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - id: ver
+        run: echo "v=$(cat .flutter-version)" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@v2
+        with: { channel: any, flutter-version: '${{ steps.ver.outputs.v }}' }
+      - run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | grep -viE 'beta|candidate' | sort -V | tail -1)"
+          flutter create --platforms=${{ matrix.target == 'macos' && 'macos' || 'ios' }} .
+          for f in macos/Runner/*.entitlements; do for k in network.client network.server; do /usr/libexec/PlistBuddy -c "Add :com.apple.security.$k bool true" "$f" || true; done; done
+      - run: tool/test-server.sh
+      - if: matrix.target == 'macos'
+        run: |
+          (while sleep 10; do screencapture -x "screen-$(date +%H%M%S).png"; done) & W=$!
+          set -o pipefail; r=0; flutter test integration_test -d macos 2>&1 | while IFS= read -r l; do echo "$(date +%T) $l"; done | tee same-macos.log || r=$?; kill $W
+          grep -oE 'picture /.*' same-macos.log | cut -c9- | while read -r p; do cp "$p" "app-$(basename "$p")" || true; done; exit $r
+      - if: matrix.target != 'macos'
+        run: |
+          ID=$(xcrun simctl list devices available | grep -m1 "${{ matrix.target }}" | grep -oE '[0-9A-F-]{36}'); xcrun simctl bootstatus "$ID" -b >/dev/null
+          (while sleep 10; do xcrun simctl io "$ID" screenshot "screen-$(date +%H%M%S).png" >/dev/null 2>&1; done) & W=$!
+          set -o pipefail; r=0; flutter test integration_test -d "$ID" 2>&1 | while IFS= read -r l; do echo "$(date +%T) $l"; done | tee same-ios.log || r=$?; kill $W; exit $r
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'try-${{ matrix.target }}', path: "screen-*.png\napp-*.png\nsame-*.log\nbuild/ts/jellyfin.log", if-no-files-found: ignore }
