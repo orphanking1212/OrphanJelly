@@ -29,5 +29,7 @@ jobs:
           (while sleep 10; do xcrun simctl io "$ID" screenshot "screen-$(date +%H%M%S).png" >/dev/null 2>&1; done) & W=$!
           set -o pipefail; r=0; flutter test integration_test -d "$ID" 2>&1 | while IFS= read -r l; do echo "$(date +%T) $l"; done | tee same-ios.log || r=$?; kill $W; exit $r
       - if: always()
+        run: mkdir -p crash; cp ~/Library/Logs/DiagnosticReports/*.ips crash/ 2>/dev/null || true; ls crash
+      - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: 'try-${{ matrix.target }}', path: "screen-*.png\napp-*.png\nsame-*.log\nbuild/ts/jellyfin.log", if-no-files-found: ignore }
+        with: { name: 'try-${{ matrix.target }}', path: "screen-*.png\napp-*.png\nsame-*.log\nbuild/ts/jellyfin.log\ncrash", if-no-files-found: ignore }
