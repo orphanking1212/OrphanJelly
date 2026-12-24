@@ -57,6 +57,6 @@ dependency_overrides:
   media_kit:
     path: packages/media_kit
   # The git version used before (freeKC/media-kit 5c53369) with one Linux fix: closing
-  # a video freed its picture while it could still be drawn, which could crash the app.
+  # a video freed its picture while it could still be drawn, which could crash the app; and one Mac fix: without accelerated OpenGL it draws in software instead of closing the app.
   media_kit_video:
     path: packages/media_kit_video

@@ -77,8 +77,14 @@ public class VideoOutput: NSObject {
   }
 
   private func _init() {
-    let enableHardwareAcceleration =
-      VideoOutput.isSimulator ? false : enableHardwareAcceleration
+    var enableHardwareAcceleration =
+      VideoOutput.isSimulator ? false : self.enableHardwareAcceleration
+    #if os(macOS)
+      if enableHardwareAcceleration && !OpenGLHelpers.isAvailable {
+        NSLog("VideoOutput: no accelerated OpenGL on this Mac, drawing in software")
+        enableHardwareAcceleration = false
+      }
+    #endif
 
     NSLog(
       "VideoOutput: enableHardwareAcceleration: \(enableHardwareAcceleration)"
