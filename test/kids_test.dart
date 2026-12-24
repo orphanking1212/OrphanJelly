@@ -124,7 +124,7 @@ void main() {
       }),
     ));
     await t.pumpAndSettle();
-    await t.tap(find.byKey(const Key('who-me')));
+    await t.tap(find.text('Sam'));
     await t.pumpAndSettle();
     expect(find.text('home'), findsOneWidget, reason: 'the own profile needs no PIN');
     await t.tap(find.text('home'));

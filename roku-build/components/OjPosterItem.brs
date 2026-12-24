@@ -24,6 +24,7 @@ sub onContentChanged()
   else
     m.poster.visible = true
   end if
+  m.top.findNode("seeAll").visible = c.ojType <> invalid and c.ojType = "All"
   t = c.title
   if t = invalid then t = ""
   m.title.text = ojStr(t)
