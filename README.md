@@ -42,7 +42,8 @@ Type `coper mon` and find *Copper Moon*. Titles appear while you type, mistakes 
 <table><tr>
 <td><img src="docs/images/galaxy.jpg" alt="One galaxy up close"></td>
 <td><img src="docs/images/home.jpg" alt="Home screen on a computer"></td>
-<td><img src="docs/images/tv.jpg" alt="Home screen on a TV"></td>
+<td><img src="docs/images/tv.jpg" alt="Movies on a TV"></td>
+<td><img src="docs/images/who.jpg" alt="Choosing between your own profile and Kids"></td>
 </tr></table>
 
 ## Where it runs
