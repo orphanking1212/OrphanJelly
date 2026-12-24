@@ -3,7 +3,24 @@ import OpenGL.GL
 import OpenGL.GL3
 
 public class OpenGLHelpers {
+  // OrphanJelly: virtual Macs have no accelerated OpenGL. Asking for it anyway
+  // closed the app, so VideoOutput looks here first and draws in software instead.
+  static public let isAvailable: Bool = {
+    guard let pixelFormat = choosePixelFormat() else { return false }
+    defer { CGLDestroyPixelFormat(pixelFormat) }
+    var context: CGLContextObj?
+    guard CGLCreateContext(pixelFormat, nil, &context) == kCGLNoError, let made = context else {
+      return false
+    }
+    CGLDestroyContext(made)
+    return true
+  }()
+
   static public func createPixelFormat() -> CGLPixelFormatObj {
+    return choosePixelFormat()!
+  }
+
+  static private func choosePixelFormat() -> CGLPixelFormatObj? {
     // from mpv
     let attributes: [CGLPixelFormatAttribute] = [
       kCGLPFAOpenGLProfile,
@@ -22,7 +39,7 @@ public class OpenGLHelpers {
     var pixelFormat: CGLPixelFormatObj?
     CGLChoosePixelFormat(attributes, &pixelFormat, &npix)
 
-    return pixelFormat!
+    return pixelFormat
   }
 
   static public func createContext(
