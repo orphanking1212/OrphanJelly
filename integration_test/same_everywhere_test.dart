@@ -331,6 +331,7 @@ void main() {
       final mpv = video()!.controller.player.platform as dynamic;
       final af = '${await mpv.getProperty('af')}', deband = '${await mpv.getProperty('deband')}';
       check('night mode is the full one', af.contains('acompressor'));
+      check('everything plays equally loud', af.contains('loudnorm'));
       check('polish is on', deband == 'yes');
       if (!isMobile) check('denoise is on', '${await mpv.getProperty('vf')}'.contains('hqdn3d'));
       final before = shown();

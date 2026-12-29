@@ -86,6 +86,15 @@ class PlaybackSettingsView extends ConsumerWidget {
               ],
               onChanged: (v) => saveSetting(context, notifier.setVoiceMode(v)),
             ),
+            SettingsSwitchTile(
+              key: const Key('setting-even-volume'),
+              icon: Icons.graphic_eq,
+              title: 'Same volume for everything',
+              subtitle: 'Quiet and loud movies and shows play about equally '
+                  'loud, so you can leave the volume alone.',
+              value: st.evenVolume,
+              onChanged: (v) => saveSetting(context, notifier.setEvenVolume(v)),
+            ),
             // Browsers decide this themselves.
             if (!kIsWeb) SettingsDropdownTile<HardwareDecodeMode>(
               key: const Key('setting-hardware-decode'),

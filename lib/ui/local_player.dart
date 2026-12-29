@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import '../core/platform.dart';
+import '../core/providers/settings_provider.dart';
 import '../core/skip_stack.dart';
 import '../core/downloads.dart';
 import 'fullscreen.dart';
@@ -57,6 +59,16 @@ class _LocalPlayerState extends State<LocalPlayer> {
   }
 
   Future<void> _start() async {
+    final settings = ProviderScope.containerOf(context, listen: false)
+        .read(settingsProvider)
+        .value;
+    if (settings?.evenVolume ?? true) {
+      try {
+        await (_player.platform as dynamic)
+            .setProperty('af', audioProps(0, even: true)['af']!);
+      } catch (_) {}
+    }
+    if (!mounted) return;
     await _player.open(Media(widget.path));
     final at = Duration(milliseconds: widget.download.positionMs);
     if (at < const Duration(seconds: 5)) return;

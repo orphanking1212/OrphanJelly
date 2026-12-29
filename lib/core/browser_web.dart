@@ -106,12 +106,12 @@ web.HTMLVideoElement? _videoOf(int player) => globalContext
 void browserPrepare(int player) =>
     _videoOf(player)?.crossOrigin = 'anonymous';
 
-/// Video polish and voice mode, see web/enhance.js.
-void browserEnhance(int player, int video, int voice) {
+/// Video polish, voice mode and even volume, see web/enhance.js.
+void browserEnhance(int player, int video, int voice, bool even) {
   final v = _videoOf(player);
   if (v == null) return;
   globalContext.callMethodVarArgs(
-      'ojEnhance'.toJS, [v, video.toJS, voice.toJS]);
+      'ojEnhance'.toJS, [v, video.toJS, voice.toJS, even.toJS]);
 }
 
 void browserEnhanceEnd(int player) {

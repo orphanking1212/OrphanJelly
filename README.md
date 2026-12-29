@@ -74,6 +74,7 @@ Type `coper mon` and find *Copper Moon*. Titles appear while you type, mistakes 
 | The Multiverse | ✅ star map | ✅ star map | ✅ star map | ✅ timeline |
 | Send to Minecraft | ✅ | ✅ | ✅ | – |
 | Voice boost and night mode | ✅ | ✅ | ✅ | – |
+| Same volume for every movie and show | ✅ | ✅ | ✅ | – |
 | Video polish | ✅ light | ✅ full | ✅ | – |
 | Send videos to a TV | ✅ | ✅ | other Jellyfin apps | receives them |
 | Downloads for offline | ✅ | ✅ | – | – |

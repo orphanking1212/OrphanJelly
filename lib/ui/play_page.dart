@@ -231,7 +231,8 @@ class _PlayPageState extends ConsumerState<PlayPage>
   /// mpv properties can change while playing, so no restart is needed.
   Future<void> _applyEnhancement() async {
     if (kIsWeb) {
-      browserEnhance(await _player.handle, _videoLevel, _voiceMode);
+      browserEnhance(await _player.handle, _videoLevel, _voiceMode,
+          _settings.evenVolume);
       return;
     }
     for (final e in videoProps(_videoLevel).entries) {
@@ -258,9 +259,12 @@ class _PlayPageState extends ConsumerState<PlayPage>
     final from = count(await _getProp('audio-params/channel-count'));
     final to = count(await _getProp('audio-out-params/channel-count'));
     final downmix = from > 2 && to <= 2;
-    for (final e in audioProps(_voiceMode, downmix: downmix).entries) {
+    final plain = _voiceMode > 0 ? plainVoice : '';
+    for (final e in audioProps(_voiceMode,
+            downmix: downmix, even: _settings.evenVolume)
+        .entries) {
       final ok = await _setProp(e.key, e.value);
-      if (!ok && e.key == 'af') await _setProp('af', plainVoice);
+      if (!ok && e.key == 'af') await _setProp('af', plain);
     }
     // Setting a wrong filter does not always fail loudly.
     if (_voiceMode > 0 && !(await _getProp('af')).contains('lavfi')) {
@@ -689,7 +693,7 @@ class _PlayPageState extends ConsumerState<PlayPage>
       } catch (_) {}
       _started = true;
       // The number of channels is only known now.
-      if (_voiceMode > 0) unawaited(_applyVoice());
+      if (_voiceMode > 0 || _settings.evenVolume) unawaited(_applyVoice());
     } finally {
       _switching = false;
       if (mounted) setState(() => _loadingStream = false);

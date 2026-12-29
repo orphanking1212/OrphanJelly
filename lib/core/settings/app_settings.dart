@@ -360,9 +360,20 @@ vec4 hook() {
 /// The same on every system; web/enhance.js does it for browsers.
 /// [downmix]: surround sound on stereo speakers. Films keep dialogue in the
 /// centre channel, so that one is made louder before everything is mixed.
-Map<String, String> audioProps(int mode, {bool downmix = false}) {
+///
+/// [even] brings everything to the same loudness, whatever it was recorded at,
+/// and leaves the difference between whispers and explosions in place.
+Map<String, String> audioProps(int mode,
+    {bool downmix = false, bool even = false}) {
   final m = mode.clamp(0, 2).toInt();
-  if (m == 0) return {'audio-swresample-o': '', 'af': ''};
+  if (m == 0) {
+    return {
+      'audio-swresample-o': '',
+      'af': even
+          ? '${downmix ? 'format=channels=stereo,' : ''}lavfi=[$evenLoudness]'
+          : '',
+    };
+  }
   final chain = m == 1
       ? 'highpass=f=80,'
           'equalizer=f=250:t=q:w=1:g=-3,'
@@ -382,9 +393,14 @@ Map<String, String> audioProps(int mode, {bool downmix = false}) {
   return {
     'audio-swresample-o':
         downmix ? 'center_mix_level=1.1,surround_mix_level=0.5' : '',
-    'af': '${downmix ? 'format=channels=stereo,' : ''}lavfi=[$chain]',
+    'af': '${downmix ? 'format=channels=stereo,' : ''}'
+        'lavfi=[$chain${even ? ',$evenLoudness' : ''}]',
   };
 }
+
+/// -18 LUFS: loud enough for a phone, with room left for loud scenes. The
+/// filter works at 192 kHz, which no speaker needs.
+const evenLoudness = 'loudnorm=I=-18:TP=-1.5:LRA=11,aresample=48000';
 
 /// For a player without those filters, e.g. a very small system library.
 const plainVoice =
@@ -407,6 +423,9 @@ class AppSettings {
   final int remoteBitrate;
   final int videoEnhance;
   final int voiceMode;
+
+  /// Every film and episode about equally loud.
+  final bool evenVolume;
   final HardwareDecodeMode hardwareDecode;
   final int seekStep;
   final bool autoplayNext;
@@ -437,6 +456,7 @@ class AppSettings {
     this.remoteBitrate = kAutoBitrate,
     this.videoEnhance = 2,
     this.voiceMode = 0,
+    this.evenVolume = true,
     this.hardwareDecode = HardwareDecodeMode.vaapiCopy,
     this.seekStep = 10,
     this.autoplayNext = true,
@@ -477,6 +497,7 @@ class AppSettings {
     int? remoteBitrate,
     int? videoEnhance,
     int? voiceMode,
+    bool? evenVolume,
     HardwareDecodeMode? hardwareDecode,
     int? seekStep,
     bool? autoplayNext,
@@ -507,6 +528,7 @@ class AppSettings {
         remoteBitrate: remoteBitrate ?? this.remoteBitrate,
         videoEnhance: videoEnhance ?? this.videoEnhance,
         voiceMode: voiceMode ?? this.voiceMode,
+        evenVolume: evenVolume ?? this.evenVolume,
         hardwareDecode: hardwareDecode ?? this.hardwareDecode,
         seekStep: seekStep ?? this.seekStep,
         autoplayNext: autoplayNext ?? this.autoplayNext,
@@ -542,6 +564,7 @@ class AppSettings {
           remoteBitrate == other.remoteBitrate &&
           videoEnhance == other.videoEnhance &&
           voiceMode == other.voiceMode &&
+          evenVolume == other.evenVolume &&
           hardwareDecode == other.hardwareDecode &&
           seekStep == other.seekStep &&
           autoplayNext == other.autoplayNext &&
@@ -573,6 +596,7 @@ class AppSettings {
         remoteBitrate,
         videoEnhance,
         voiceMode,
+        evenVolume,
         hardwareDecode,
         seekStep,
         autoplayNext,

@@ -96,11 +96,49 @@ void main() {
   }
   window.ojSoundChain = soundChain;
 
+  // The same volume for everything, like mpv's loudnorm in the installed apps:
+  // measure how loud it is the way broadcasters do, and turn it up or down
+  // slowly. Whispers and explosions keep their distance.
+  function leveler(ctx) {
+    const input = ctx.createGain(), amp = ctx.createGain(), stop = ctx.createDynamicsCompressor();
+    stop.threshold.value = -1.5; stop.ratio.value = 20; stop.attack.value = .001; stop.release.value = .05; stop.knee.value = 0;
+    // The browser's limiter lets short peaks through: leave them some room.
+    const room = ctx.createGain(); room.gain.value = .85;
+    input.connect(amp); amp.connect(stop); stop.connect(room);
+    const shelf = ctx.createBiquadFilter(), low = ctx.createBiquadFilter(), split = ctx.createChannelSplitter(2);
+    shelf.type = 'highshelf'; shelf.frequency.value = 1500; shelf.gain.value = 4;
+    low.type = 'highpass'; low.frequency.value = 38; low.Q.value = -6;
+    shelf.channelCount = 2; shelf.channelCountMode = 'explicit';
+    input.connect(shelf); shelf.connect(low); low.connect(split);
+    const ears = [0, 1].map((c) => { const a = ctx.createAnalyser(); a.fftSize = 8192; split.connect(a, c); return a; });
+    const data = new Float32Array(8192);
+    let past = [];
+    const db = (p) => 10 * Math.log10(p) - .69, mean = (l) => l.reduce((a, b) => a + b, 0) / l.length;
+    const step = () => {
+      if (ctx.state !== 'running') return;
+      let power = 0;
+      for (const a of ears) { a.getFloatTimeDomainData(data); let sum = 0; for (const x of data) sum += x * x; power += sum / data.length; }
+      // Silence, a pause and whispers do not count.
+      if (power > 1e-6) past.push(power);
+      if (past.length > 300) past.shift();
+      if (past.length < 3) return;
+      const gate = mean(past) / 10, now = db(mean(past.filter((p) => p > gate)));
+      const want = Math.max(-20, Math.min(26, -16.5 - now));
+      amp.gain.setTargetAtTime(10 ** (want / 20), ctx.currentTime, past.length < 15 ? .15 : 1.5);
+      out.now = now; out.gain = want;
+    };
+    const timer = setInterval(step, 200);
+    const out = { input, output: room, forget: () => { past = []; }, end: () => clearInterval(timer) };
+    return out;
+  }
+  window.ojLeveler = leveler;
+
   function sound(s, video) {
-    if (!s.voice && !s.audio) return;
+    if (!s.voice && !s.even && !s.audio) return;
     if (!s.audio) {
       const ctx = new AudioContext();
-      s.audio = { ctx, ...soundChain(ctx) };
+      s.audio = { ctx, ...soundChain(ctx), level: leveler(ctx) };
+      video.addEventListener('loadstart', () => s.audio.level.forget());
       // Until the browser allows sound, the video keeps its own, or it would go silent.
       const attach = () => { if (ctx.state === 'running' && !s.source) { s.source = ctx.createMediaElementSource(video); route(s); } };
       ctx.onstatechange = attach;
@@ -113,22 +151,24 @@ void main() {
   }
   function route(s) {
     if (!s.source) return;
-    const { ctx, input, modes } = s.audio;
-    s.source.disconnect(); for (const m of modes) m?.disconnect();
-    if (!s.voice) return s.source.connect(ctx.destination);
-    s.source.connect(input); modes[s.voice].connect(ctx.destination);
+    const { ctx, input, modes, level } = s.audio;
+    s.source.disconnect(); level.output.disconnect(); for (const m of modes) m?.disconnect();
+    let last = s.source;
+    if (s.voice) { last.connect(input); last = modes[s.voice]; }
+    if (s.even) { last.connect(level.input); last = level.output; }
+    last.connect(ctx.destination);
   }
 
-  window.ojEnhance = (video, level, voice) => {
+  window.ojEnhance = (video, level, voice, even) => {
     let s = states.get(video);
     if (!s) states.set(video, (s = {}));
-    s.level = level; s.voice = voice;
+    s.level = level; s.voice = voice; s.even = even;
     window.ojEnhanced = s;
     picture(s, video); sound(s, video);
   };
   window.ojEnhanceEnd = (video) => {
     const s = states.get(video); if (!s) return;
-    s.level = 0; s.canvas?.remove(); s.audio?.ctx.close();
+    s.level = 0; s.canvas?.remove(); s.audio?.level.end(); s.audio?.ctx.close();
     if (s.wake) for (const e of ['pointerdown', 'keydown']) removeEventListener(e, s.wake);
     states.delete(video);
   };
