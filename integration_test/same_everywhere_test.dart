@@ -12,7 +12,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:orphanjelly/core/api/device_identity.dart';
 import 'package:orphanjelly/core/shuffle.dart';
-import 'package:orphanjelly/core/settings/app_settings.dart' show kAutoBitrate;
+import 'package:orphanjelly/core/settings/app_settings.dart' show kAutoBitrate, kBitrateOptions;
 import 'package:orphanjelly/core/storage/session_storage.dart';
 import 'package:orphanjelly/main.dart' as app;
 import 'package:orphanjelly/ui/fullscreen.dart' show isMobile;
@@ -274,7 +274,7 @@ void main() {
       // A pause has to survive a change of quality, whenever it comes.
       final quality = find.byWidgetPredicate((w) => w is Tooltip && '${w.message}'.startsWith('Quality'));
       Future<bool> choose(int bitrate) async {
-        final choice = find.byWidgetPredicate((w) => w is CheckedPopupMenuItem<int> && w.value == bitrate);
+        final choice = find.text(kBitrateOptions.firstWhere((o) => o.$1 == bitrate).$2);
         for (var i = 0; i < 4 && !seen(choice); i++) {
           await controls();
           await tap(quality, 2);
