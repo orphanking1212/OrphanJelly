@@ -56,6 +56,8 @@ void main() {
         if (!seen(f)) return false;
         await t.ensureVisible(f.first);
         await t.pump(const Duration(milliseconds: 400));
+        // A row that was just refreshed may have lost it.
+        if (!seen(f)) return false;
       }
       // Rows in menus leave the tap to the row around them.
       await t.tapAt(t.getCenter(seen(f.hitTestable()) ? f.hitTestable().first : f.first));
@@ -347,8 +349,11 @@ void main() {
       await api('DELETE', '/UserPlayedItems/${f['Id']}');
     }
     // The phone may still be turning back when the first tap comes.
-    await reveal(find.text('Copper Moon'));
-    await go(find.text('Copper Moon'), () => seen(find.text('Mark as played')) || seen(find.text('Mark as unplayed')));
+    bool onPage() => seen(find.text('Mark as played')) || seen(find.text('Mark as unplayed'));
+    for (var i = 0; i < 3 && !onPage(); i++) {
+      await reveal(find.text('Copper Moon'));
+      await go(find.text('Copper Moon'), onPage);
+    }
     check('title page has favorite and watched', await until(() => seen(find.text('Add to favorites')) && seen(find.text('Mark as played'))));
     await tap(find.text('Add to favorites'));
     check('favorite reaches the server', await until(() async => (await marks())['IsFavorite'] == true) && await until(() => seen(find.text('Remove from favorites'))));

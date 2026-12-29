@@ -6,6 +6,7 @@ import 'mobile_shell.dart';
 import 'universe/universe_page.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import 'package:go_router/go_router.dart';
 import '../core/api/jellyfin_api.dart';
 import '../core/kids.dart';
@@ -610,34 +611,48 @@ final homeRowsProvider = Provider.autoDispose<List<(String, String)>>((ref) {
   ];
 });
 
-class _StreamingFeed extends ConsumerWidget {
+class _StreamingFeed extends ConsumerStatefulWidget {
   final Session session;
   const _StreamingFeed({required this.session});
+  @override
+  ConsumerState<_StreamingFeed> createState() => _StreamingFeedState();
+}
+
+class _StreamingFeedState extends ConsumerState<_StreamingFeed> {
+  final _kept = <String, ProviderSubscription<Object?>>{};
+
+  /// What a row has loaded stays while this page is open. Loaded again, a row
+  /// that comes back into view would be empty for a moment, and the page would
+  /// jump.
+  T _items<T>(WidgetRef row, String id, ProviderListenable<T> from) {
+    _kept[id] ??= ref.listenManual<T>(from, (_, __) {});
+    return row.watch(from);
+  }
 
   Widget _row(WidgetRef ref, String id, String title) {
     if (id == 'libraries') return const _LibrariesRow();
     final items = switch (id.split(':').first) {
-      'resume' => ref.watch(resumeProvider),
-      'nextup' => ref.watch(nextUpProvider),
-      'favorites' => ref.watch(favoritesProvider),
+      'resume' => _items(ref, id, resumeProvider),
+      'nextup' => _items(ref, id, nextUpProvider),
+      'favorites' => _items(ref, id, favoritesProvider),
       'recommended' =>
-        ref.watch(recommendationsProvider).whenData((r) => r.forYou),
+        _items(ref, id, recommendationsProvider).whenData((r) => r.forYou),
       'because' =>
-        ref.watch(recommendationsProvider).whenData((r) => r.because),
-      'latest' => ref.watch(latestProvider(id.substring(7))),
+        _items(ref, id, recommendationsProvider).whenData((r) => r.because),
+      'latest' => _items(ref, id, latestProvider(id.substring(7))),
       _ => () {
           final key = id.substring(8);
           final bar = key.indexOf('|');
-          return ref.watch(sectionItemsProvider(
+          return _items(ref, id, sectionItemsProvider(
               (key.substring(0, bar), key.substring(bar + 1))));
         }(),
     };
     final last = id == 'because' ? ref.watch(recommendationsProvider).value?.last ?? '' : '';
-    return ItemsRow(title: '$title $last'.trim(), items: items, session: session);
+    return ItemsRow(title: '$title $last'.trim(), items: items, session: widget.session);
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final layout = ref.watch(activeLayoutProvider);
     final names = {for (final r in ref.watch(homeRowsProvider)) r.$1: r.$2};
     final loading = ref.watch(homeSectionsProvider).isLoading;
