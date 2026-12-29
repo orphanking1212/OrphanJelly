@@ -287,6 +287,8 @@ void main() {
         await t.pump(const Duration(milliseconds: 30));
         return true;
       }
+      // The virtual devices refuse to draw video (EGL_BAD_ATTRIBUTE), and the player gives up a second stream over that.
+      if (Platform.isAndroid) await (video()!.controller.player.platform as dynamic).setProperty('vo', 'null');
       final pausedAt = shown();
       final chosen = await choose(4000000);
       await video()?.controller.player.pause();
