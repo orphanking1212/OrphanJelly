@@ -39,6 +39,7 @@ class _Choice<T> {
   T? _picked, _setting;
   T from(T setting) =>
       _setting == setting ? _picked ?? setting : setting;
+  bool holds(T setting) => _picked != null && _setting == setting;
   void pick(T value, T setting) {
     _picked = value;
     _setting = setting;
@@ -501,7 +502,8 @@ class _PlayPageState extends ConsumerState<PlayPage>
           waiting: _player.state.buffering,
           ahead: ahead,
           speed: speed,
-          drops: drops);
+          drops: drops,
+          polishChosen: _videoChoice.holds(_settings.videoEnhance));
       if (!mounted || _closing || _switching) return;
       switch (move) {
         case QualityMove.none:
@@ -1577,9 +1579,9 @@ class _PlayPageState extends ConsumerState<PlayPage>
     if (v == null || !mounted) return;
     final level = int.parse(v.substring(1));
     if (v.startsWith('v')) {
+      _videoChoice.pick(level, _settings.videoEnhance);
       if (level == _videoLevel) return;
       _videoLevel = level;
-      _videoChoice.pick(level, _settings.videoEnhance);
     } else {
       if (level == _voiceMode) return;
       _voiceMode = level;

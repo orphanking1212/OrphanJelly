@@ -88,13 +88,15 @@ class AutoQuality {
 
   /// Called every two seconds. [clock] only ever grows. [ahead] is how many
   /// seconds are loaded, [speed] what arrives in bits per second and [drops]
-  /// all frames left out so far; null where the system cannot tell.
+  /// all frames left out so far; null where the system cannot tell. A polish
+  /// somebody [polishChosen] by hand stays; the quality goes down instead.
   QualityMove sample({
     required Duration clock,
     required bool waiting,
     double? ahead,
     int? speed,
     int? drops,
+    bool polishChosen = false,
   }) {
     if (clock < _quietUntil) {
       if (drops != null) _lastDrops = drops;
@@ -131,7 +133,7 @@ class AutoQuality {
       _slowRounds = more >= 8 && (ahead ?? 0) > 5 ? _slowRounds + 1 : 0;
       if (_slowRounds >= 3) {
         _slowRounds = 0;
-        if (!_polishGone) {
+        if (!_polishGone && !polishChosen) {
           _polishGone = true;
           return QualityMove.polishOff;
         }

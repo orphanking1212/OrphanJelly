@@ -83,6 +83,16 @@ void main() {
       expect(moves.first, QualityMove.polishOff);
       expect(moves.elementAt(1), QualityMove.lower);
     });
+
+    test('a polish chosen by hand is never switched off', () {
+      final a = AutoQuality(fileBitrate: 5000000, speed: 90000000);
+      final moves = [
+        for (var t = 10; t < 40; t += 2)
+          a.sample(clock: s(t), waiting: false, ahead: 30, drops: t * 10, polishChosen: true),
+      ].where((m) => m != QualityMove.none);
+      expect(moves.first, QualityMove.lower);
+      expect(moves, isNot(contains(QualityMove.polishOff)));
+    });
   });
 
   test('a broken connection is not the end of the film', () {
