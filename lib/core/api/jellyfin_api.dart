@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'device_identity.dart';
 import '../models/server_profile.dart';
+import 'retry.dart';
 
 String get _client => DeviceIdentity.authHeader;
 
@@ -111,8 +112,11 @@ class JellyfinApi {
   }
 
   Future<List<Map<String, dynamic>>> libraries(Session s) async {
-    final r = await _dio(const Duration(seconds: 10)).get(
-      '${s.baseUrl}/UserViews',
+    final dio = _dio(const Duration(seconds: 10))
+      ..options.baseUrl = s.baseUrl;
+    dio.interceptors.add(RetryReads(dio));
+    final r = await dio.get(
+      '/UserViews',
       queryParameters: {'userId': s.userId},
       options: Options(
         headers: {'Authorization': '$_client, Token="${s.token}"'},

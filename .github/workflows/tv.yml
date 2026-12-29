@@ -2,7 +2,7 @@ name: apple tv
 # Builds the Apple TV app and tries it in the simulator; publishes nothing.
 on:
   push:
-    branches: ['tv-more']
+    branches: ['tv-more', 'release-*']
     paths: ['tv/**', 'tool/mac-server.sh', '!tv/README.md', '.github/workflows/tv.yml']
 jobs:
   appletv:

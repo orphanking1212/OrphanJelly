@@ -3,7 +3,7 @@ import { load, save } from './storage';
 import { deviceName } from './platform';
 import { deviceId, normalizeServer, seerrAddresses, type Item, type Source, type Stream } from './util';
 
-export const VERSION = '1.0.4';
+export const VERSION = '1.0.5';
 export type Session = { server: string; token: string; userId: string; userName: string; serverName: string; lastUser: string };
 export type Seerr = { url: string; apiKey: string; signedIn: string; userName: string };
 export type Params = { [k: string]: string | number | boolean | undefined };
@@ -63,7 +63,14 @@ export async function api(method: string, path: string, params?: Params, body?: 
   const s = loadSession();
   const few = kidsPath(method, path) && params?.startIndex === undefined && Number(params?.limit) <= 20 ? Number(params!.limit) : 0;
   // In kids mode short lists ask for more, so that hidden titles leave no gaps.
-  const r = await callServer(s.server, s.token, method, path, few ? { ...params, limit: few * 6 } : params, body, timeout);
+  const ask = () => callServer(s.server, s.token, method, path, few ? { ...params, limit: few * 6 } : params, body, timeout);
+  let r = await ask();
+  // A hiccup of the network or the server is not an answer. Only questions are repeated, never changes.
+  for (const ms of [400, 1200]) {
+    if (method !== 'GET' || ![0, 502, 503, 504].includes(r.status)) break;
+    await new Promise((done) => setTimeout(done, ms));
+    r = await ask();
+  }
   if (r.ok && kidsPath(method, path)) {
     r.data = await forKids(r.data, params?.includeItemTypes === 'BoxSet,Playlist');
     if (r.data === undefined) return { ok: false, status: 451, error: BLOCKED };
@@ -110,22 +117,38 @@ export const posterUrl = (it: Item) => imageUrl((it.Type === 'Episode' && it.Ser
 
 // ---- playback
 
-/** Best first; each playback failure moves one step down. The first lets H.264 through untouched. */
+/** The first follows the connection: the best at first, a step down when the picture stops. The others are kept to exactly. */
 export const qualities = [
-  { label: 'Best quality', bitrate: 0, height: 0 },
+  { label: 'Automatic', bitrate: 0, height: 0 },
   { label: '1080p · 10 Mbps', bitrate: 10000000, height: 1080 },
   { label: '720p · 4 Mbps', bitrate: 4000000, height: 720 },
   { label: '480p · 2 Mbps', bitrate: 2000000, height: 480 },
 ];
 
-export function streamUrl(itemId: string, sourceId: string, playSessionId: string, audio: number, subtitle: number, quality: number, container: string) {
-  const s = loadSession(), q = qualities[quality];
+/** Bits per second that arrive from the server; 0 when it could not be measured. */
+export async function lineSpeed() {
+  const s = loadSession(), size = 2000000, stop = new AbortController(), timer = setTimeout(() => stop.abort(), 8000), from = Date.now();
+  try {
+    const r = await fetch(makeUrl(s.server, '/Playback/BitrateTest', { size, ApiKey: s.token }), { signal: stop.signal });
+    return r.ok ? ((await r.arrayBuffer()).byteLength * 8000) / Math.max(1, Date.now() - from) : 0;
+  } catch { return 0; } finally { clearTimeout(timer); }
+}
+
+/** hevc: this TV takes HEVC in a stream, so the server only repacks it, which starts far sooner than converting. */
+export function streamUrl(itemId: string, source: Source | undefined, sourceId: string, playSessionId: string, audio: number, subtitle: number, quality: number, container: string, hevc = false) {
+  const s = loadSession(), q = qualities[quality], video = source?.MediaStreams?.find((x) => x.Type === 'Video'), codec = (video?.Codec ?? '').toLowerCase();
+  // The server repacks a file only when it fits under the limit, so a big H.264 file needs a limit above its own size.
+  const repack = subtitle < 0 && ((codec === 'h264' && (video?.BitDepth ?? 8) <= 8) || (codec === 'hevc' && hevc));
+  const most = q.bitrate || (repack ? Math.max(20000000, Math.round((source?.Bitrate ?? 0) * 1.2)) : 0);
   return makeUrl(s.server, `/Videos/${itemId}/master.m3u8`, {
-    DeviceId: deviceId(), MediaSourceId: sourceId, VideoCodec: 'h264', AudioCodec: 'aac', AudioBitrate: 192000,
-    VideoBitrate: q.bitrate || 12000000, MaxStreamingBitrate: q.bitrate || 20000000, TranscodingMaxAudioChannels: 2,
+    DeviceId: deviceId(), MediaSourceId: sourceId, VideoCodec: hevc && repack && codec === 'hevc' && !q.bitrate ? 'hevc,h264' : 'h264', AudioCodec: 'aac', AudioBitrate: 192000,
+    VideoBitrate: most || 12000000, MaxStreamingBitrate: most || 20000000, TranscodingMaxAudioChannels: 2,
     'h264-profile': 'high,main,baseline,constrainedbaseline', 'h264-level': 41, PlaySessionId: playSessionId, ApiKey: s.token,
-    SegmentContainer: container, MinSegments: 1, BreakOnNonKeyFrames: true,
-    ...(q.bitrate ? { MaxHeight: q.height, AllowVideoStreamCopy: false, AllowAudioStreamCopy: false } : {}),
+    SegmentContainer: hevc && repack && codec === 'hevc' && !q.bitrate ? 'mp4' : container, MinSegments: 1,
+    // Pieces that begin between key frames show up as torn pictures.
+    BreakOnNonKeyFrames: false,
+    // The server ignores a height that comes without a width.
+    ...(q.bitrate ? { MaxWidth: Math.round(q.height * 16 / 9), MaxHeight: q.height, AllowVideoStreamCopy: false, AllowAudioStreamCopy: false } : {}),
     AudioStreamIndex: audio >= 0 ? audio : undefined,
     ...(subtitle >= 0 ? { SubtitleStreamIndex: subtitle, SubtitleMethod: 'Encode' } : {}),
   });

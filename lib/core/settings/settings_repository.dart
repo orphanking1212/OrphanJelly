@@ -15,6 +15,9 @@ abstract class SettingsRepository {
 class SharedPreferencesSettingsRepository implements SettingsRepository {
   static const localBitrateKey = 'bitrate_local';
   static const remoteBitrateKey = 'bitrate_remote';
+  /// Missing in settings from before there was an automatic quality, where 0
+  /// was simply what nobody had touched.
+  static const knowsAutoKey = 'bitrate_knows_auto';
   static const videoEnhanceKey = 'video_enhance';
   static const voiceModeKey = 'voice_mode';
   static const hardwareDecodeKey = 'hardware_decode';
@@ -45,6 +48,7 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
   static const List<String> allKeys = [
     localBitrateKey,
     remoteBitrateKey,
+    knowsAutoKey,
     videoEnhanceKey,
     voiceModeKey,
     hardwareDecodeKey,
@@ -83,12 +87,18 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
     final prefs = await SharedPreferences.getInstance();
     const d = AppSettings();
 
-    final storedLocal = _read<int>(prefs, localBitrateKey, d.localBitrate);
+    final knowsAuto = _read<bool>(prefs, knowsAutoKey, false);
+    int bitrate(String key) {
+      final v = _read<int>(prefs, key, kAutoBitrate);
+      return v == 0 && !knowsAuto ? kAutoBitrate : v;
+    }
+
+    final storedLocal = bitrate(localBitrateKey);
     final localBitrate = kBitrateOptions.any((o) => o.$1 == storedLocal)
         ? storedLocal
         : d.localBitrate;
 
-    final storedRemote = _read<int>(prefs, remoteBitrateKey, d.remoteBitrate);
+    final storedRemote = bitrate(remoteBitrateKey);
     final remoteBitrate = kBitrateOptions.any((o) => o.$1 == storedRemote)
         ? storedRemote
         : d.remoteBitrate;
@@ -164,6 +174,7 @@ class SharedPreferencesSettingsRepository implements SettingsRepository {
     await Future.wait([
       prefs.setInt(localBitrateKey, settings.localBitrate),
       prefs.setInt(remoteBitrateKey, settings.remoteBitrate),
+      prefs.setBool(knowsAutoKey, true),
       prefs.setInt(videoEnhanceKey, settings.videoEnhance),
       prefs.setInt(voiceModeKey, settings.voiceMode),
       prefs.setString(hardwareDecodeKey, settings.hardwareDecode.name),

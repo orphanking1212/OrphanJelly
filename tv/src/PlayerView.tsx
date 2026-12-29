@@ -1,22 +1,29 @@
 import { addSeek, seekSum, SKIP, type Seek } from './seek';
-import { Video, canPlayFile, segmentContainer } from './Video';
-import { api, choiceLabel, foundSubtitles, get, hasChoice, items, languageName, languages, loadSession, makeUrl, newSubtitle, qualities, sameTrack, streamLabel, streamUrl, subtitlePath, subtitleProblem, tracksOf, videoChoices, wantedSubtitleLanguage, type Found, type Tracks } from './api';
+import { Video, canPlayFile, canStreamHevc, segmentContainer } from './Video';
+import type { IconName } from './icons';
+import { stopped } from './watch';
+import { api, choiceLabel, foundSubtitles, get, hasChoice, items, languageName, languages, lineSpeed, loadSession, makeUrl, newSubtitle, qualities, sameTrack, streamLabel, streamUrl, subtitlePath, subtitleProblem, tracksOf, videoChoices, wantedSubtitleLanguage, type Found, type Tracks } from './api';
 import fadeBottom from './images/fade_bottom.png';
 import fadeTop from './images/fade_top.png';
 import { group, player, syncSend } from './live';
 import { look } from './theme';
-import { Box, Fade, Pic, Txt, useModel } from './ui';
-import { clock, deviceId, formatTime, itemSubtitle, randomHex, TICKS, type Item } from './util';
+import { Box, Fade, Pic, RoundButton, Txt, useModel } from './ui';
+import { clock, deviceId, formatTime, itemSubtitle, neighbours, randomHex, reallyEnded, TICKS, type Item } from './util';
 import type { VideoHandle, VideoState } from './videoTypes';
 import { useActivate, useKeys, type ViewProps } from './views';
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 
 type Menu = '' | 'audio' | 'subs' | 'video' | 'found' | 'language' | 'info';
 type Row = { label: string; on: boolean; run(): void };
 type Area = 'bar' | 'buttons' | 'skip';
+/** Kept from one video to the next: the picked quality, how far automatic went down, and whether HEVC streams failed here. */
+const line = { picked: 0, step: 0, noHevc: false };
+const calm = { wait: 150 };
 const fresh = () => ({
   id: '', item: undefined as Item | undefined, tracks: undefined as Tracks | undefined, source: '', audio: -1, sub: -1, quality: 0, session: '',
   title: '', line: '', url: '', kind: 'hls' as 'hls' | 'file', start: 0, state: 'buffering' as VideoState, direct: false, noDirect: false,
+  prev: undefined as Item | undefined, next: undefined as Item | undefined, done: [] as string[], stalls: [] as number[], quiet: 0, clear: 0, broke: -99, sending: Promise.resolve() as Promise<unknown>,
   attempt: 0, good: 0, stall: 0, last: 0, failed: false, reported: false, wasPaused: false, sinceReport: 0,
   message: '', toast: '', toastLeft: 0, shown: false, area: 'bar' as Area, button: 'play', menu: '' as Menu, menuAt: 0,
   segments: [] as { kind: string; from: number; to: number }[], skip: -1, skipOver: false, queue: [] as { id: string; type: string }[],
@@ -32,7 +39,7 @@ export function PlayerView(p: ViewProps) {
     if (m.reported) report('stopped');
     clearTimeout(m.hide); clearTimeout(m.skipTimer); clearSeek();
     const play = p.payload.play ?? {};
-    Object.assign(m, fresh(), { token: m.token + 1, peerSeek: 0, title: play.title || 'Video', quality: play.quality ?? 0, message: 'Loading...', queue: [...(play.queue ?? [])], wanted: { sourceId: play.sourceId, audioIndex: play.audioIndex, subtitleIndex: play.subtitleIndex } });
+    Object.assign(m, fresh(), { token: m.token + 1, peerSeek: 0, title: play.title || 'Video', quality: play.quality || line.picked, message: 'Loading...', queue: [...(play.queue ?? [])], wanted: { sourceId: play.sourceId, audioIndex: play.audioIndex, subtitleIndex: play.subtitleIndex } });
     showControls();
     if (play.itemId) fetchItem(play.itemId, play.startTicks ?? 0); else playQueued();
   });
@@ -42,7 +49,8 @@ export function PlayerView(p: ViewProps) {
 
   // ---- starting
   async function fetchItem(id: string, startTicks: number) {
-    m.id = id; m.subSeq++;
+    m.id = id; m.subSeq++; m.token++; // answers meant for the video before are dropped
+    Object.assign(m, { prev: undefined, next: undefined });
     const left = guard();
     const r = await get(`/Items/${id}`, { fields: 'Overview,MediaSources,MediaStreams,SeriesName,SeasonName,SeriesId,ParentIndexNumber,IndexNumber,UserData,RunTimeTicks' });
     if (left()) return;
@@ -53,8 +61,17 @@ export function PlayerView(p: ViewProps) {
     m.wanted = {}; m.noDirect = false; m.segments = []; m.skip = -1;
     playFrom(startTicks / TICKS);
     showControls();
+    findNeighbours(m.item, left);
     const s = await api('GET', `/MediaSegments/${id}`);
     if (!left() && m.id === id) m.segments = items(s).filter((x) => ['Intro', 'Outro', 'Recap'].includes(x.Type ?? '')).map((x: any) => ({ kind: x.Type, from: x.StartTicks / TICKS, to: x.EndTicks / TICKS }));
+  }
+
+  async function findNeighbours(it: Item, left: () => boolean) {
+    if (it.Type !== 'Episode' || !it.SeriesId) return;
+    const r = await get(`/Shows/${it.SeriesId}/Episodes`, { fields: 'Overview', isMissing: false });
+    if (left() || !r.ok) return;
+    Object.assign(m, neighbours(items(r), it.Id));
+    redraw();
   }
 
   /** Tracks of a version: the wanted ones when they exist in it, otherwise the server's defaults. */
@@ -75,7 +92,7 @@ export function PlayerView(p: ViewProps) {
   /** The original file when this TV can play it as it is, otherwise a stream converted by the server. */
   function fileUrl() {
     const src = m.tracks?.source;
-    if (!src || m.sub >= 0 || m.quality || m.noDirect) return '';
+    if (!src || m.sub >= 0 || level() || m.noDirect) return '';
     const names = (src.Container ?? '').toLowerCase().split(','), box = names.includes('mp4') ? 'mp4' : names.includes('mkv') ? 'mkv' : '';
     const v = src.MediaStreams?.find((s) => s.Type === 'Video'), a = src.MediaStreams?.find((s) => s.Type === 'Audio');
     // The file plays its first sound track. Any other needs the server.
@@ -84,12 +101,14 @@ export function PlayerView(p: ViewProps) {
     return makeUrl(s.server, `/Videos/${m.id}/stream.${box}`, { static: true, MediaSourceId: m.source, PlaySessionId: m.session, ApiKey: s.token });
   }
 
+  /** What is really asked for: the picked quality, or the step automatic is on. */
+  const level = () => m.quality || line.step;
   function playFrom(seconds: number) {
     clearSeek(); m.landed = undefined;
     stopEncoding();
     m.session = randomHex(16);
     const file = fileUrl();
-    Object.assign(m, { direct: !!file, kind: file ? 'file' : 'hls', url: file || streamUrl(m.id, m.source, m.session, m.audio, m.sub, m.quality, segmentContainer), start: seconds, last: seconds, state: 'buffering', stall: 0, failed: false, reported: false });
+    Object.assign(m, { direct: !!file, kind: file ? 'file' : 'hls', url: file || streamUrl(m.id, m.tracks?.source, m.source, m.session, m.audio, m.sub, level(), segmentContainer, !line.noHevc && canStreamHevc()), start: seconds, last: seconds, state: 'buffering', stall: 0, failed: false, reported: false, stalls: [], clear: 0, quiet: Date.now() + 12000 });
     if (!m.attempt) m.message = 'Loading...';
     redraw();
   }
@@ -98,6 +117,12 @@ export function PlayerView(p: ViewProps) {
   // ---- what the video tells us
   function onState(s: VideoState, why = '') {
     if (m.stopping || m.failed) return;
+    if (s === 'finished') {
+      const at = Math.max(video.current?.position() ?? 0, m.last), end = duration();
+      if (!reallyEnded(at, end) && Math.abs(at - m.broke) > 10) { m.broke = at; m.last = at; console.warn(`stopped at ${at} of ${end}`); m.message = 'Loading...'; playFrom(at); return; }
+    }
+    // Automatic: two stops within a minute, or one long one, are too many. Waiting after a jump is normal.
+    if (s === 'buffering' && m.state === 'playing' && Date.now() > m.quiet) { m.clear = 0; m.stalls = [...m.stalls.filter((t) => Date.now() - t < 60000), Date.now()]; if (m.stalls.length > 1 && stepDown()) return; }
     m.state = s;
     if (group.on && (s === 'playing' || s === 'buffering')) reportSync(s === 'playing');
     if (s === 'playing') {
@@ -110,14 +135,33 @@ export function PlayerView(p: ViewProps) {
     redraw();
   }
 
-  /** Carries on from the same place with the next lower quality, and gives up after four tries. */
+  function stepDown() {
+    if (m.quality || line.step >= qualities.length - 1) return false;
+    const file = m.tracks?.source?.Bitrate ?? 99e6;
+    do line.step++; while (line.step < qualities.length - 1 && qualities[line.step].bitrate > file * 0.8); // a step that is not less helps nobody
+    calm.wait = Math.min(1200, calm.wait * 2);
+    playFrom(position());
+    return true;
+  }
+  /** After a calm while there may be room again; asked before trying. */
+  async function stepUp() {
+    if (m.quality || !line.step || group.on) return;
+    const left = guard(), session = m.session, speed = await lineSpeed(), file = m.tracks?.source?.Bitrate || 20000000;
+    const up = qualities[line.step - 1].bitrate >= file ? 0 : line.step - 1, need = qualities[up].bitrate || file;
+    if (left() || session !== m.session || m.state !== 'playing' || speed < need * 1.6) return;
+    line.step = up;
+    playFrom(position());
+  }
+
+  /** Carries on from the same place with the next lower quality, and gives up after four tries. A picked quality stays. */
   function recover(reason: string) {
     if (m.stopping || m.failed) return;
     console.warn(`playback trouble ${m.attempt + 1}: ${reason}`);
     if (++m.attempt > 4) return fail(`Playback failed: ${reason}`);
     if (m.direct) m.noDirect = true; // the file itself did not work here: let the server convert it first
-    else if (m.quality < qualities.length - 1) m.quality++;
-    m.message = `That stream had a problem. Trying ${qualities[m.quality].label}...`;
+    else if (!line.noHevc && /hevc/.test(m.url)) line.noHevc = true;
+    else if (!m.quality && line.step < qualities.length - 1) line.step++;
+    m.message = 'That stream had a problem. Trying again...';
     playFrom(m.last);
   }
   function fail(reason: string) {
@@ -126,16 +170,19 @@ export function PlayerView(p: ViewProps) {
     Object.assign(m, { failed: true, reported: false, url: '', menu: '', shown: false, message: `${reason}\nOK: try again    Back: exit` });
     redraw();
   }
-  function retry() { Object.assign(m, { failed: false, attempt: 0, quality: 0, noDirect: false }); if (m.item) playFrom(m.last); else fetchItem(m.id, 0); }
+  function retry() { Object.assign(m, { failed: false, attempt: 0, noDirect: false }); if (m.item) playFrom(m.last); else fetchItem(m.id, 0); }
 
   async function finished() {
-    m.skip = -1; report('stopped'); m.reported = false;
+    m.skip = -1; if (m.reported) report('stopped'); m.reported = false;
+    m.token++; // a second end of the same video must not skip an episode
+    m.done.push(m.id);
     if (m.queue.length) { m.attempt = 0; return playQueued(); }
     if (m.item?.Type === 'Episode' && m.item.SeriesId) {
       m.message = 'Finding next episode...'; redraw();
-      const left = guard(), list = items(await get(`/Shows/${m.item.SeriesId}/Episodes`, { fields: 'Overview' }));
+      const left = guard();
+      if (!m.next) await findNeighbours(m.item, left);
       if (left()) return;
-      const at = list.findIndex((e) => e.Id === m.id), next = at >= 0 ? list[at + 1] : undefined;
+      const next = m.next;
       if (next) { m.attempt = 0; m.message = 'Loading...'; return fetchItem(next.Id, 0); }
     }
     m.message = 'Finished. Press Back to return.'; redraw();
@@ -145,7 +192,7 @@ export function PlayerView(p: ViewProps) {
     const e = m.queue.shift();
     if (!e) { m.message = 'Nothing to play here. Press Back to return.'; return redraw(); }
     if (e.type !== 'Series') return fetchItem(e.id, 0);
-    const left = guard(), list = items(await get(`/Shows/${e.id}/Episodes`));
+    const left = guard(), list = items(await get(`/Shows/${e.id}/Episodes`, { isMissing: false }));
     if (left()) return;
     m.queue = [...list.slice(Math.max(0, list.findIndex((x) => !x.UserData?.Played))).map((x) => ({ id: x.Id, type: 'Episode' })), ...m.queue];
     playQueued();
@@ -156,8 +203,9 @@ export function PlayerView(p: ViewProps) {
   const position = () => (m.state === 'finished' ? duration() : video.current?.position() || m.last);
 
   function report(kind: 'playing' | 'progress' | 'stopped') {
-    const path = { playing: '', progress: '/Progress', stopped: '/Stopped' }[kind];
-    api('POST', `/Sessions/Playing${path}`, undefined, { ItemId: m.id, MediaSourceId: m.source, PlaySessionId: m.session, PositionTicks: Math.floor(position() * TICKS), IsPaused: kind === 'progress' && m.state === 'paused', PlayMethod: m.direct ? 'DirectPlay' : 'Transcode', CanSeek: true, AudioStreamIndex: m.audio >= 0 ? m.audio : undefined, SubtitleStreamIndex: m.sub >= 0 ? m.sub : undefined });
+    const path = { playing: '', progress: '/Progress', stopped: '' }[kind], body = { ItemId: m.id, MediaSourceId: m.source, PlaySessionId: m.session, PositionTicks: Math.floor(position() * TICKS), IsPaused: kind === 'progress' && m.state === 'paused', PlayMethod: m.direct ? 'DirectPlay' : 'Transcode', CanSeek: true, AudioStreamIndex: m.audio >= 0 ? m.audio : undefined, SubtitleStreamIndex: m.sub >= 0 ? m.sub : undefined };
+    if (kind === 'stopped') stopped(m.id, body, m.item?.RunTimeTicks ?? 0, m.sending);
+    else m.sending = api('POST', `/Sessions/Playing${path}`, undefined, body);
   }
 
   // ---- every second
@@ -167,6 +215,7 @@ export function PlayerView(p: ViewProps) {
     if (m.state === 'playing') {
       m.stall = 0;
       if (position() > 0) m.last = position();
+      if (++m.clear >= calm.wait) { m.clear = 0; stepUp(); }
       if (++m.good >= 60) m.attempt = 0; // a minute of normal playback earns a fresh set of retries
       if (++m.sinceReport >= 10) { m.sinceReport = 0; report('progress'); }
     } else if (m.state === 'buffering' && m.url) { m.good = 0; if (++m.stall >= 45) { m.stall = 0; recover('the stream stopped arriving'); } }
@@ -174,6 +223,9 @@ export function PlayerView(p: ViewProps) {
     redraw();
   }
   useEffect(() => { if (!p.active) return; const t = setInterval(tick, 1000); return () => clearInterval(t); }, [p.active, p.payload.id]);
+
+  // Leaving the app may be the last chance to say where one was.
+  useEffect(() => { if (!p.active) return; const s = AppState.addEventListener('change', (now) => { if (now !== 'active' && m.reported && !m.stopping) report('progress'); }); return () => s.remove(); }, [p.active]);
 
   function updateSkip() {
     if (m.state !== 'playing' && m.state !== 'paused') return;
@@ -210,9 +262,10 @@ export function PlayerView(p: ViewProps) {
     clearSeek();
     showControls();
     if (group.on && !fromGroup) { syncSend('Seek', { PositionTicks: Math.floor(t) * TICKS }); return; }
-    m.last = t;
+    m.last = t; m.quiet = Date.now() + 8000;
     m.landed = { t, at: Date.now() };
     video.current?.seek(t);
+    if (m.reported) setTimeout(() => { if (m.reported && !m.stopping) report('progress'); }, 1500);
   }
   /** The video needs a moment to arrive; until then it is where it jumped to. */
   const place = () => { const now = position(), l = m.landed; return l && Date.now() - l.at < 4000 && Math.abs(now - l.t) > 6 ? l.t : now; };
@@ -251,6 +304,7 @@ export function PlayerView(p: ViewProps) {
       if (name === 'Stop') leave();
       else if (name === 'Seek') seekTo(sec);
       else if (name === 'NextTrack') next();
+      else if (name === 'PreviousTrack') previous();
       else if (name === 'PlayPause' || (name === 'Pause' && m.state !== 'paused') || (name === 'Unpause' && m.state === 'paused')) togglePause();
     };
     player.sync = (name, sec) => {
@@ -260,16 +314,27 @@ export function PlayerView(p: ViewProps) {
       else { video.current?.pause(); if (name === 'Seek') reportSync(true); }
     };
   }
-  function next() { hideControls(); stopEncoding(); m.url = ''; finished(); }
+  function next() { m.last = position(); hideControls(); if (m.reported) report('stopped'); m.reported = false; stopEncoding(); m.url = ''; m.message = 'Loading...'; finished(); }
+  const before = () => m.done[m.done.length - 1] ?? m.prev?.Id;
+  function previous() {
+    const id = before();
+    if (!id) return seekTo(0);
+    if (m.done.length) { m.done.pop(); m.queue.unshift({ id: m.id, type: m.item?.Type ?? '' }); }
+    m.last = position(); if (m.reported) report('stopped');
+    m.reported = false; stopEncoding(); m.url = ''; m.attempt = 0; m.message = 'Loading...';
+    hideControls(); fetchItem(id, 0);
+  }
 
   const buttons = () => {
-    const b = [['restart', 'Restart'], ['back', `-${SKIP}s`], ['play', m.state === 'paused' ? 'Play' : 'Pause'], ['fwd', `+${SKIP}s`]];
-    if (m.queue.length || (!group.on && m.item?.Type === 'Episode')) b.push(['next', 'Next']);
-    if (m.tracks?.audio.length) b.push(['audio', 'Audio']);
-    if (m.tracks) b.push(['subs', 'Subtitles'], ['video', 'Video']);
-    return [...b, ['info', 'Info']];
+    const b: { id: string; icon: IconName; label: string }[] = [];
+    if (!group.on && before()) b.push({ id: 'prev', icon: 'prev', label: 'Previous episode' });
+    b.push({ id: 'restart', icon: 'replay', label: 'From the beginning' }, { id: 'back', icon: 'back', label: `Back ${SKIP} s` }, m.state === 'paused' ? { id: 'play', icon: 'play', label: 'Play' } : { id: 'play', icon: 'pause', label: 'Pause' }, { id: 'fwd', icon: 'fwd', label: `Forward ${SKIP} s` });
+    if (m.queue.length || (!group.on && m.next)) b.push({ id: 'next', icon: 'next', label: 'Next episode' });
+    if (m.tracks?.audio.length) b.push({ id: 'audio', icon: 'audio', label: 'Audio' });
+    if (m.tracks) b.push({ id: 'subs', icon: 'subs', label: 'Subtitles' }, { id: 'video', icon: 'video', label: 'Quality' });
+    return [...b, { id: 'info', icon: 'info' as IconName, label: 'Info' }];
   };
-  const pressButton: { [id: string]: () => void } = { restart: () => seekTo(0), back: () => jump(-1), play: togglePause, fwd: () => jump(1), next };
+  const pressButton: { [id: string]: () => void } = { prev: previous, restart: () => seekTo(0), back: () => jump(-1), play: togglePause, fwd: () => jump(1), next };
 
   // ---- side panel: audio, subtitles, video and info
   function openMenu(kind: Menu) { clearTimeout(m.hide); m.menu = kind; m.menuAt = Math.max(0, menuRows().findIndex((r) => r.on)); redraw(); }
@@ -279,7 +344,7 @@ export function PlayerView(p: ViewProps) {
     const t = m.tracks!;
     if (m.menu === 'audio') return t.audio.map((c) => ({ label: c.label, on: c.index === m.audio, run: change(c.label, () => { m.audio = c.index; }) }));
     if (m.menu === 'subs') return [...t.subs.map((c) => ({ label: c.label, on: c.index === m.sub, run: change(c.label, () => { m.sub = c.index; }) })), { label: 'Find more online...', on: false, run: () => { closeMenu(); findSubs(); } }];
-    if (m.menu === 'video') return videoChoices(t).map((c) => ({ label: c.label, on: c.kind === 'source' ? c.id === m.source : c.id === String(m.quality), run: change(c.label, () => { if (c.kind === 'source') useTracks({ sourceId: c.id }); else m.quality = Number(c.id); }) }));
+    if (m.menu === 'video') return videoChoices(t).map((c) => ({ label: c.label, on: c.kind === 'source' ? c.id === m.source : c.id === String(m.quality), run: change(c.label, () => { if (c.kind === 'source') useTracks({ sourceId: c.id }); else { m.quality = line.picked = Number(c.id); line.step = 0; calm.wait = 150; } }) }));
     if (m.menu === 'found') return m.found.map((f) => ({ label: f.label, on: false, run: () => { if (f.id) { closeMenu(); getSub(f.id); } else openMenu('language'); } }));
     if (m.menu === 'language') return languages.map((g) => ({ label: g.label, on: g.id === m.language, run: () => { closeMenu(); findSubs(g.id); } }));
     return [];
@@ -359,54 +424,56 @@ export function PlayerView(p: ViewProps) {
       return true;
     }
     if (k === 'options') { hideControls(); redraw(); return true; }
-    const row = buttons(), at = Math.max(0, row.findIndex(([id]) => id === m.button));
+    const row = buttons(), at = Math.max(0, row.findIndex((b) => b.id === m.button));
     if (k === 'up') { if (m.area === 'buttons') m.area = 'bar'; else if (canSkip()) m.area = 'skip'; }
     else if (k === 'down') m.area = m.area === 'skip' ? 'bar' : 'buttons';
     else if (k === 'left' || k === 'right') {
       const by = k === 'left' ? -1 : 1;
-      if (m.area === 'buttons') m.button = row[Math.min(row.length - 1, Math.max(0, at + by))][0];
+      if (m.area === 'buttons') m.button = row[Math.min(row.length - 1, Math.max(0, at + by))].id;
       else if (m.area === 'bar') jump(by, true);
     } else if (k === 'ok') {
       if (m.area === 'skip') doSkip();
       else if (m.area === 'bar') { if (m.seek && !m.seek.sent) commitSeek(); else togglePause(); }
-      else if (pressButton[row[at][0]]) { pressButton[row[at][0]](); if (row[at][0] === 'next') return true; }
-      else { openMenu(row[at][0] as Menu); return true; }
+      else if (pressButton[row[at].id]) { pressButton[row[at].id](); if (row[at].id === 'next' || row[at].id === 'prev') return true; }
+      else { openMenu(row[at].id as Menu); return true; }
     } else return false;
     showControls();
     return true;
   });
 
   if (!p.active) return null;
-  const accent = look().accent, pos = m.seek ? m.seek.to : place(), end = duration(), ratio = end > 0 ? Math.min(1, pos / end) : 0, row = buttons(), bw = Math.min(160, Math.floor((1200 - (row.length - 1) * 10) / row.length)), knob = m.area === 'bar' ? 26 : 16;
-  const white = '#FFFFFF', dim = '#D8E0F2', grey = '#8FA0C4', dark = '#101828', cardColor = '#2A3350';
-  const Button = (x: number, y: number, w: number, h: number, text: string, on: boolean) => <Box key={`${text}${y}`} x={x} y={y} w={w} h={h} c={on ? white : cardColor}><Txt x={8} w={w - 16} h={h} b mid align="center" c={on ? dark : white}>{text}</Txt></Box>;
+  const accent = look().accent, pos = m.seek ? m.seek.to : place(), end = duration(), ratio = end > 0 ? Math.min(1, pos / end) : 0, row = buttons(), knob = m.area === 'bar' ? 22 : 14, thick = m.area === 'bar' ? 8 : 5;
+  // Playing on the left, choices on the right.
+  const right = row.filter((b) => ['audio', 'subs', 'video', 'info'].includes(b.id)), left = row.filter((b) => !right.includes(b));
+  const spot = (b: (typeof row)[number]) => (left.includes(b) ? 60 + left.indexOf(b) * 66 : 1220 - (right.length - right.indexOf(b)) * 66 + 14);
+  const white = '#FFFFFF', dim = '#D8E0F2', grey = '#8FA0C4', dark = '#101828', cardColor = 'rgba(60,66,86,0.85)';
+  const Button = (x: number, y: number, w: number, h: number, text: string, on: boolean) => <Box key={`${text}${y}`} x={x} y={y} w={w} h={h} r={8} c={on ? white : undefined}><Txt x={16} w={w - 32} h={h} b={on} mid c={on ? dark : white}>{text}</Txt></Box>;
   const skipLit = !m.shown || m.area === 'skip';
   return (
     <>
       {m.url ? <Box w={1280} h={720} c="#000"><Video key={m.url} url={m.url} kind={m.kind} start={m.start} onState={onState} handle={video} /></Box> : <Box w={1280} h={720} c="#000" />}
       {m.shown && (
         <>
-          <Pic w={1280} h={190} src={fadeTop} fit="stretch" />
-          <Pic y={400} w={1280} h={320} src={fadeBottom} fit="stretch" />
-          <Txt x={40} y={28} w={860} s="large" b c={white}>{m.title}</Txt>
-          <Txt x={40} y={78} w={860} c={dim}>{m.line}</Txt>
-          <Txt x={920} y={30} w={320} s="medium" b align="right" c={white}>{clock(0)}</Txt>
-          <Txt x={920} y={78} w={320} align="right" c={dim}>{end > 0 ? `Ends at ${clock(end - pos)}` : ''}</Txt>
-          <Txt x={40} y={528} w={600} b c={accent}>{m.state === 'paused' ? 'Paused' : m.state === 'buffering' ? 'Buffering' : ''}</Txt>
-          <Txt x={40} y={568} w={100} b c={white}>{formatTime(pos)}</Txt>
-          <Box x={150} y={578} w={980} h={6} c="rgba(255,255,255,0.31)" />
-          <Box x={150} y={578} w={980 * ratio} h={6} c={accent} />
-          {m.seek && <Box x={Math.min(960, Math.max(40, 150 + 980 * ratio - 140))} y={500} w={280} h={60} r={10} c="rgba(11,16,32,0.92)"><Txt w={280} h={60} s="medium" b mid align="center" c={white}>{m.seek.bar ? `${formatTime(m.seek.to)}   (${seekSum(m.seek)})` : `${seekSum(m.seek)}   ${formatTime(m.seek.to)}`}</Txt></Box>}
-          {(m.seek ? m.seek.bar && !m.seek.sent : m.area === 'bar') && <Txt x={150} y={594} w={980} s="smallest" align="center" c={dim}>{m.seek ? 'OK: play from here    Back: cancel' : 'Left and Right: move along the time bar'}</Txt>}
-          <Box x={150 + 980 * ratio - knob / 2} y={581 - knob / 2} w={knob} h={knob} c={white} />
-          <Txt x={1140} y={568} w={100} b align="right" c={white}>{end > 0 ? `-${formatTime(end - pos)}` : ''}</Txt>
-          {row.map(([id, text], i) => Button(40 + i * (bw + 10), 626, bw, 52, text, m.area === 'buttons' && id === m.button))}
+          <Pic w={1280} h={130} src={fadeTop} fit="stretch" />
+          <Pic y={360} w={1280} h={360} src={fadeBottom} fit="stretch" />
+          <Txt x={920} y={28} w={300} s="medium" b align="right" c={white}>{clock(0)}</Txt>
+          <Txt x={60} y={462} w={900} s="large" b c={white}>{m.title}</Txt>
+          <Txt x={60} y={506} w={900} c={dim}>{m.line}</Txt>
+          <Txt x={920} y={508} w={300} align="right" c={dim}>{m.state === 'paused' ? 'Paused' : m.state === 'buffering' ? 'Loading...' : end > 0 ? `Ends at ${clock(end - pos)}` : ''}</Txt>
+          <Txt x={60} y={556} w={100} b c={white}>{formatTime(pos)}</Txt>
+          <Box x={160} y={569 - thick / 2} w={960} h={thick} r={thick / 2} c="rgba(255,255,255,0.31)" />
+          <Box x={160} y={569 - thick / 2} w={960 * ratio} h={thick} r={thick / 2} c={accent} />
+          <Box x={160 + 960 * ratio - knob / 2} y={569 - knob / 2} w={knob} h={knob} r={knob / 2} c={white} />
+          <Txt x={1130} y={556} w={90} b align="right" c={white}>{end > 0 ? `-${formatTime(end - pos)}` : ''}</Txt>
+          {m.seek && <Box x={Math.min(960, Math.max(40, 160 + 960 * ratio - 140))} y={490} w={280} h={52} r={26} c="rgba(11,16,32,0.94)"><Txt w={280} h={52} s="medium" b mid align="center" c={white}>{m.seek.bar ? `${formatTime(m.seek.to)}   (${seekSum(m.seek)})` : `${seekSum(m.seek)}   ${formatTime(m.seek.to)}`}</Txt></Box>}
+          {m.seek && m.seek.bar && !m.seek.sent && <Txt x={160} y={584} w={960} s="smallest" align="center" c={dim}>OK: play from here    Back: cancel</Txt>}
+          {row.map((b) => <RoundButton key={b.id} x={spot(b)} y={610} icon={b.icon} label={b.label} on={m.area === 'buttons' && b.id === m.button} />)}
         </>
       )}
-      {!!m.toast && <Txt x={40} y={126} w={1200} s="medium" b c={accent}>{m.toast}</Txt>}
+      {!!m.toast && <Txt x={60} y={60} w={840} s="medium" b c={accent}>{m.toast}</Txt>}
       {!!m.message && <Txt x={40} y={326} w={1200} lines={4} s="medium" b align="center" c={white}>{m.message}</Txt>}
-      {m.skip >= 0 && <Fade out={m.skipOver && !m.shown}><Box x={1020} y={m.shown ? 440 : 600} w={220} h={56} c={skipLit ? white : cardColor}><Txt w={220} h={56} s="medium" b mid align="center" c={skipLit ? dark : white}>{`Skip ${m.segments[m.skip]?.kind}`}</Txt></Box></Fade>}
-      {!!m.menu && <Box x={780} w={500} h={720} c="rgba(11,16,32,0.95)">{m.menu === 'info' ? info() : menu()}</Box>}
+      {m.skip >= 0 && <Fade out={m.skipOver && !m.shown}><Box x={1040} y={m.shown ? 430 : 620} w={180} h={48} r={24} c={skipLit ? white : cardColor}><Txt w={180} h={48} b mid align="center" c={skipLit ? dark : white}>{`Skip ${m.segments[m.skip]?.kind}`}</Txt></Box></Fade>}
+      {!!m.menu && <Box x={840} w={390} h={720} c="rgba(14,14,18,0.94)">{m.menu === 'info' ? info() : menu()}</Box>}
     </>
   );
 
@@ -414,20 +481,20 @@ export function PlayerView(p: ViewProps) {
     const rows = menuRows(), first = Math.max(0, Math.min(m.menuAt - 4, rows.length - 9));
     return (
       <>
-        <Txt x={30} y={40} w={440} s="large" b c={white}>{{ audio: 'Audio', subs: 'Subtitles', video: 'Video', found: `Found: ${languageName(m.language)}`, language: 'Language' }[m.menu as 'audio']}</Txt>
-        {rows.slice(first, first + 9).map((r, i) => Button(20, 110 + i * 60, 460, 54, (r.on ? '● ' : '') + r.label, first + i === m.menuAt))}
-        <Txt x={30} y={672} w={440} c={grey}>OK: choose    Back: close</Txt>
+        <Txt x={30} y={40} w={390} s="large" b c={white}>{{ audio: 'Audio', subs: 'Subtitles', video: 'Quality', found: `Found: ${languageName(m.language)}`, language: 'Language' }[m.menu as 'audio']}</Txt>
+        {rows.slice(first, first + 9).map((r, i) => Button(16, 110 + i * 58, 408, 50, (r.on ? '● ' : '') + r.label, first + i === m.menuAt))}
+        <Txt x={30} y={672} w={390} c={grey}>OK: choose    Back: close</Txt>
       </>
     );
   }
   function info() {
     const src = m.tracks?.source, v = src?.MediaStreams?.find((s) => s.Type === 'Video'), rate = src?.Bitrate ? `  ·  ${(src.Bitrate / 1e6).toFixed(1)} Mbps` : '';
-    const out = [['PLAYING', m.direct ? 'Original file' : qualities[m.quality].label], ['VIDEO FILE', v ? streamLabel(v) : ''], ['FILE', src?.Container ? src.Container.split(',')[0].toUpperCase() + rate : ''], ['AUDIO', m.tracks ? choiceLabel(m.tracks.audio, m.audio) : ''], ['SUBTITLES', m.tracks ? choiceLabel(m.tracks.subs, m.sub) : ''], ['SERVER', loadSession().server]].filter(([, x]) => x);
+    const out = [['PLAYING', m.direct ? 'Original file' : m.quality || !line.step ? qualities[m.quality].label : `Automatic: ${qualities[line.step].label}`], ['VIDEO FILE', v ? streamLabel(v) : ''], ['FILE', src?.Container ? src.Container.split(',')[0].toUpperCase() + rate : ''], ['AUDIO', m.tracks ? choiceLabel(m.tracks.audio, m.audio) : ''], ['SUBTITLES', m.tracks ? choiceLabel(m.tracks.subs, m.sub) : ''], ['SERVER', loadSession().server]].filter(([, x]) => x);
     return (
       <>
-        <Txt x={30} y={40} w={440} s="large" b c={white}>Info</Txt>
-        <Txt x={30} y={100} w={440} lines={7} c={dim}>{m.item?.Overview || m.title}</Txt>
-        {out.map(([name, value], i) => <Box key={name} x={30} y={306 + i * 58}><Txt w={440} s="smallest" c={grey}>{name}</Txt><Txt y={22} w={440} b c={white}>{value}</Txt></Box>)}
+        <Txt x={30} y={40} w={390} s="large" b c={white}>Info</Txt>
+        <Txt x={30} y={100} w={390} lines={7} c={dim}>{m.item?.Overview || m.title}</Txt>
+        {out.map(([name, value], i) => <Box key={name} x={30} y={306 + i * 58}><Txt w={390} s="smallest" c={grey}>{name}</Txt><Txt y={22} w={390} b c={white}>{value}</Txt></Box>)}
       </>
     );
   }

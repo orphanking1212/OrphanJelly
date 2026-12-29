@@ -14,6 +14,8 @@ export function canPlayFile(container: string, video: string, tenBit: boolean, a
   return audio === 'aac' || audio === 'mp3' || (audio === 'ac3' && can('audio/mp4; codecs="ac-3"')) || (audio === 'eac3' && can('audio/mp4; codecs="ec-3"'));
 }
 export const segmentContainer = 'ts';
+/** HEVC inside a stream. A wrong yes is repaired by a converted one. */
+export const canStreamHevc = () => can('video/mp4; codecs="hvc1.2.4.L153.B0"') && (can('application/vnd.apple.mpegurl') || !!window.MediaSource?.isTypeSupported('video/mp4; codecs="hvc1.2.4.L153.B0"'));
 
 export function Video({ url, kind, start, onState, handle }: VideoProps) {
   const ref = useRef<HTMLVideoElement>(null);
@@ -21,6 +23,7 @@ export function Video({ url, kind, start, onState, handle }: VideoProps) {
   tell.current = onState;
   useEffect(() => {
     const v = ref.current!;
+    v.preload = 'auto';
     let hls: Hls | undefined, gone = false, ready = false, begin = start; // a jump asked for before the video is ready changes where it begins
     const say: VideoProps['onState'] = (s, why) => { if (!gone) tell.current(s, why); };
     const on = (name: string, f: () => void) => v.addEventListener(name, f);
@@ -31,7 +34,7 @@ export function Video({ url, kind, start, onState, handle }: VideoProps) {
     on('loadedmetadata', () => { ready = true; if (hls ? begin !== start : begin > 0) v.currentTime = begin; });
     const withLibrary = () => {
       v.removeAttribute('src');
-      hls = new HlsLight({ startPosition: start > 0 ? start : -1, maxBufferLength: 30, backBufferLength: 30 }) as unknown as Hls;
+      hls = new HlsLight({ startPosition: start > 0 ? start : -1, maxBufferLength: 60, maxMaxBufferLength: 180, maxBufferSize: 90 * 1000 * 1000, backBufferLength: 20, startFragPrefetch: true }) as unknown as Hls;
       hls.on(HlsLight.Events.ERROR, (_e, d) => { if (d.fatal) say('error', `${d.details}`); });
       hls.loadSource(url);
       hls.attachMedia(v);

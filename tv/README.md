@@ -10,7 +10,7 @@ All of this was tested on virtual devices, not yet on real ones. 4K, HDR and sur
 
 - Seerr: on LG and Samsung, use Seerr's API key. Those TVs do not keep a password sign-in. In the browser version, Seerr needs the [helper](../docs/install/browser.md).
 - Fire TV plays H.264 MP4 files as they are; the server converts everything else.
-- The Roku remote's `*` key is missing on other remotes: press Right on an episode for its details.
+- OK on an episode plays it. The Roku remote's `*` key is missing on some remotes: press Up from an episode and choose the ⓘ button for its own page, with audio and subtitles.
 
 ## Building
 

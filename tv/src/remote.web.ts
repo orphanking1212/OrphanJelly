@@ -3,7 +3,7 @@ import type { Key } from './keys';
 import { inBrowser, maker } from './platform';
 
 // LG sends 461 for Back, Samsung 10009. 457 is LG's Info button, 10253 Samsung's Menu. 179, 178, 177 and 176 are keyboard media keys.
-const keys: Record<number, Key> = { 37: 'left', 38: 'up', 39: 'right', 40: 'down', 13: 'ok', 27: 'back', 461: 'back', 10009: 'back', 415: 'play', 19: 'pause', 10252: 'playpause', 179: 'playpause', 413: 'stop', 178: 'stop', 412: 'rewind', 177: 'rewind', 417: 'forward', 176: 'forward', 457: 'options', 10253: 'options', 93: 'options' };
+const keys: Record<number, Key> = { 37: 'left', 38: 'up', 39: 'right', 40: 'down', 13: 'ok', 27: 'back', 461: 'back', 10009: 'back', 415: 'play', 19: 'pause', 10252: 'playpause', 179: 'playpause', 413: 'stop', 178: 'stop', 412: 'rewind', 177: 'rewind', 417: 'forward', 176: 'forward', 406: 'options', 457: 'options', 10253: 'options', 93: 'options' };
 
 export function useRemote(onKey: (k: Key) => boolean, onExit: () => void, _isFirst?: () => boolean) {
   const latest = useRef({ onKey, onExit });

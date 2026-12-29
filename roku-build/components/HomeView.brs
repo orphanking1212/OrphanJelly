@@ -21,6 +21,8 @@ sub init()
   m.sectionSeq = 0
   m.tasks = []
   m.sessionKey = ""
+  m.orders = {}
+  m.lastVisit = CreateObject("roTimespan")
 
   m.rows.itemSize = [1200, 304]
   m.rows.rowItemSize = [[148, 268], [148, 268], [148, 268]]
@@ -60,6 +62,9 @@ sub onActivate()
     m.top.viewEvent = { "action": "signedOut" }
     return
   end if
+  ' Half an hour away counts as a new start: the titles get a new order.
+  if m.lastVisit.TotalSeconds() > 1800 then m.orders = {}
+  m.lastVisit.Mark()
   m.kids = ojLoadKids()
   key = sessionKey(sess)
   if key <> m.sessionKey then
@@ -323,7 +328,7 @@ sub loadHome(seq)
 
   params3 = {}
   params3.AddReplace("userId", uid)
-  params3.AddReplace("limit", 16)
+  params3.AddReplace("limit", 48)
   params3.AddReplace("fields", "PrimaryImageAspectRatio,Overview")
   startTask(ojApiRequest(m.sess, "GET", "/Items/Latest", params3, invalid), "home_latest", seq)
 end sub
@@ -369,6 +374,8 @@ sub startTask(req, tag, seq)
   task.body = ojStr(ojField(req, "body", ""))
   task.timeout = ojInt(ojField(req, "timeout", 15000), 15000)
   task.forKids = req.forKids = true
+  task.afterSave = true
+  task.flush = (tag = "home_resume")
   task.observeField("done", "onTaskDone")
   m.tasks.Push(task)
   task.control = "RUN"
@@ -426,7 +433,7 @@ sub buildHomeRows()
   m.homeEmpty = true
   addHomeRow("Continue Watching", m.homeResults["home_resume"])
   addHomeRow("Next Up", m.homeResults["home_nextup"])
-  addHomeRow("Recently Added", m.homeResults["home_latest"])
+  addHomeRow("Recently Added", ojFirst(ojShuffled(m.homeResults["home_latest"], m.orders, "latest"), 16))
   loadRecommended()
 end sub
 
@@ -489,7 +496,7 @@ sub loadRecommended()
   uid = ojStr(m.sess.userId)
   params = { "userId": uid, "recursive": "true", "includeItemTypes": "Movie,Episode", "filters": "IsPlayed", "sortBy": "DatePlayed", "sortOrder": "Descending", "limit": 20 }
   startTask(ojApiRequest(m.sess, "GET", "/Items", params, invalid), "rec_seen", m.sectionSeq)
-  params = { "userId": uid, "recursive": "true", "includeItemTypes": "Movie,Series", "filters": "IsUnplayed", "sortBy": "CommunityRating", "sortOrder": "Descending", "limit": 20, "fields": "PrimaryImageAspectRatio" }
+  params = { "userId": uid, "recursive": "true", "includeItemTypes": "Movie,Series", "filters": "IsUnplayed", "sortBy": "CommunityRating", "sortOrder": "Descending", "limit": 120, "fields": "PrimaryImageAspectRatio" }
   startTask(ojApiRequest(m.sess, "GET", "/Items", params, invalid), "rec_best", m.sectionSeq)
 end sub
 
@@ -512,9 +519,18 @@ sub onRecommended(task, tag)
         r.seeds.Push(id)
       end if
     end for
+    ' The last one watched, and three others of the last twenty.
+    others = []
+    for i = 1 to r.seeds.Count() - 1
+      others.Push({ "Id": r.seeds[i] })
+    end for
+    if r.seeds.Count() > 0 then r.seeds = [r.seeds[0]]
+    for each o in ojFirst(ojShuffled(others, m.orders), 3)
+      r.seeds.Push(o.Id)
+    end for
     for i = 0 to 3
       if i < r.seeds.Count() then
-        params = { "userId": ojStr(m.sess.userId), "limit": 16, "fields": "PrimaryImageAspectRatio" }
+        params = { "userId": ojStr(m.sess.userId), "limit": 30, "fields": "PrimaryImageAspectRatio" }
         startTask(ojApiRequest(m.sess, "GET", "/Items/" + r.seeds[i] + "/Similar", params, invalid), "rec_" + ojStr(i), m.sectionSeq)
         r.left = r.left + 1
       end if
@@ -542,9 +558,9 @@ sub showRecommended()
             known[it.Id] = it
             points[it.Id] = 0
           end if
-          points[it.Id] = points[it.Id] + 16 - n
+          points[it.Id] = points[it.Id] + 30 - n
           n = n + 1
-          if i = 0 and because.Count() < 12 then because.Push(it)
+          if i = 0 then because.Push(it)
         end if
       end for
     end if
@@ -556,12 +572,16 @@ sub showRecommended()
   order.SortBy("n", "r")
   list = []
   for each o in order
-    if list.Count() < 16 then list.Push(known[o.id])
+    if list.Count() < 36 then list.Push(known[o.id])
   end for
+  list = ojFirst(ojShuffled(list, m.orders), 11)
+  best = []
   for each it in r.best
-    if list.Count() < 16 and isFresh(it, r.names) and not known.DoesExist(it.Id) then list.Push(it)
+    if isFresh(it, r.names) and not known.DoesExist(it.Id) then best.Push(it)
   end for
-  addHomeRow("Recommended for You", list)
+  list.Append(ojShuffled(best, m.orders))
+  because = ojFirst(ojShuffled(because, m.orders, "because"), 12)
+  addHomeRow("Recommended for You", ojShuffled(ojFirst(list, 16), m.orders, "for you"))
   if because.Count() >= 3 then addHomeRow("Because You Watched " + r.names[r.seeds[0]], because)
   if m.homeEmpty then
     m.status.text = "Nothing here yet. Open a library from the menu or try Search."
@@ -596,6 +616,7 @@ sub onKidsList(task)
     return
   end if
   root = CreateObject("roSGNode", "ContentNode")
+  items = ojShuffled(items, m.orders)
   for each part in [["Movies", "Movie"], ["TV Shows", "Series"]]
     row = CreateObject("roSGNode", "ContentNode")
     row.title = part[0]
@@ -855,15 +876,15 @@ sub buildGenreRows()
   tile.title = "All titles"
   tile.description = ojStr(m.libItems.Count()) + " titles"
   tile.addFields({ "posterUrl": "", "ojType": "All", "HDItemWidth": 148.0, "cardW": 140, "cardH": 210 })
-  for i = 0 to 19
-    if i < m.libItems.Count() then cardNode(row, m.libItems[i])
+  for each it in ojFirst(ojShuffled(m.libItems, m.orders, "all"), 20)
+    cardNode(row, it)
   end for
   names = groups.Keys()
   names.Sort()
   for each g in names
     row = root.createChild("ContentNode")
     row.title = g
-    for each it in groups[g]
+    for each it in ojShuffled(groups[g], m.orders, g)
       cardNode(row, it)
     end for
   end for

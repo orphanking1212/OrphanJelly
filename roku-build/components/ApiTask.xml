@@ -4,6 +4,7 @@
   <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_kids.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_watch.brs" />
   <interface>
     <field id="tag" type="string" />
     <field id="reqId" type="string" />
@@ -13,6 +14,9 @@
     <field id="body" type="string" />
     <field id="timeout" type="integer" value="15000" />
     <field id="forKids" type="boolean" value="false" />
+    <field id="afterSave" type="boolean" value="false" />
+    <field id="flush" type="boolean" value="false" />
+    <field id="place" type="assocarray" />
     <field id="done" type="boolean" />
     <field id="ok" type="boolean" />
     <field id="status" type="integer" />

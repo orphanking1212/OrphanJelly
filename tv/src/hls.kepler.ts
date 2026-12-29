@@ -1,7 +1,7 @@
 /** Fire TV has no HLS of its own: read the server's playlist and hand its pieces to the player. */
 type Player = { src: string; currentTime: number; addEventListener(n: string, f: () => void): void };
 type Piece = { url: string; from: number; to: number };
-const AHEAD = 30, BEHIND = 20;
+const AHEAD = 60, BEHIND = 20;
 
 const resolve = (base: string, ref: string) => (/^https?:/.test(ref) ? ref : ref[0] === '/' ? base.replace(/^(https?:\/\/[^/]+).*/, '$1') + ref : base.replace(/\?.*$/, '').replace(/[^/]*$/, '') + ref);
 
@@ -21,6 +21,13 @@ export function feedHls(player: Player, media: any, url: string, start: number, 
   // Fire TV ignores a jump to a part it has not been given yet, so the piece comes first and the jump after it.
   let target: number | null = start > 0 ? start : null, asked = 0;
   const bytes = async (u: string) => { const r = await fetch(u); if (!r.ok) throw new Error(`the server answered ${r.status}`); return new Uint8Array(await r.arrayBuffer()); };
+  /** The piece after the current one is already fetched while that one is handed over. */
+  const coming = new Map<number, Promise<Uint8Array>>();
+  const grab = (list: Piece[], i: number) => {
+    let p = coming.get(i);
+    if (!p) { p = bytes(list[i].url).catch(() => bytes(list[i].url)); coming.set(i, p); p.catch(() => coming.delete(i)); }
+    return p;
+  };
   const text = async (u: string) => { const r = await fetch(u); if (!r.ok) throw new Error(`the server answered ${r.status}`); return r.text(); };
   const settle = (act: () => void) => new Promise<void>((done, bad) => {
     const end = () => { buffer.removeEventListener('updateend', end); buffer.removeEventListener('error', no); done(); };
@@ -51,10 +58,13 @@ export function feedHls(player: Player, media: any, url: string, start: number, 
         const piece = pieces.findIndex((p) => reach < p.to - 0.3);
         if (piece >= 0 && (piece < next - 1 || piece > next)) next = piece;
         if (piece >= 0 && next < pieces.length) {
-          const data = await bytes(pieces[next].url);
+          for (const i of Array.from(coming.keys())) if (i < next || i > next + 1) coming.delete(i);
+          const now = grab(pieces, next);
+          if (next + 1 < pieces.length) grab(pieces, next + 1);
+          const data = await now;
           if (stopped) return;
           await settle(() => buffer.appendBuffer(data));
-          next++; ended = false;
+          coming.delete(next); next++; ended = false;
           if (t > BEHIND + 10 && buffer.buffered.length && buffer.buffered.start(0) < t - BEHIND - 10) await settle(() => buffer.remove(0, t - BEHIND));
         } else if (piece < 0 && !ended && media.readyState === 'open') { ended = true; media.endOfStream(); }
       }
@@ -69,6 +79,8 @@ export function feedHls(player: Player, media: any, url: string, start: number, 
     const codecs = /CODECS="([^"]+)"/.exec(lines[at] ?? '')?.[1] ?? 'avc1.640029,mp4a.40.2';
     const listUrl = resolve(url, lines.slice(at + 1).find((l) => l && l[0] !== '#') ?? '');
     const list = parsePlaylist(await text(listUrl), listUrl);
+    const from = Math.max(0, list.pieces.findIndex((p) => start < p.to));
+    if (list.pieces.length) grab(list.pieces, from);
     const head = list.init ? await bytes(list.init) : null;
     if (stopped) return;
     media.addEventListener('sourceopen', async () => {
@@ -77,7 +89,7 @@ export function feedHls(player: Player, media: any, url: string, start: number, 
         buffer = media.addSourceBuffer(`video/mp4; codecs="${codecs}"`);
         media.duration = list.length;
         if (head) await settle(() => buffer.appendBuffer(head));
-        next = Math.max(0, list.pieces.findIndex((p) => start < p.to));
+        next = from;
         pieces = list.pieces;
         pump();
       } catch (e) { give(e); }

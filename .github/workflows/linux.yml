@@ -2,7 +2,7 @@ name: linux
 # PCs and Raspberry Pi. Built on Debian 12 so that it also runs on older systems. Publishes nothing.
 on:
   push:
-    branches: ['tv-more']
+    branches: ['tv-more', 'release-*']
     paths: ['lib/**', 'linux/**', 'test/**', 'integration_test/**', 'tool/**', 'pubspec.*', '.github/workflows/linux.yml']
 jobs:
   linux:

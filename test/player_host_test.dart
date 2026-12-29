@@ -42,7 +42,7 @@ void main() {
         path: '/play',
         pageBuilder: (_, s) => NoTransitionPage(
           key: s.pageKey,
-          child: PlayerRoute(args: s.extra as PlayArgs?),
+          child: PlayerRoute(args: s.extra as PlayArgs?, visit: s.pageKey),
         ),
       ),
     ]);
@@ -131,5 +131,25 @@ void main() {
     final after = tester.getCenter(find.byType(_FakePlayer));
     expect(after.dx, lessThan(before.dx));
     expect(after.dy, lessThan(before.dy));
+  });
+
+  testWidgets('a page built again does not go back to the first episode',
+      (tester) async {
+    PlayerHost.state.value = null;
+    Widget page(Key k) => MaterialApp.router(
+          routerConfig: GoRouter(initialLocation: '/', routes: [
+            GoRoute(
+                path: '/',
+                builder: (_, __) =>
+                    PlayerRoute(key: k, args: _a, visit: 'one visit')),
+          ]),
+        );
+    await tester.pumpWidget(page(const Key('1')));
+    await tester.pumpAndSettle();
+    PlayerHost.replace(_b);
+    await tester.pumpWidget(page(const Key('2')));
+    await tester.pumpAndSettle();
+    expect(PlayerHost.state.value?.args.itemId, 'b');
+    PlayerHost.state.value = null;
   });
 }

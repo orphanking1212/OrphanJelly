@@ -61,13 +61,19 @@ class PlayerHost {
 /// itself is drawn over it by [PlayerHostView].
 class PlayerRoute extends StatefulWidget {
   final PlayArgs? args;
-  const PlayerRoute({super.key, this.args});
+
+  /// Names this visit. The page can be built again while the player runs, and
+  /// must then not go back to what it was first opened with.
+  final Object? visit;
+  const PlayerRoute({super.key, this.args, this.visit});
 
   @override
   State<PlayerRoute> createState() => _PlayerRouteState();
 }
 
 class _PlayerRouteState extends State<PlayerRoute> {
+  static Object? _opened;
+
   @override
   void initState() {
     super.initState();
@@ -75,7 +81,9 @@ class _PlayerRouteState extends State<PlayerRoute> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final args = widget.args;
-      if (args != null) {
+      final again = widget.visit != null && widget.visit == _opened;
+      _opened = widget.visit;
+      if (args != null && !again) {
         PlayerHost._open(args);
       } else if (PlayerHost.state.value == null) {
         leave();

@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../api/media_api.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderOrFamily;
 import '../kids.dart';
+import '../shuffle.dart';
 import 'app_providers.dart';
 import 'settings_provider.dart';
 
@@ -78,10 +80,10 @@ final kidsTitlesProvider = FutureProvider.autoDispose<List<MediaItem>>((ref) asy
   final s = ref.watch(sessionProvider);
   if (s == null) return <MediaItem>[];
   final all = await ref.read(mediaApiProvider).allTitles(s, types: 'Movie,Series');
-  return [
+  return Shuffle.of([
     for (final i in all)
       if ((ratingAge(i.officialRating) ?? (rules.$3 ? 0 : 99)) <= rules.$2) i,
-  ];
+  ], (i) => i.id);
 });
 
 final itemProvider =
@@ -127,5 +129,24 @@ final sectionItemsProvider = FutureProvider.autoDispose
   ref.watch(kidsRulesProvider);
   final s = ref.watch(sessionProvider);
   if (s == null) return <MediaItem>[];
-  return ref.read(mediaApiProvider).homeSectionItems(s, key.$1, key.$2);
+  final items =
+      await ref.read(mediaApiProvider).homeSectionItems(s, key.$1, key.$2);
+  return keepsOrder(key.$1) ? items : Shuffle.of(items, (i) => i.id, key.$1);
 });
+
+/// Rows whose order means something: what to watch next, and own lists.
+bool keepsOrder(String section) => RegExp(
+        'continue|resume|nextup|next_up|favou?rite|mylist|my_list|watchlist|watchagain|libraries|mymedia|livetv|upcoming',
+        caseSensitive: false)
+    .hasMatch(section);
+
+/// After watching something: every row and page that shows how far one is.
+void refreshWatched(void Function(ProviderOrFamily) invalidate) {
+  invalidate(resumeProvider);
+  invalidate(nextUpProvider);
+  invalidate(itemProvider);
+  invalidate(seasonsProvider);
+  invalidate(episodesProvider);
+  // The server's Home Screen Sections bring their own Continue Watching.
+  invalidate(sectionItemsProvider);
+}

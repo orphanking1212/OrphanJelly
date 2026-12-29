@@ -3,8 +3,11 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import '../browser.dart';
 import '../kids.dart';
 import 'device_identity.dart';
+import '../playback/auto_quality.dart' show heightFor;
 import '../search_rank.dart';
+import '../shuffle.dart';
 import 'jellyfin_api.dart';
+import 'retry.dart';
 
 String get _client => DeviceIdentity.authHeader;
 
@@ -124,6 +127,9 @@ class MediaItem {
   final List<String> genres;
   final List<Person> people;
   final String? mediaSourceId;
+
+  /// Bits per second of the file, 0 when unknown.
+  final int bitrate;
   final List<ExternalSub> externalSubs;
   final List<StreamInfo> audioStreams;
   final List<StreamInfo> subtitleStreams;
@@ -147,6 +153,7 @@ class MediaItem {
     this.genres = const [],
     this.people = const [],
     this.mediaSourceId,
+    this.bitrate = 0,
     this.externalSubs = const [],
     this.audioStreams = const [],
     this.subtitleStreams = const [],
@@ -235,6 +242,7 @@ class MediaItem {
           .toList(),
       people: people,
       mediaSourceId: src?['Id'] as String?,
+      bitrate: (src?['Bitrate'] as num?)?.toInt() ?? 0,
       externalSubs: subs,
       audioStreams: audio,
       subtitleStreams: allSubs,
@@ -376,7 +384,8 @@ class MediaApi {
             .data);
     final both = await Future.wait([
       list({'includeItemTypes': 'Movie,Episode', 'filters': 'IsPlayed', 'sortBy': 'DatePlayed'}),
-      list({'includeItemTypes': 'Movie,Series', 'filters': 'IsUnplayed', 'sortBy': 'CommunityRating'}),
+      // A wide choice, so that every start can show something else.
+      list({'includeItemTypes': 'Movie,Series', 'filters': 'IsUnplayed', 'sortBy': 'CommunityRating', 'limit': 120}),
     ]);
     final seeds = <String, String>{};
     for (final i in both[0]) {
@@ -385,23 +394,35 @@ class MediaApi {
     bool fresh(MediaItem i) =>
         !seeds.containsKey(i.id) && !i.played && i.positionTicks == 0 &&
         const {'Movie', 'Series'}.contains(i.type);
+    // The last one watched, and three others of the last twenty.
+    final from = [
+      ...seeds.keys.take(1),
+      ...Shuffle.of(seeds.keys.skip(1), (id) => id).take(3),
+    ];
     final like = await Future.wait([
-      for (final id in seeds.keys.take(4))
-        similar(s, id, limit: 16).catchError((_) => <MediaItem>[]),
+      for (final id in from)
+        similar(s, id, limit: 30).catchError((_) => <MediaItem>[]),
     ]);
     final points = <String, int>{}, items = <String, MediaItem>{};
     for (final l in like) {
       for (final (n, i) in l.where(fresh).indexed) {
         items[i.id] = i;
-        points[i.id] = (points[i.id] ?? 0) + 16 - n;
+        points[i.id] = (points[i.id] ?? 0) + 30 - n;
       }
     }
-    final forYou = items.values.toList()
+    final close = items.values.toList()
       ..sort((a, b) => points[b.id]!.compareTo(points[a.id]!));
-    forYou.addAll(both[1].where((i) => fresh(i) && !items.containsKey(i.id)));
-    final because = like.isEmpty ? <MediaItem>[] : like.first.where(fresh).take(12).toList();
+    String id(MediaItem i) => i.id;
+    final forYou = Shuffle.of([
+      ...Shuffle.of(close.take(36), id).take(11),
+      ...Shuffle.of(
+          both[1].where((i) => fresh(i) && !items.containsKey(i.id)), id),
+    ].take(16), id, 'for you');
+    final because = like.isEmpty
+        ? <MediaItem>[]
+        : Shuffle.of(like.first.where(fresh), id, 'because').take(12).toList();
     return (
-      forYou: forYou.take(16).toList(),
+      forYou: forYou,
       because: because.length < 3 ? <MediaItem>[] : because,
       last: seeds.isEmpty ? '' : seeds.values.first,
     );
@@ -436,13 +457,17 @@ class MediaApi {
         '/Items/$itemId/RemoteSearch/Subtitles/${Uri.encodeComponent(id)}');
   }
 
-  Dio _dio(Session s, {int timeout = 20}) => Dio(BaseOptions(
-        baseUrl: s.baseUrl,
-        connectTimeout: const Duration(seconds: 10),
-        receiveTimeout: Duration(seconds: timeout),
-        headers: {'Authorization': '$_client, Token="${s.token}"'},
-      ))
-        ..interceptors.add(KidsFilter(s));
+  Dio _dio(Session s, {int timeout = 20}) {
+    final dio = Dio(BaseOptions(
+      baseUrl: s.baseUrl,
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: Duration(seconds: timeout),
+      headers: {'Authorization': '$_client, Token="${s.token}"'},
+    ));
+    return dio
+      ..interceptors.add(KidsFilter(s))
+      ..interceptors.add(RetryReads(dio));
+  }
 
   List<MediaItem> _parse(dynamic data) {
     final list = data is Map ? (data['Items'] as List) : (data as List);
@@ -574,10 +599,10 @@ class MediaApi {
     final r = await _dio(s).get('/Items/Latest', queryParameters: {
       'userId': s.userId,
       'parentId': parentId,
-      'limit': 16,
+      'limit': 48,
       'fields': 'PrimaryImageAspectRatio',
     });
-    return _parse(r.data);
+    return Shuffle.of(_parse(r.data), (i) => i.id).take(16).toList();
   }
 
   Future<MediaItem> item(Session s, String id) async {
@@ -589,7 +614,16 @@ class MediaApi {
     final list = _parse(r.data);
     if (list.isEmpty) {
       if ((r.data as Map)['SentCount'] == 1) throw const KidsBlocked();
-      throw StateError('Item not found');
+      // The list comes from the server's index, which misses titles while it
+      // scans the library. Asked by name it still knows them.
+      try {
+        final one = await _dio(s)
+            .get('/Items/$id', queryParameters: {'userId': s.userId});
+        return MediaItem.fromJson(one.data as Map<String, dynamic>);
+      } on DioException catch (e) {
+        if (e.response?.statusCode != 404) rethrow;
+        throw StateError('Item not found');
+      }
     }
     return list.first;
   }
@@ -610,33 +644,38 @@ class MediaApi {
     return _parse(r.data);
   }
 
-  /// The episode that follows [current] in its series, across season
-  /// boundaries. Returns null for movies or the final episode.
-  Future<MediaItem?> nextEpisode(Session s, MediaItem current) async {
+  /// The episodes around [current] in its series, across season boundaries.
+  Future<({MediaItem? previous, MediaItem? next})> neighbours(
+      Session s, MediaItem current) async {
     final seriesId = current.seriesId;
-    if (seriesId == null || seriesId.isEmpty) return null;
+    if (current.type != 'Episode' || seriesId == null || seriesId.isEmpty) {
+      return (previous: null, next: null);
+    }
     final r = await _dio(s).get('/Shows/$seriesId/Episodes', queryParameters: {
       'userId': s.userId,
+      // Episodes the server only knows by name cannot be played.
+      'isMissing': false,
     });
-    final list = _parse(r.data)
-      ..sort((a, b) {
-        final season =
-            (a.parentIndexNumber ?? 0).compareTo(b.parentIndexNumber ?? 0);
-        if (season != 0) return season;
-        return (a.indexNumber ?? 0).compareTo(b.indexNumber ?? 0);
-      });
-    var idx = list.indexWhere((e) => e.id == current.id);
-    if (idx < 0 &&
-        current.parentIndexNumber != null &&
-        current.indexNumber != null) {
-      idx = list.indexWhere(
-        (e) =>
-            e.parentIndexNumber == current.parentIndexNumber &&
-            e.indexNumber == current.indexNumber,
-      );
-    }
-    if (idx < 0 || idx + 1 >= list.length) return null;
-    return list[idx + 1];
+    return episodeNeighbours(_parse(r.data), current);
+  }
+
+  /// [all] stays in the server's order. Numbers are no help: episodes without
+  /// one, and specials, would end up in front of the first episode.
+  static ({MediaItem? previous, MediaItem? next}) episodeNeighbours(
+      List<MediaItem> all, MediaItem current) {
+    bool special(MediaItem e) => e.parentIndexNumber == 0;
+    final seen = <String>{};
+    // Regular episodes lead to regular ones, specials to specials.
+    final list = [
+      for (final e in all)
+        if (special(e) == special(current) && seen.add(e.id)) e,
+    ];
+    final at = list.indexWhere((e) => e.id == current.id);
+    if (at < 0) return (previous: null, next: null);
+    return (
+      previous: at > 0 ? list[at - 1] : null,
+      next: at + 1 < list.length ? list[at + 1] : null,
+    );
   }
 
   /// Section definitions from the Home Screen Sections plugin, in server order.
@@ -686,6 +725,7 @@ class MediaApi {
   /// Asks the server how this item should be played with the given bitrate cap.
   /// The server picks direct play when the file fits, otherwise it transcodes
   /// (using whatever hardware acceleration is configured on the SERVER).
+  /// [exact]: not a cap but the bitrate to deliver, also for smaller files.
   Future<PlaybackDecision> playbackInfo(
     Session s,
     String itemId, {
@@ -694,6 +734,7 @@ class MediaApi {
     String? mediaSourceId,
     int? audioIndex,
     int? subtitleIndex,
+    bool exact = false,
   }) async {
     // mpv can play practically any container/codec, so direct play is
     // unrestricted. When transcoding we ask for H.264 + AAC in HLS, which is
@@ -719,7 +760,8 @@ class MediaApi {
           'Context': 'Streaming',
           'MaxAudioChannels': '6',
           'MinSegments': 1,
-          'BreakOnNonKeyFrames': true,
+          // Pieces that begin between key frames show up as torn pictures.
+          'BreakOnNonKeyFrames': false,
         },
       ],
       'ContainerProfiles': [],
@@ -731,8 +773,9 @@ class MediaApi {
     final body = {
       'UserId': s.userId,
       'MaxStreamingBitrate': maxBitrate,
-      'EnableDirectPlay': allowDirect,
-      'EnableDirectStream': allowDirect,
+      'EnableDirectPlay': allowDirect && !exact,
+      'EnableDirectStream': allowDirect && !exact,
+      if (exact) 'AllowVideoStreamCopy': false,
       'EnableTranscoding': true,
       'AutoOpenLiveStream': false,
       'DeviceProfile': profile,
@@ -760,7 +803,7 @@ class MediaApi {
     final sid = src['Id'] as String;
     final session = (d['PlaySessionId'] ?? '') as String;
 
-    if (allowDirect && src['SupportsDirectPlay'] == true) {
+    if (allowDirect && !exact && src['SupportsDirectPlay'] == true) {
       return PlaybackDecision(
         url: videoUrl(s, itemId, sid),
         transcoding: false,
@@ -780,12 +823,114 @@ class MediaApi {
     if (!lower.contains('api_key=') && !lower.contains('apikey=')) {
       url += '${url.contains('?') ? '&' : '?'}api_key=${s.token}';
     }
+    if (exact) url = atBitrate(url, maxBitrate);
     return PlaybackDecision(
       url: url,
       transcoding: true,
       playSessionId: session,
       sourceId: sid,
     );
+  }
+
+  /// Makes the server deliver [bitrate] instead of treating it as a limit.
+  static String atBitrate(String url, int bitrate) {
+    final u = Uri.parse(url);
+    const audio = 192000;
+    final set = {
+      'VideoBitrate': '${bitrate - audio}',
+      'AudioBitrate': '$audio',
+      // The server ignores a height that comes without a width.
+      'MaxWidth': '${(heightFor(bitrate) * 16 / 9).round()}',
+      'MaxHeight': '${heightFor(bitrate)}',
+      'AllowVideoStreamCopy': 'false',
+    };
+    final names = {for (final k in set.keys) k.toLowerCase()};
+    return u.replace(queryParameters: {
+      for (final e in u.queryParametersAll.entries)
+        if (!names.contains(e.key.toLowerCase())) e.key: e.value,
+      ...set,
+    }).toString();
+  }
+
+  static ({String base, int speed, DateTime at})? _measured;
+
+  /// What the line to the server carries, in bits per second. Kept for ten
+  /// minutes; null when it could not be measured.
+  Future<int?> speed(Session s, {bool fresh = false}) async {
+    final old = _measured;
+    if (!fresh &&
+        old != null &&
+        old.base == s.baseUrl &&
+        DateTime.now().difference(old.at) < const Duration(minutes: 10)) {
+      return old.speed;
+    }
+    try {
+      var speed = 0;
+      // A small piece first; only fast lines need a big one to show it.
+      for (final size in const [500000, 4000000]) {
+        final clock = Stopwatch()..start();
+        await _dio(s, timeout: 6).get<List<int>>('/Playback/BitrateTest',
+            queryParameters: {'size': size},
+            options: Options(responseType: ResponseType.bytes));
+        speed = size * 8 * 1000000 ~/ (clock.elapsedMicroseconds + 1);
+        if (speed < 8000000) break;
+      }
+      _measured = (base: s.baseUrl, speed: speed, at: DateTime.now());
+      return speed;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The server forgets places in the first minutes of a title. Continue
+  /// Watching should show those as well.
+  Future<void> keepEarlyPlace(
+      Session s, String id, int ticks, int length) async {
+    const second = 10000000;
+    if (length < 300 * second || ticks < 30 * second || ticks > length * .1) {
+      return;
+    }
+    await _setPlace(s, id, ticks, DateTime.now().toUtc());
+  }
+
+  Future<void> _setPlace(Session s, String id, int ticks, DateTime when) async {
+    final body = {
+      'PlaybackPositionTicks': ticks,
+      'LastPlayedDate': when.toIso8601String(),
+    };
+    try {
+      await _dio(s).post('/UserItems/$id/UserData',
+          queryParameters: {'userId': s.userId}, data: body);
+    } on DioException catch (e) {
+      if (e.response?.statusCode != 404) rethrow;
+      await _dio(s).post('/Users/${s.userId}/Items/$id/UserData', data: body);
+    }
+  }
+
+  /// Saves a place the server missed, unless it was watched elsewhere since.
+  Future<bool> savePlace(
+      Session s, String id, int ticks, DateTime when) async {
+    final r = await _dio(s).get('/Items', queryParameters: {
+      'ids': id,
+      'userId': s.userId,
+      'enableUserData': true,
+    });
+    final list = (r.data as Map)['Items'] as List;
+    if (list.isEmpty) return false;
+    final item = list.first as Map;
+    final length = (item['RunTimeTicks'] as num?)?.toInt() ?? 0;
+    final data = item['UserData'] as Map? ?? const {};
+    final last = DateTime.tryParse('${data['LastPlayedDate']}');
+    if (last != null && last.isAfter(when.add(const Duration(seconds: 20)))) {
+      return false;
+    }
+    // The same rule as the server's own: the last tenth counts as watched.
+    if (length > 0 && ticks > length * .9) {
+      await setPlayed(s, id, true);
+      return true;
+    }
+    await _setPlace(s, id, ticks, when);
+    return true;
   }
 
   Map<String, dynamic> _playBody(

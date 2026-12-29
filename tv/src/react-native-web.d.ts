@@ -15,3 +15,4 @@ export namespace Animated {
   function timing(v: Value | ValueXY, o: object): Run;
 }
 export function useWindowDimensions(): { width: number; height: number };
+export const AppState: { addEventListener(kind: 'change', f: (now: string) => void): { remove(): void } };

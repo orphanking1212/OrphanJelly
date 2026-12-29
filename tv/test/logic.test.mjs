@@ -70,3 +70,32 @@ test('skips add up to five minutes, the time bar has no limit and speeds up', as
   assert.equal(press(20, 1, true, 100, 7200).to, 100 + 50 + 300 + 300);
   assert.equal(press(400, 1, true, 100, 7200).to, 7199);
 });
+
+test('previous and next episode, and what counts as the end', async () => {
+  const { neighbours, reallyEnded } = await load('src/util.ts');
+  const e = (Id, ParentIndexNumber) => ({ Id, ParentIndexNumber }), all = [e('sp', 0), e('a', 1), e('b', 1), e('b', 1), e('sp2', 0), e('c', 2)];
+  const ids = (id) => { const n = neighbours(all, id); return [n.prev?.Id, n.next?.Id]; };
+  assert.deepEqual([ids('a'), ids('b'), ids('c'), ids('sp'), ids('x')], [[undefined, 'b'], ['a', 'c'], ['b', undefined], [undefined, 'sp2'], [undefined, undefined]]);
+  assert.deepEqual([reallyEnded(600, 2700), reallyEnded(2690, 2700), reallyEnded(5, 30), reallyEnded(29, 30)], [false, true, false, true]);
+});
+
+test('titles move at every start, but not in between', async () => {
+  const { shuffled, again } = await load('src/shuffle.ts');
+  const list = Array.from({ length: 40 }, (_, i) => ({ Id: `id${i}` })), order = () => shuffled(list).map((x) => x.Id).join();
+  again(1); const a = order(); assert.equal(order(), a); assert.equal(shuffled([...list].reverse()).map((x) => x.Id).join(), a);
+  again(2); assert.notEqual(order(), a); assert.equal(new Set(order().split(',')).size, 40);
+});
+
+test('a chosen quality is forced, and automatic lets the server repack the file', async () => {
+  globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+  globalThis.location ??= { protocol: 'http:', host: 'x', hostname: 'x', pathname: '/', origin: 'http://x', search: '', href: 'http://x/' };
+  const { streamUrl } = await load('src/api.ts');
+  const file = (Codec, Bitrate) => ({ Id: 's', Bitrate, MediaStreams: [{ Type: 'Video', Index: 0, Codec, BitDepth: 8 }] });
+  const ask = (...a) => new URL(streamUrl('i', ...a), 'http://x').searchParams, big = file('h264', 40000000);
+  const low = ask(big, 's', 'p', 1, -1, 3, 'ts');
+  assert.deepEqual(['VideoBitrate', 'MaxWidth', 'MaxHeight', 'AllowVideoStreamCopy'].map((k) => low.get(k)), ['2000000', '853', '480', 'false']);
+  const auto = ask(big, 's', 'p', 1, -1, 0, 'ts');
+  assert.ok(Number(auto.get('VideoBitrate')) > 40000000); assert.equal(auto.get('MaxHeight'), null);
+  assert.equal(ask(file('hevc', 9000000), 's', 'p', 1, -1, 0, 'ts', true).get('VideoCodec'), 'hevc,h264');
+  assert.equal(ask(file('hevc', 9000000), 's', 'p', 1, -1, 0, 'ts', false).get('VideoCodec'), 'h264');
+});

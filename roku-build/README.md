@@ -12,12 +12,13 @@ Jellyfin cloud.
 - Automatic server discovery of libraries and session persistence between
   launches (Roku registry section `OrphanJelly`), including the server URL and
   last username.
-- Home rows: Continue Watching, Next Up, Recently Added.
+- Home rows: Continue Watching, Next Up, Recently Added, Recommended for You.
+  Titles in the other rows change places at every start.
 - Sidebar navigation: Home, Favorites, one entry per library (Movies, TV
   Shows, Box Sets, mixed libraries), Search and Settings.
 - Search across movies, series, episodes and box sets.
-- Details screen with overview, metadata, seasons/episode list, Box Set
-  children, play/resume, next-up for series, favorite toggle and
+- Details screen with one row of small buttons, episodes as tiles, the full
+  description of the chosen episode, Box Set children, play/resume, next-up for series, favorite toggle and
   watched/unwatched toggle.
 - HLS playback through Jellyfin's transcoder (H.264/AAC), resume from the saved
   position, skips of 10 s that add up to 5 minutes, a time bar to move along, audio, subtitle, version and quality choice
@@ -28,9 +29,15 @@ Jellyfin cloud.
   and fifteen themes that match the main app. Matrix Rain has five color levels.
 - Finds and downloads subtitles from the internet before or during playback,
   through the server's subtitle plugin (for example Open Subtitles).
-- Plays the original file when the Roku supports it, otherwise a converted stream.
+- Plays the original file when the Roku supports it (H.264, and HEVC where the
+  Roku says it can), otherwise a repacked or converted stream.
+- Automatic quality goes down a step when the video keeps running dry and up
+  again after a calm while. A chosen quality is always converted to that size.
+- The place is saved exactly, also in the first minutes, and handed over later
+  if the server could not be reached.
 - Automatic recovery: a stream that fails or stalls for 45 seconds restarts
-  from the same place at the next lower quality, up to four times.
+  from the same place in another way, up to four times. A connection that breaks
+  off is not taken for the end of an episode.
 - Receiver mode: playback started from the OrphanJelly app with on-screen
   controls and remote-control bridge support.
 
@@ -92,13 +99,14 @@ to remove the saved Seerr connection.
 | `*` | Show or hide controls |
 | Back | Close the track list or controls, then stop playback |
 
-The button row holds Restart, -10s, Play/Pause, +30s, Next (episodes), Audio,
-Subtitles, Video (version and quality) and Info. The Subtitles list ends with
+The buttons on the left are Previous episode, Start over, Back 10 seconds,
+Play/Pause, Forward 10 seconds and Next episode; on the right Audio, Subtitles,
+Quality (and version) and Info. The Subtitles list ends with
 **Find more online...**, which needs a subtitle plugin on the server and an
 account that may manage subtitles. Skip buttons fade after 8
 seconds and return while the controls are open.
 
-On a details page, Video, Audio and Subtitles can be chosen before pressing
+On a details page, Quality, Audio and Subtitles can be chosen before pressing
 Play. For an episode in a series list, press `*` to open its own page first.
 
 Track switching and Info also work for playback started by the OrphanJelly app

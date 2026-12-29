@@ -404,42 +404,66 @@ function ojItemPoster(sess, item)
   return ojImageUrl(sess, id, 400)
 end function
 
-' Quality steps, best first. Each playback failure moves one step down. The
-' first lets the server pass H.264 video through untouched; the others always
-' re-encode, which also repairs files a Roku cannot play as they are.
+' Quality steps, best first. Automatic starts with the original and moves down
+' by itself when the connection is too slow. A chosen step always re-encodes, so
+' the video really is that size.
 function ojQualityLevels()
   return [
-    { label: "Best quality", bitrate: 0, height: 0 },
+    { label: "Automatic", bitrate: 0, height: 0 },
     { label: "1080p · 10 Mbps", bitrate: 10000000, height: 1080 },
     { label: "720p · 4 Mbps", bitrate: 4000000, height: 720 },
     { label: "480p · 2 Mbps", bitrate: 2000000, height: 480 }
   ]
 end function
 
-function ojPlaybackUrl(sess, itemId, sourceId, playSessionId, audioIndex, subtitleIndex, quality)
+function ojPlaybackUrl(sess, itemId, sourceId, playSessionId, audioIndex, subtitleIndex, quality, source, hevc)
   if sess = invalid then return ""
   params = {}
   params.AddReplace("DeviceId", ojStr(ojField(sess, "deviceId", ojDeviceId())))
   params.AddReplace("MediaSourceId", ojStr(sourceId))
+  codec = ""
+  rate = 0
+  if source <> invalid then
+    rate = ojNum(ojField(source, "Bitrate", 0), 0)
+    for each st in ojStreamList(ojField(source, "MediaStreams", invalid), "Video")
+      if codec = "" then codec = LCase(ojStr(ojField(st, "Codec", "")))
+      if codec = "h264" and ojInt(ojField(st, "BitDepth", 8), 8) > 8 then codec = "h264 10 bit"
+    end for
+  end if
+  asIs = (ojInt(subtitleIndex, -1) < 0 and ojInt(quality, 0) = 0)
+  hevc = (hevc and asIs and codec = "hevc")
   params.AddReplace("VideoCodec", "h264")
+  if hevc then params.AddReplace("VideoCodec", "hevc,h264")
   params.AddReplace("AudioCodec", "aac")
-  params.AddReplace("VideoBitrate", "12000000")
+  ' The server repacks a file only when it fits under the limit, which starts far
+  ' sooner than converting. So a big file needs a limit above its own size.
+  limit = 12000000
+  if asIs and (codec = "h264" or hevc) then
+    limit = 20000000
+    if rate * 1.2 > limit then limit = Int(rate * 1.2)
+  end if
+  params.AddReplace("VideoBitrate", ojStr(limit))
   params.AddReplace("AudioBitrate", "192000")
   if ojInt(subtitleIndex, -1) >= 0 then params.AddReplace("SubtitleMethod", "Encode")
-  params.AddReplace("MaxStreamingBitrate", "20000000")
+  if limit < 20000000 then limit = 20000000
+  params.AddReplace("MaxStreamingBitrate", ojStr(limit))
   params.AddReplace("TranscodingMaxAudioChannels", "2")
   params.AddReplace("h264-profile", "high,main,baseline,constrainedbaseline")
   params.AddReplace("h264-level", "41")
   params.AddReplace("PlaySessionId", ojStr(playSessionId))
   params.AddReplace("ApiKey", ojStr(ojField(sess, "token", "")))
   params.AddReplace("SegmentContainer", "ts")
+  if hevc then params.AddReplace("SegmentContainer", "mp4")
   params.AddReplace("MinSegments", "1")
-  params.AddReplace("BreakOnNonKeyFrames", "true")
+  ' Pieces that begin between key frames show up as torn pictures.
+  params.AddReplace("BreakOnNonKeyFrames", "false")
   levels = ojQualityLevels()
   level = levels[ojClampInt(quality, 0, levels.Count() - 1)]
   if level.bitrate > 0 then
     params.AddReplace("MaxStreamingBitrate", ojStr(level.bitrate))
     params.AddReplace("VideoBitrate", ojStr(level.bitrate))
+    ' The server ignores a height that comes without a width.
+    params.AddReplace("MaxWidth", ojStr(Int(level.height * 16 / 9 + 0.5)))
     params.AddReplace("MaxHeight", ojStr(level.height))
     params.AddReplace("AllowVideoStreamCopy", "false")
     params.AddReplace("AllowAudioStreamCopy", "false")

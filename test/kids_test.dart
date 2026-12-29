@@ -96,7 +96,7 @@ void main() {
     Kids.on = true;
     expect(ids(await api.favorites(s)), ['film-g', 'show-7', 'ep-7']);
     asked.clear();
-    expect(ids(await api.latest(s, 'L')), ['film-g', 'show-7', 'ep-7']);
+    expect(ids(await api.latest(s, 'L')), unorderedEquals(['film-g', 'show-7', 'ep-7']));
     expect(int.parse(asked.first.queryParameters['limit']!), greaterThan(60), reason: 'asks for more, to fill the row');
     expect((await api.item(s, 'film-g')).id, 'film-g');
     await expectLater(api.item(s, 'film-r'), throwsA(isA<KidsBlocked>()));

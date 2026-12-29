@@ -1,5 +1,5 @@
 export const deviceName = 'Fire TV';
-export const moreKey = 'Menu or Right';
+export const moreKey = 'Menu';
 /** Fire TV closes the app itself when Back is not used. */
 export function closeApp() {}
 export const homeServer = '';

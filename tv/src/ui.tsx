@@ -1,6 +1,7 @@
 import { memo, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 import { Animated, Easing, Image, Platform, StyleSheet, Text, View } from 'react-native';
 import { PIN_LENGTH } from './kids';
+import { icons, type IconName } from './icons';
 import { look } from './theme';
 
 /** Every position in this app is in the Roku channel's 1280x720 units; k turns them into this screen's. */
@@ -77,6 +78,20 @@ function WebSlide({ x = 0, y = 0, ms = 160, children }: SlideProps) {
   return <Animated.View style={{ position: 'absolute', left: 0, top: 0, transform: v.current.getTranslateTransform() }}>{children}</Animated.View>;
 }
 
+/** A small round button. The chosen one is filled and says what it does. */
+export function RoundButton({ x, y, icon, label, on, size = 52, wide = 0 }: { x: number; y: number; icon: IconName; label: string; on: boolean; size?: number; wide?: number }) {
+  const art = size * 0.6, dark = '#101014';
+  return (
+    <>
+      <Box x={x} y={y} w={wide || size} h={size} r={size / 2} c={on ? '#FFFFFF' : 'rgba(255,255,255,0.16)'}>
+        <Pic x={wide ? 16 : (size - art) / 2} y={(size - art) / 2} w={art} h={art} src={icons[icon][on ? 1 : 0]} fit="contain" />
+        {!!wide && <Txt x={22 + art} w={wide - art - 40} h={size} b mid c={on ? dark : '#FFFFFF'}>{label}</Txt>}
+      </Box>
+      {on && !wide && <Txt x={x + size / 2 - 150} y={y + size + 6} w={300} s="smallest" b align="center" c="#FFFFFF">{label}</Txt>}
+    </>
+  );
+}
+
 export function Backdrop() {
   const l = look();
   return <><Box w={1280} h={720} c={l.bg} /><Pic w={1280} h={720} src={l.image} fit="stretch" /></>;
@@ -129,18 +144,23 @@ export class RowsState {
     if (k !== 'left' && k !== 'right') return false;
     const c = Math.min(this.rows[r].cards.length - 1, Math.max(0, this.cols[r] + (k === 'left' ? -1 : 1)));
     this.cols[r] = c;
+    this.show(r);
+    return true;
+  }
+  /** Scrolls a row so that its chosen card can be seen. */
+  show(r: number) {
+    const c = this.cols[r];
     const x = this.xs[r][c], w = this.rows[r].cards[c].w + 8;
     if (x < this.offs[r]) this.offs[r] = x;
     if (x + w > this.offs[r] + 1200) this.offs[r] = x + w - 1200;
-    return true;
   }
 }
-export function Rows({ s, focused, lookKey }: { s: RowsState; focused: boolean; lookKey: string }) {
+export function Rows({ s, focused, lookKey, y = 162 }: { s: RowsState; focused: boolean; lookKey: string; y?: number }) {
   const l = look();
   const top: number[] = []; let at = 0;
   for (const h of s.heights) { top.push(at); at += h; }
   return (
-    <Box x={40} y={162} w={1240} h={558} clip>
+    <Box x={40} y={y} w={1240} h={720 - y} clip>
       <Slide y={-top[s.r]}>
         {s.rows.map((row, r) => r < s.r - 1 || r > s.r + 3 ? null : (
           <Box key={r} y={top[r]} w={1240} h={s.heights[r]}>

@@ -3,7 +3,7 @@ sub init()
   m.video.setCertificatesFile("common:/certs/ca-bundle.crt")
   m.video.initClientCertificates()
 
-  for each id in ["controls", "overlayTitle", "overlaySub", "overlayClock", "overlayEnds", "overlayState", "overlayToast", "overlayMessage", "overlayPos", "overlayLeft", "fill", "knob", "buttonRow", "skipGroup", "skipBg", "skipLabel", "skipFade", "skipTimer", "menu", "seekTimer", "holdTimer", "seekBox", "seekText", "seekHint"]
+  for each id in ["controls", "overlayTitle", "overlaySub", "overlayClock", "overlayEnds", "overlayToast", "overlayMessage", "overlayPos", "overlayLeft", "fill", "knob", "buttonRow", "skipGroup", "skipBg", "skipLabel", "skipFade", "skipTimer", "menu", "seekTimer", "holdTimer", "seekBox", "seekText", "seekHint"]
     m[id] = m.top.findNode(id)
   end for
   m.skipTimer.observeField("fire", "onSkipTimer")
@@ -14,7 +14,7 @@ sub init()
   m.holdDir = 0
   m.segments = []
   m.buttons = []
-  m.buttonPos = 0
+  m.buttonId = "play"
   m.focusArea = "bar"
   m.menuKind = ""
   m.menuItems = []
@@ -27,6 +27,16 @@ sub init()
   m.tickTimer = m.top.findNode("tickTimer")
   m.hideTimer = m.top.findNode("hideTimer")
 
+  ' How the connection does, kept from one title to the next: the chosen step, where
+  ' automatic is now, and how long to wait before trying better.
+  m.line = { "picked": 0, "level": 0, "wait": 150, "noHevc": false }
+  m.stalls = []
+  m.quietUntil = 0
+  m.leaving = false
+  m.prevEpisode = invalid
+  m.nextEpisode = invalid
+  m.reports = []
+  m.reporting = ""
   m.playToken = 0
   m.reqSeq = 0
   m.tasks = []
@@ -121,10 +131,15 @@ sub resetForNewPlayback()
   m.subtitleIndex = -1
   m.wanted = {}
   m.subline = ""
-  m.quality = 0
+  m.quality = m.line.picked
   m.attempt = 0
   m.goodTicks = 0
   m.stallTicks = 0
+  m.stalls = []
+  m.quietUntil = 0
+  m.leaving = false
+  m.prevEpisode = invalid
+  m.nextEpisode = invalid
   m.lastGoodSec = 0
   m.loadStartSec = 0
   m.failed = false
@@ -163,7 +178,7 @@ sub onActivate()
       return
     end if
     m.itemId = ojStr(ojField(payload, "itemId", ""))
-    m.quality = ojInt(ojField(payload, "quality", 0), 0)
+    if ojInt(ojField(payload, "quality", 0), 0) > 0 then m.quality = ojInt(payload.quality, 0)
     m.wanted = {
       sourceId: ojStr(ojField(payload, "sourceId", ""))
       audioIndex: ojField(payload, "audioIndex", invalid)
@@ -260,6 +275,10 @@ sub fetchItemForPlayback(itemId, title, startTicks)
     showMessage("Missing item id.")
     return
   end if
+  ' Answers about the title before this one no longer count.
+  m.playToken = m.playToken + 1
+  m.prevEpisode = invalid
+  m.nextEpisode = invalid
   m.itemId = itemId
   m.subWait = 0
   m.pendingTitle = title
@@ -272,7 +291,7 @@ sub fetchItemForPlayback(itemId, title, startTicks)
   startTask(req, "item")
 end sub
 
-sub startTask(req, tag)
+sub startTask(req, tag, extra = {})
   if req = invalid then return
   m.reqSeq = m.reqSeq + 1
   reqId = tag + "|" + ojStr(m.playToken) + "|" + ojStr(m.reqSeq)
@@ -286,6 +305,7 @@ sub startTask(req, tag)
   task.headers = h
   task.body = ojStr(ojField(req, "body", ""))
   task.timeout = ojInt(ojField(req, "timeout", 15000), 15000)
+  if extra.place <> invalid then task.place = extra.place
   task.observeField("done", "onTaskDone")
   m.tasks.Push(task)
   task.control = "RUN"
@@ -302,7 +322,13 @@ sub onTaskDone(ev)
   m.tasks = remaining
   tag = ojStr(task.tag)
   ' Back was pressed while something was loading: do not start it now.
-  if tag = "report" or m.stopping then return
+  if tag = "report" then
+    if m.reporting = "stopped" and m.global.ojSaving > 0 then m.global.ojSaving = m.global.ojSaving - 1
+    m.reporting = ""
+    pumpReports()
+    return
+  end if
+  if tag = "free" or m.stopping then return
   parts = ojSplit(rid, "|")
   token = -1
   if parts.Count() > 1 then token = ojInt(parts[1], -1)
@@ -324,8 +350,8 @@ sub onTaskDone(ev)
     handleItemTask(task)
   else if tag = "tracks" then
     handleReceiverTracks(task)
-  else if tag = "next" then
-    handleNextTask(task)
+  else if tag = "around" then
+    handleNeighbours(task)
   else if tag = "series" then
     handleSeries(task)
   else if tag = "me" then
@@ -398,6 +424,7 @@ sub handleItemTask(task)
   m.segments = []
   resetSkip()
   fetchSegments()
+  fetchNeighbours()
   showOverlay()
 end sub
 
@@ -460,8 +487,6 @@ sub handleReceiverTracks(task)
   updateOverlay()
 end sub
 
-
-
 function streamFormatForUrl(url)
   low = LCase(ojStr(url))
   if ojEndsWith(low, ".mp4") or ojIndexOf(low, "/stream.mp4") >= 0 then return "mp4"
@@ -476,6 +501,9 @@ sub startVideo(url, title, startSec)
   m.loadStartSec = startSec
   m.lastGoodSec = startSec
   m.stallTicks = 0
+  m.goodTicks = 0
+  m.stalls = []
+  m.quietUntil = m.tickCount + 12
   m.failed = false
   content = CreateObject("roSGNode", "ContentNode")
   content.url = url
@@ -555,6 +583,7 @@ sub onVideoState()
   ojLog("video state: " + st)
   if m.top.inSync and (st = "playing" or st = "buffering") then reportSync(st = "playing")
   if st = "playing" then
+    m.leaving = false
     hideMessage()
     if not m.playingReported then
       m.playingReported = true
@@ -569,7 +598,14 @@ sub onVideoState()
     sendReport("progress")
     showOverlay()
   else if st = "finished" then
-    handleFinished()
+    ' A late word from the video before this one is not the end of this one.
+    if not m.leaving then
+      if ojReallyEnded(m.lastGoodSec + 2, videoLength()) then
+        handleFinished()
+      else
+        goOnAfterBreak()
+      end if
+    end if
   else if st = "error" then
     recover(videoErrorText())
   end if
@@ -587,8 +623,8 @@ function videoErrorText()
   return text
 end function
 
-' Called when the stream fails or stops moving: carries on from the same
-' place with the next lower quality, and gives up after four tries.
+' Called when the stream fails or stops moving: carries on from the same place
+' in another way, and gives up after four tries. A chosen quality stays.
 sub recover(reason)
   if m.stopping or m.failed then return
   m.attempt = m.attempt + 1
@@ -609,10 +645,12 @@ sub recover(reason)
   if m.direct then
     ' The file itself did not work here: let the server convert it first.
     m.noDirect = true
-  else if m.quality < ojQualityLevels().Count() - 1 then
-    m.quality = m.quality + 1
+  else if not m.line.noHevc and ojIndexOf(m.currentUrl, "hevc") >= 0 then
+    m.line.noHevc = true
+  else if m.quality = 0 and m.line.level < ojQualityLevels().Count() - 1 then
+    m.line.level = m.line.level + 1
   end if
-  showMessage("That stream had a problem. Trying " + ojQualityLevels()[m.quality].label + "...")
+  showMessage("That stream had a problem. Trying another way...")
   playFrom(at)
 end sub
 
@@ -621,6 +659,7 @@ sub failPlayback(reason)
   m.failReason = reason
   m.video.control = "stop"
   if m.playingReported then sendReport("stopped")
+  m.playingReported = false
   closeMenu()
   hideOverlay()
   showMessage(reason + Chr(10) + "OK: try again    Back: exit")
@@ -630,7 +669,7 @@ end sub
 sub retryAfterFailure()
   m.failed = false
   m.attempt = 0
-  m.quality = 0
+  m.line.level = 0
   m.noDirect = false
   if m.reportEnabled and m.selectedSourceId <> "" then
     playFrom(m.lastGoodSec)
@@ -645,14 +684,24 @@ end sub
 ' converted by the server.
 function streamUrl()
   m.direct = false
-  if m.quality = 0 and not m.noDirect then
+  if qualityLevel() = 0 and not m.noDirect then
     url = directPlayUrl()
     if url <> "" then
       m.direct = true
       return url
     end if
   end if
-  return ojPlaybackUrl(m.sess, m.itemId, m.selectedSourceId, m.playSessionId, m.audioIndex, m.subtitleIndex, m.quality)
+  source = invalid
+  hevc = false
+  if m.tracks <> invalid then
+    source = m.tracks.source
+    if source <> invalid and not m.line.noHevc then
+      for each s in ojStreamList(ojField(source, "MediaStreams", invalid), "Video")
+        if playsHevc(s) then hevc = true
+      end for
+    end if
+  end if
+  return ojPlaybackUrl(m.sess, m.itemId, m.selectedSourceId, m.playSessionId, m.audioIndex, m.subtitleIndex, qualityLevel(), source, hevc)
 end function
 
 function directPlayUrl()
@@ -671,6 +720,7 @@ function directPlayUrl()
     kind = ojStr(ojField(s, "Type", ""))
     codec = LCase(ojStr(ojField(s, "Codec", "")))
     if kind = "Video" and codec = "h264" and ojInt(ojField(s, "BitDepth", 8), 8) <= 8 then videoOk = true
+    if kind = "Video" and playsHevc(s) then videoOk = true
     if kind = "Audio" then
       ' The file plays its first sound track. Any other needs the server.
       if firstAudio and ojInt(ojField(s, "Index", -1), -1) = m.audioIndex then
@@ -696,30 +746,22 @@ end sub
 
 ' Frees the server from converting a stream nobody watches any more.
 sub stopEncoding()
-  if not m.reportEnabled or m.playSessionId = "" then return
+  if not m.reportEnabled or m.playSessionId = "" or m.direct then return
   params = { deviceId: ojStr(ojField(m.sess, "deviceId", "")), playSessionId: m.playSessionId }
-  startTask(ojApiRequest(m.sess, "DELETE", "/Videos/ActiveEncodings", params, invalid), "report")
+  startTask(ojApiRequest(m.sess, "DELETE", "/Videos/ActiveEncodings", params, invalid), "free")
 end sub
 
 sub handleFinished()
   resetSkip()
-  sendReport("stopped")
+  closing()
   if m.queue.Count() > 0 then
     m.attempt = 0
     playQueued()
     return
   end if
-  if m.mode = "client" and m.currentItem <> invalid and ojItemType(m.currentItem) = "Episode" then
-    seriesId = ojStr(ojField(m.currentItem, "SeriesId", ""))
-    if seriesId <> "" then
-      showMessage("Finding next episode...")
-      params = {}
-      params.AddReplace("userId", ojStr(ojField(m.sess, "userId", "")))
-      params.AddReplace("fields", "Overview")
-      req = ojApiRequest(m.sess, "GET", "/Shows/" + seriesId + "/Episodes", params, invalid)
-      startTask(req, "next")
-      return
-    end if
+  if m.nextEpisode <> invalid then
+    playEpisode(m.nextEpisode, 0&)
+    return
   end if
   showMessage("Finished. Press Back to return.")
 end sub
@@ -758,37 +800,13 @@ sub handleSeries(task)
   playQueued()
 end sub
 
-sub handleNextTask(task)
-  if task.ok <> true then
-    showMessage("Finished. Press Back to return.")
-    return
-  end if
-  items = ojParseItems(ojParseJson(task.response))
-  currentIdx = -1
-  for i = 0 to items.Count() - 1
-    if ojStr(ojField(items[i], "Id", "")) = m.itemId then currentIdx = i
-  end for
-  nextItem = invalid
-  if currentIdx >= 0 and currentIdx + 1 < items.Count() then nextItem = items[currentIdx + 1]
-  if nextItem = invalid then
-    showMessage("Finished. Press Back to return.")
-    return
-  end if
-  nid = ojStr(ojField(nextItem, "Id", ""))
-  if nid = "" then
-    showMessage("Finished. Press Back to return.")
-    return
-  end if
-  hideMessage()
-  m.attempt = 0
-  fetchItemForPlayback(nid, ojStr(ojField(nextItem, "Name", "Next episode")), 0&)
-end sub
-
 function currentPositionSeconds()
   st = ojStr(m.video.state)
-  if st = "finished" then return ojNum(m.video.duration, 0)
+  if st = "finished" then return videoLength()
+  if m.loadStartSec > 5 then return m.loadStartSec
   cur = ojNum(m.video.position, 0)
-  if cur <= 0 and st <> "playing" and st <> "paused" then cur = m.lastGoodSec
+  ' While a stream opens the video says 0, which is not where watching stopped.
+  if cur <= 0 and (st <> "playing" and st <> "paused" or m.lastGoodSec > 3) then cur = m.lastGoodSec
   if cur < 0 then cur = 0
   return cur
 end function
@@ -802,10 +820,11 @@ sub sendReport(kind)
   if m.reportInfo = invalid then return
   itemId = ojStr(ojField(m.reportInfo, "itemId", ""))
   if itemId = "" then return
-  posTicks = ojSecondsFloatToTicks(currentPositionSeconds())
+  posTicks = ojSecondsFloatToTicks(seekPlace())
   paused = false
   if kind = "progress" then paused = isVideoPaused()
   body = ojPlaybackBody(itemId, ojStr(ojField(m.reportInfo, "mediaSourceId", "")), ojStr(ojField(m.reportInfo, "playSessionId", "")), posTicks, paused)
+  if m.direct then body.AddReplace("PlayMethod", "DirectPlay")
   if m.tracks <> invalid then
     if m.audioIndex >= 0 then body.AddReplace("AudioStreamIndex", m.audioIndex)
     if m.subtitleIndex >= 0 then body.AddReplace("SubtitleStreamIndex", m.subtitleIndex)
@@ -816,8 +835,26 @@ sub sendReport(kind)
   else if kind = "stopped" then
     path = "/Sessions/Playing/Stopped"
   end if
-  req = ojRequestTo(ojStr(ojField(m.reportInfo, "server", "")), ojStr(ojField(m.reportInfo, "token", "")), "POST", path, invalid, body)
-  startTask(req, "report")
+  server = ojStr(ojField(m.reportInfo, "server", ""))
+  token = ojStr(ojField(m.reportInfo, "token", ""))
+  req = ojRequestTo(server, token, "POST", path, invalid, body)
+  req.timeout = 8000
+  entry = { "kind": kind, "req": req, "extra": {} }
+  if kind = "stopped" then
+    m.global.ojSaving = m.global.ojSaving + 1
+    uid = ojStr(ojField(m.sess, "userId", ""))
+    if uid <> "" then
+      entry.extra.place = { "server": server, "token": token, "userId": uid, "itemId": itemId, "ticks": posTicks, "length": videoLength(), "at": CreateObject("roDateTime").ToISOString() }
+    end if
+  end if
+  ' One at a time and in order: an older place must not arrive after a newer one.
+  waiting = []
+  for each r in m.reports
+    if r.kind <> "progress" then waiting.Push(r)
+  end for
+  waiting.Push(entry)
+  m.reports = waiting
+  pumpReports()
 end sub
 
 sub onTick()
@@ -832,7 +869,7 @@ sub onTick()
   waitForSubtitle()
   if m.menuKind = "info" then drawInfo()
   updatePollerStatus()
-  if ojStr(m.video.state) = "playing" and (m.tickCount - m.lastProgressTick) >= 10 then
+  if ojStr(m.video.state) = "playing" and (m.tickCount - m.lastProgressTick) >= 5 then
     m.lastProgressTick = m.tickCount
     sendReport("progress")
   end if
@@ -843,13 +880,30 @@ sub watchStream()
   st = ojStr(m.video.state)
   if st = "playing" then
     m.stallTicks = 0
-    if ojNum(m.video.position, 0) > 0 then m.lastGoodSec = m.video.position
+    at = ojNum(m.video.position, 0)
+    if at > 0 and m.loadStartSec > 5 and at < m.loadStartSec - 15 then
+      ' The stream opened at its beginning instead of the place it was asked for.
+      target = m.loadStartSec
+      m.loadStartSec = 0
+      m.landed = { at: target, clock: CreateObject("roTimespan") }
+      m.video.seek = target
+    else if at > 0 then
+      m.loadStartSec = 0
+      m.lastGoodSec = seekPlace()
+    end if
     ' A minute of normal playback earns a fresh set of retries.
     m.goodTicks = m.goodTicks + 1
     if m.goodTicks >= 60 then m.attempt = 0
+    if m.goodTicks >= m.line.wait then
+      m.goodTicks = 0
+      tryBetter()
+    end if
   else if st = "buffering" then
+    ' Only a stop in the middle counts, not the start or a jump.
+    if m.stallTicks = 0 and m.goodTicks > 3 then noteStall(false)
     m.goodTicks = 0
     m.stallTicks = m.stallTicks + 1
+    if m.stallTicks = 12 then noteStall(true)
     if m.stallTicks >= 45 then
       m.stallTicks = 0
       recover("the stream stopped arriving")
@@ -893,13 +947,12 @@ end function
 sub showOverlay()
   if not m.overlayVisible then
     m.focusArea = "bar"
-    m.buttonPos = 2
+    m.buttonId = "play"
   end if
   m.overlayVisible = true
   m.controls.visible = true
   accent = ojThemesUi()[ojThemeIndex()].c[1]
   m.fill.color = accent
-  m.overlayState.color = accent
   m.overlayToast.color = accent
   m.hideTimer.control = "stop"
   m.hideTimer.control = "start"
@@ -921,55 +974,42 @@ sub onHideTimer()
   hideOverlay()
 end sub
 
+' Playing on the left, choices on the right, small enough to see the film.
 sub buildButtons()
-  playText = "Pause"
-  if ojStr(m.video.state) = "paused" then playText = "Play"
-  defs = [{ id: "restart", text: "Restart" }, { id: "back", text: "-10s" }, { id: "play", text: playText }, { id: "fwd", text: "+10s" }]
-  if m.queue.Count() > 0 or (m.mode = "client" and not m.top.inSync and ojItemType(m.currentItem) = "Episode") then defs.Push({ id: "next", text: "Next" })
-  if m.tracks <> invalid then
-    if m.tracks.audio.Count() > 0 then defs.Push({ id: "audio", text: "Audio" })
-    if m.reportEnabled or m.tracks.subs.Count() > 1 then defs.Push({ id: "subs", text: "Subtitles" })
-    defs.Push({ id: "video", text: "Video" })
-  end if
-  defs.Push({ id: "info", text: "Info" })
-  ' Stay on the same button when the row changes.
-  if m.buttonPos < m.buttons.Count() then
-    for i = 0 to defs.Count() - 1
-      if defs[i].id = m.buttons[m.buttonPos].id then
-        m.buttonPos = i
-        exit for
-      end if
-    end for
-  end if
-  m.buttons = defs
-  if m.buttonPos >= defs.Count() then m.buttonPos = 2
-  m.buttonRow.removeChildrenIndex(m.buttonRow.getChildCount(), 0)
-  w = Int((1200 - (defs.Count() - 1) * 10) / defs.Count())
-  if w > 160 then w = 160
-  for i = 0 to defs.Count() - 1
-    focused = (m.focusArea = "buttons" and i = m.buttonPos)
-    addBox(m.buttonRow, i * (w + 10), 0, w, 52, defs[i].text, focused)
+  play = { id: "play", icon: "pause", text: "Pause" }
+  if ojStr(m.video.state) = "paused" then play = { id: "play", icon: "play_arrow", text: "Play" }
+  defs = []
+  if m.prevEpisode <> invalid then defs.Push({ id: "prev", icon: "skip_previous", text: "Previous episode" })
+  defs.Push({ id: "restart", icon: "replay", text: "Start over" })
+  defs.Push({ id: "back", icon: "replay_10", text: "Back 10 seconds" })
+  defs.Push(play)
+  defs.Push({ id: "fwd", icon: "forward_10", text: "Forward 10 seconds" })
+  if m.nextEpisode <> invalid or m.queue.Count() > 0 then defs.Push({ id: "next", icon: "skip_next", text: "Next episode" })
+  x = 44
+  for each d in defs
+    d.x = x
+    x = x + 66
   end for
-end sub
-
-sub addBox(parent, x, y, w, h, text, focused)
-  card = parent.createChild("Rectangle")
-  card.translation = [x, y]
-  card.width = w
-  card.height = h
-  card.color = "0x2A3350FF"
-  label = card.createChild("Label")
-  label.width = w
-  label.height = h
-  label.horizAlign = "center"
-  label.vertAlign = "center"
-  label.font = "font:SmallBoldSystemFont"
-  label.color = "0xFFFFFFFF"
-  label.text = text
-  if focused then
-    card.color = "0xFFFFFFFF"
-    label.color = "0x101828FF"
+  right = []
+  if m.tracks <> invalid then
+    if m.tracks.audio.Count() > 0 then right.Push({ id: "audio", icon: "audiotrack", text: "Audio" })
+    if m.reportEnabled or m.tracks.subs.Count() > 1 then right.Push({ id: "subs", icon: "subtitles", text: "Subtitles" })
+    right.Push({ id: "video", icon: "high_quality", text: "Quality" })
   end if
+  right.Push({ id: "info", icon: "info", text: "Info" })
+  x = 1236 + 14 - right.Count() * 66
+  for each d in right
+    d.x = x
+    x = x + 66
+  end for
+  defs.Append(right)
+  m.buttons = defs
+  if buttonAt() < 0 then m.buttonId = "play"
+  look = { back: "0xFFFFFF38", ink: "0xFFFFFFFF", onBack: "0xFFFFFFFF", onInk: "0x101014FF" }
+  ojEmpty(m.buttonRow)
+  for each d in defs
+    ojButton(m.buttonRow, d.x, 0, d.icon, d.text, m.focusArea = "buttons" and d.id = m.buttonId, false, look)
+  end for
 end sub
 
 sub updateOverlay()
@@ -979,13 +1019,6 @@ sub updateOverlay()
   dur = ojNum(m.video.duration, 0)
   m.overlayPos.text = ojFormatTime(cur)
   st = ojStr(m.video.state)
-  note = ""
-  if st = "paused" then
-    note = "Paused"
-  else if st = "buffering" then
-    note = "Buffering"
-  end if
-  m.overlayState.text = note
   m.overlaySub.text = m.subline
   m.overlayClock.text = ojClock(0)
   ratio = 0.0
@@ -997,15 +1030,20 @@ sub updateOverlay()
     left = "-" + ojFormatTime(dur - cur)
     ends = "Ends at " + ojClock(dur - cur)
   end if
+  if st = "paused" then
+    ends = "Paused"
+  else if st = "buffering" then
+    ends = "Buffering"
+  end if
   m.overlayLeft.text = left
   m.overlayEnds.text = ends
-  m.fill.width = 980 * ratio
-  size = 16
-  if m.focusArea = "bar" then size = 26
+  m.fill.width = 960 * ratio
+  size = 14
+  if m.focusArea = "bar" then size = 24
   m.knob.width = size
   m.knob.height = size
-  m.knob.translation = [150 + 980 * ratio - size / 2, 581 - size / 2]
-  drawSeek(150 + 980 * ratio)
+  m.knob.translation = [160 + 960 * ratio - size / 2, 575 - size / 2]
+  drawSeek(160 + 960 * ratio)
 end sub
 
 sub showToast(text)
@@ -1061,64 +1099,35 @@ function isCurrentVideoChoice(choice)
   return choice.id = ojStr(m.quality)
 end function
 
-sub startPanel(heading)
-  m.menu.removeChildrenIndex(m.menu.getChildCount(), 0)
-  back = m.menu.createChild("Rectangle")
-  back.width = 500
-  back.height = 720
-  back.color = "0x0B1020F2"
-  addText(m.menu, 30, 40, 440, 44, heading, "font:LargeBoldSystemFont", "0xFFFFFFFF")
-end sub
-
-function addText(parent, x, y, w, h, text, font, color)
-  label = parent.createChild("Label")
-  label.translation = [x, y]
-  label.width = w
-  label.height = h
-  label.font = font
-  label.color = color
-  label.text = text
-  return label
-end function
-
 sub drawMenu()
-  names = { audio: "Audio", subs: "Subtitles", video: "Video", found: "Found: " + ojLanguageName(m.subLanguage), language: "Language" }
-  startPanel(names[m.menuKind])
-  rows = 9
-  first = m.menuPos - 4
-  if first > m.menuItems.Count() - rows then first = m.menuItems.Count() - rows
-  if first < 0 then first = 0
-  last = first + rows - 1
-  if last > m.menuItems.Count() - 1 then last = m.menuItems.Count() - 1
-  for i = first to last
-    chosen = (i = m.menuCurrent)
-    if m.menuKind = "video" then chosen = isCurrentVideoChoice(m.videoChoices[i])
-    text = m.menuItems[i]
-    if chosen then text = "● " + text
-    addBox(m.menu, 20, 110 + (i - first) * 60, 460, 54, text, i = m.menuPos)
-  end for
-  addText(m.menu, 30, 672, 440, 28, "OK: choose    Back: close", "font:SmallSystemFont", "0x8FA0C4FF")
-  m.menu.visible = true
+  names = { audio: "Audio", subs: "Subtitles", video: "Quality", found: "Found: " + ojLanguageName(m.subLanguage), language: "Language" }
+  marked = m.menuCurrent
+  if m.menuKind = "video" then
+    for i = 0 to m.videoChoices.Count() - 1
+      if isCurrentVideoChoice(m.videoChoices[i]) then marked = i
+    end for
+  end if
+  ojPanel(m.menu, names[m.menuKind], m.menuItems, m.menuPos, marked)
 end sub
 
 sub drawInfo()
-  startPanel("Info")
+  ojPanel(m.menu, "Info", [], 0, -1)
   overview = ""
   if m.currentItem <> invalid then overview = ojStr(ojField(m.currentItem, "Overview", ""))
   if overview = "" then overview = m.title
-  about = addText(m.menu, 30, 100, 440, 190, overview, "font:SmallSystemFont", "0xD8E0F2FF")
+  about = ojText(m.menu, 30, 100, 380, 200, overview, "font:SmallSystemFont", "0xE4E4EAFF")
   about.wrap = true
   lines = infoLines()
   for i = 0 to lines.Count() - 1
-    addText(m.menu, 30, 306 + i * 58, 440, 24, lines[i].name, "font:SmallestSystemFont", "0x8FA0C4FF")
-    addText(m.menu, 30, 328 + i * 58, 440, 30, lines[i].value, "font:SmallBoldSystemFont", "0xFFFFFFFF")
+    ojText(m.menu, 30, 316 + i * 56, 380, 24, lines[i].name, "font:SmallestSystemFont", "0x9A9AA5FF")
+    ojText(m.menu, 30, 337 + i * 56, 380, 30, lines[i].value, "font:SmallBoldSystemFont", "0xFFFFFFFF")
   end for
-  m.menu.visible = true
 end sub
 
 function infoLines()
   lines = []
-  playing = ojQualityLevels()[m.quality].label
+  playing = ojQualityLevels()[qualityLevel()].label
+  if m.quality = 0 and m.line.level > 0 then playing = "Automatic: " + playing
   if m.direct then playing = "Original file"
   info = m.video.streamInfo
   if info <> invalid then
@@ -1188,6 +1197,10 @@ sub chooseMenuItem()
     useTracks({ sourceId: m.videoChoices[i].id })
   else
     m.quality = ojInt(m.videoChoices[i].id, 0)
+    m.line.picked = m.quality
+    m.line.level = 0
+    m.line.wait = 150
+    m.noDirect = false
   end if
   closeMenu()
   m.attempt = 0
@@ -1486,9 +1499,10 @@ end function
 
 sub drawSeek(x)
   m.seekBox.visible = (m.seek <> invalid)
+  m.overlayTitle.visible = (m.seek = invalid)
+  m.overlaySub.visible = (m.seek = invalid)
   m.seekHint.text = ""
   if m.seek = invalid then
-    if m.focusArea = "bar" then m.seekHint.text = "Left and Right: move along the time bar"
     return
   end if
   s = m.seek
@@ -1504,7 +1518,7 @@ sub drawSeek(x)
   left = x - 140
   if left < 40 then left = 40
   if left > 960 then left = 960
-  m.seekBox.translation = [left, 500]
+  m.seekBox.translation = [left, 498]
 end sub
 
 sub doSeekTo(target)
@@ -1520,10 +1534,15 @@ sub doSeekTo(target)
     if not m.top.noSocket then return
   end if
   m.landed = { at: t, clock: CreateObject("roTimespan") }
+  m.lastGoodSec = t
+  m.loadStartSec = 0
+  m.quietUntil = m.tickCount + 12
+  m.goodTicks = 0
+  ' The server hears about the new place in two seconds, not at the next regular time.
+  m.lastProgressTick = m.tickCount - 3
   m.video.seek = t
   showOverlay()
 end sub
-
 
 sub stopAndExit()
   if m.stopping then return
@@ -1655,8 +1674,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
       end if
     else if k = "left" or k = "right" then
       if m.focusArea = "buttons" then
-        if k = "left" and m.buttonPos > 0 then m.buttonPos = m.buttonPos - 1
-        if k = "right" and m.buttonPos < m.buttons.Count() - 1 then m.buttonPos = m.buttonPos + 1
+        at = buttonAt()
+        if k = "left" and at > 0 then m.buttonId = m.buttons[at - 1].id
+        if k = "right" and at < m.buttons.Count() - 1 then m.buttonId = m.buttons[at + 1].id
       else if m.focusArea = "bar" then
         if k = "left" then pressSeek(-1, true) else pressSeek(1, true)
       end if
@@ -1668,7 +1688,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
       else if m.focusArea = "bar" then
         togglePause()
       else
-        id = m.buttons[m.buttonPos].id
+        id = m.buttonId
         if id = "back" then
           pressSeek(-1, false)
         else if id = "play" then
@@ -1677,12 +1697,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
           pressSeek(1, false)
         else if id = "restart" then
           doSeekTo(0)
-        else if id = "next" then
-          clearSeek()
-          m.video.control = "stop"
-          stopEncoding()
-          hideOverlay()
-          handleFinished()
+        else if id = "next" or id = "prev" then
+          leaveFor(id)
           return true
         else
           openMenu(id)
@@ -1739,3 +1755,153 @@ sub onSyncCommand()
   end if
   m.fromSync = false
 end sub
+
+' How long the title is: the server knows it even when the stream broke off.
+function videoLength()
+  length = 0
+  if m.currentItem <> invalid then length = ojTicksToSeconds(ojField(m.currentItem, "RunTimeTicks", 0))
+  if length <= 0 then length = ojNum(m.video.duration, 0)
+  return length
+end function
+
+' The connection broke and the video took that for its end: go on in the same place.
+sub goOnAfterBreak()
+  ojLog("stopped early at " + ojStr(m.lastGoodSec))
+  m.attempt = m.attempt + 1
+  if m.attempt > 4 then
+    failPlayback("The connection to the server broke.")
+  else if m.reportEnabled then
+    playFrom(m.lastGoodSec)
+  else
+    startVideo(m.currentUrl, m.title, m.lastGoodSec)
+  end if
+end sub
+
+' The step in use: the chosen one, or where automatic is now.
+function qualityLevel()
+  if m.quality > 0 then return m.quality
+  return m.line.level
+end function
+
+' Automatic quality: twice out of video within two minutes, or once for long, means
+' the connection is too slow for this step.
+sub noteStall(long)
+  if m.quality > 0 or not m.reportEnabled or m.tickCount < m.quietUntil then return
+  if not long then
+    m.stalls.Push(m.tickCount)
+    if m.stalls.Count() < 2 then return
+    if m.tickCount - m.stalls[m.stalls.Count() - 2] > 120 then return
+  end if
+  levels = ojQualityLevels()
+  if m.line.level >= levels.Count() - 1 then return
+  rate = sourceRate()
+  m.line.level = m.line.level + 1
+  ' A step that is not less than the file helps nobody.
+  while m.line.level < levels.Count() - 1 and levels[m.line.level].bitrate > rate * 0.8
+    m.line.level = m.line.level + 1
+  end while
+  m.line.wait = m.line.wait * 2
+  if m.line.wait > 1200 then m.line.wait = 1200
+  playFrom(m.lastGoodSec)
+  showToast("Slow connection. Now " + levels[m.line.level].label)
+end sub
+
+' After a calm while there may be room for a better picture again.
+sub tryBetter()
+  if m.quality > 0 or m.line.level = 0 or m.top.inSync then return
+  levels = ojQualityLevels()
+  rate = sourceRate()
+  up = m.line.level - 1
+  if levels[up].bitrate >= rate then up = 0
+  need = levels[up].bitrate
+  if need = 0 then need = rate
+  info = m.video.streamInfo
+  if info <> invalid then
+    speed = ojNum(ojField(info, "measuredBitrate", 0), 0)
+    if speed > 0 and speed < need * 1.4 then return
+  end if
+  m.line.level = up
+  playFrom(seekPlace())
+end sub
+
+function sourceRate()
+  rate = 0
+  if m.tracks <> invalid and m.tracks.source <> invalid then rate = ojNum(ojField(m.tracks.source, "Bitrate", 0), 0)
+  if rate <= 0 then rate = 20000000
+  return rate
+end function
+
+' Whether this Roku says it can show an HEVC video.
+function playsHevc(s) as boolean
+  if LCase(ojStr(ojField(s, "Codec", ""))) <> "hevc" then return false
+  ' Dolby Vision without an ordinary picture inside gets wrong colors.
+  if UCase(ojStr(ojField(s, "VideoRangeType", ""))) = "DOVI" then return false
+  ask = { "Codec": "hevc", "Profile": "main" }
+  if ojInt(ojField(s, "BitDepth", 8), 8) > 8 then ask["Profile"] = "main 10"
+  if ojInt(ojField(s, "Width", 0), 0) > 1920 then ask["Level"] = "5.1"
+  can = CreateObject("roDeviceInfo").CanDecodeVideo(ask)
+  if can = invalid then return false
+  return can.Result = true
+end function
+
+' Says where this title was left, once, before another one starts.
+sub closing()
+  if m.playingReported then sendReport("stopped")
+  stopEncoding()
+  m.playingReported = false
+  m.leaving = true
+end sub
+
+' The next or previous title, by its button.
+sub leaveFor(which)
+  clearSeek()
+  resetSkip()
+  closing()
+  m.video.control = "stop"
+  hideOverlay()
+  if which = "prev" then
+    playEpisode(m.prevEpisode, ojItemPositionTicks(m.prevEpisode))
+  else if m.queue.Count() > 0 then
+    m.attempt = 0
+    playQueued()
+  else
+    playEpisode(m.nextEpisode, ojItemPositionTicks(m.nextEpisode))
+  end if
+end sub
+
+sub playEpisode(episode, ticks)
+  m.attempt = 0
+  showMessage("Loading...")
+  fetchItemForPlayback(ojStr(episode.Id), ojStr(ojField(episode, "Name", "Episode")), ticks)
+end sub
+
+' Which episodes are around this one, for the buttons and for going on at the end.
+sub fetchNeighbours()
+  if m.mode <> "client" or m.top.inSync or ojItemType(m.currentItem) <> "Episode" then return
+  series = ojStr(ojField(m.currentItem, "SeriesId", ""))
+  if series = "" then return
+  params = { "userId": ojStr(m.sess.userId), "isMissing": "false", "enableImages": "false" }
+  startTask(ojApiRequest(m.sess, "GET", "/Shows/" + series + "/Episodes", params, invalid), "around")
+end sub
+
+sub handleNeighbours(task)
+  if task.ok <> true then return
+  found = ojNeighbours(ojParseItems(ojParseJson(task.response)), m.itemId)
+  m.prevEpisode = found.before
+  m.nextEpisode = found.after
+  if m.overlayVisible then buildButtons()
+end sub
+
+sub pumpReports()
+  if m.reporting <> "" or m.reports.Count() = 0 then return
+  r = m.reports.Shift()
+  m.reporting = r.kind
+  startTask(r.req, "report", r.extra)
+end sub
+
+function buttonAt() as integer
+  for i = 0 to m.buttons.Count() - 1
+    if m.buttons[i].id = m.buttonId then return i
+  end for
+  return -1
+end function

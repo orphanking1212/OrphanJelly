@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:orphanjelly/core/api/device_identity.dart';
+import 'package:orphanjelly/core/shuffle.dart';
 import 'package:orphanjelly/core/storage/session_storage.dart';
 import 'package:orphanjelly/main.dart' as app;
 import 'package:orphanjelly/ui/fullscreen.dart' show isMobile;
@@ -126,6 +127,25 @@ void main() {
       return text.isEmpty ? null : jsonDecode(text);
     }
 
+    final login = await api('POST', '/Users/AuthenticateByName', {'Username': user, 'Pw': user});
+    auth = '$auth, Token="${login['AccessToken']}"';
+    // The rows get a new order at every start. This walk needs one with the film it looks for in front.
+    final films = {for (final f in (await api('GET', '/Items?recursive=true&includeItemTypes=Movie'))['Items'] as List) '${f['Id']}': '${f['Name']}'};
+    void copperFirst() {
+      for (var n = 1; n < 5000; n++) {
+        Shuffle.seed = n;
+        if (films[Shuffle.of(films.keys, (id) => id).first] == 'Copper Moon') return;
+      }
+    }
+    copperFirst();
+    // Below the rows of a full library.
+    Future<bool> reveal(Finder f) async {
+      for (var i = 0; i < 6 && !await until(() => seen(f), i == 0 ? 10 : 2); i++) {
+        await t.dragFrom(Offset(t.view.physicalSize.width / t.view.devicePixelRatio / 2, 400), const Offset(0, -300));
+      }
+      return seen(f);
+    }
+
     // ---- setup
     final started = DateTime.now().toUtc();
     await app.main();
@@ -175,7 +195,7 @@ void main() {
     }
     check('asks who is watching', await until(() => seen(find.byKey(const Key('who-me'))) && seen(find.byKey(const Key('who-kids'))), 30));
     await go(find.byKey(const Key('who-me')), () => !seen(find.byKey(const Key('who-me'))));
-    check('home shows the films', await until(() => seen(find.textContaining('Copper Moon')), 30));
+    check('home shows the films', await until(() => seen(find.text('Continue Watching')) || seen(find.textContaining('Copper Moon')), 30) && await reveal(find.textContaining('Copper Moon')));
     if (failed.isNotEmpty) {
       // ignore: avoid_print
       print('     on screen: ${find.byType(Text).evaluate().map((e) => (e.widget as Text).data).toList()}');
@@ -185,8 +205,6 @@ void main() {
     check('no requests tab without Seerr', !seen(find.textContaining(RegExp(r'^(Movie )?Orphanage$'))));
 
     // ---- playing, driven from the server like a phone would
-    final login = await api('POST', '/Users/AuthenticateByName', {'Username': user, 'Pw': user});
-    auth = '$auth, Token="${login['AccessToken']}"';
     Map? me;
     Future<bool> session() async {
       final all = (await api('GET', '/Sessions') as List).cast<Map>();
@@ -240,8 +258,8 @@ void main() {
       await controls();
       for (final (what, f) in [
         ('info', find.byTooltip('Playback info')),
-        ('download', find.byTooltip('Download')),
-        ('mini player', find.byTooltip('Mini player')),
+        if (!isMobile) ('download', find.byTooltip('Download')),
+        if (!isMobile) ('mini player', find.byTooltip('Mini player')),
         ('polish and voice', find.byTooltip('Video polish & voice mode')),
         ('cast', find.byIcon(Icons.cast)),
         ('sound track', find.byIcon(Icons.audiotrack)),
@@ -249,6 +267,16 @@ void main() {
       ]) {
         await controls();
         check('player has: $what', await until(() => seen(f), 4));
+      }
+      if (isMobile && !DeviceIdentity.isTv) {
+        await controls();
+        double x(Finder f) => seen(f) ? t.getCenter(f.first).dx : -1;
+        bool inOrder(List<Finder> row) {
+          final at = [for (final f in row) x(f)];
+          return !at.contains(-1) && [for (var i = 1; i < at.length; i++) at[i] > at[i - 1]].every((ok) => ok);
+        }
+        check('phone buttons at the top are in order', inOrder([find.byIcon(Icons.arrow_back), find.byIcon(Icons.info_outline), find.byIcon(Icons.audiotrack), find.byIcon(Icons.auto_fix_high), find.byIcon(Icons.groups), find.byIcon(Icons.cast)]));
+        check('phone buttons at the bottom are in order', inOrder([find.byTooltip('Pause').or(find.byTooltip('Play')).last, find.byIcon(Icons.subtitles), find.byIcon(Icons.picture_in_picture_alt)]));
       }
       // The buttons fade out by themselves; on a slow machine the click can come too late and hit the video, which pauses it.
       Future<bool> polish() async {
@@ -319,6 +347,7 @@ void main() {
       await api('DELETE', '/UserPlayedItems/${f['Id']}');
     }
     // The phone may still be turning back when the first tap comes.
+    await reveal(find.text('Copper Moon'));
     await go(find.text('Copper Moon'), () => seen(find.text('Mark as played')) || seen(find.text('Mark as unplayed')));
     check('title page has favorite and watched', await until(() => seen(find.text('Add to favorites')) && seen(find.text('Mark as played'))));
     await tap(find.text('Add to favorites'));

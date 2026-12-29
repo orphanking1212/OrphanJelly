@@ -85,7 +85,8 @@ Type `coper mon` and find *Copper Moon*. Titles appear while you type, mistakes 
 | Request movies (Seerr, optional) | ✅ | ✅ | ✅ with the helper | ✅ |
 | Skip intros, recaps and credits | ✅ | ✅ | ✅ | ✅ |
 | Favorites, mark as watched | ✅ | ✅ | ✅ | ✅ |
-| Next episode by itself | ✅ | ✅ | ✅ | ✅ |
+| Next episode by itself, buttons for the next and the previous one | ✅ | ✅ | ✅ | ✅ |
+| Quality that follows your connection, or stays where you set it | ✅ | ✅ | ✅ | ✅ |
 | Find subtitles online | ✅ | ✅ | ✅ | ✅ |
 | 15 themes | ✅ | ✅ | ✅ | ✅ |
 | Build your own home screen | ✅ | ✅ | ✅ | – |
@@ -144,4 +145,4 @@ flutter analyze && flutter test     # check it
 
 ## Licence
 
-[GPL-3.0](LICENSE). You may use, change and share it, as long as your version stays open too. The video player inside is [mpv](https://mpv.io) with [FFmpeg](https://ffmpeg.org), through [media_kit](https://github.com/media-kit/media-kit). Film and brand names belong to their owners. OrphanJelly is not affiliated with Jellyfin or any streaming service.
+[GPL-3.0](LICENSE). You may use, change and share it, as long as your version stays open too. The video player inside is [mpv](https://mpv.io) with [FFmpeg](https://ffmpeg.org), through [media_kit](https://github.com/media-kit/media-kit). The button icons are Google's [Material Icons](https://fonts.google.com/icons) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), saved as pictures for the TV apps. Film and brand names belong to their owners. OrphanJelly is not affiliated with Jellyfin or any streaming service.

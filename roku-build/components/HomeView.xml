@@ -3,6 +3,7 @@
   <script type="text/brightscript" uri="HomeView.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_watch.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_kids.brs" />
   <interface>
     <field id="activate" type="assocarray" alwaysNotify="true" />

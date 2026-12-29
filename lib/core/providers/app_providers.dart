@@ -98,6 +98,37 @@ class SessionNotifier extends Notifier<Session?> {
 final sessionProvider =
     NotifierProvider<SessionNotifier, Session?>(SessionNotifier.new);
 
+/// Looks for the server at its other address when [failed] stopped answering,
+/// and moves the whole app there.
+Future<String?> findServerAgain(ProviderContainer app, String failed) {
+  final s = app.read(sessionProvider);
+  final p = app.read(selectedProfileProvider);
+  if (s == null || p == null) return Future.value();
+  // Another request already found it.
+  if (s.baseUrl != failed) return Future.value(s.baseUrl);
+  return _looking ??= () async {
+    try {
+      final r = await app.read(apiProvider).resolve(p, ConnMode.auto);
+      if (r.url == failed) return r.url;
+      final now = app.read(sessionProvider);
+      if (now == null || now.token != s.token) return null;
+      app.read(sessionProvider.notifier).set(Session(
+            baseUrl: r.url,
+            token: s.token,
+            userId: s.userId,
+            userName: s.userName,
+          ));
+      return r.url;
+    } catch (_) {
+      return null;
+    } finally {
+      _looking = null;
+    }
+  }();
+}
+
+Future<String?>? _looking;
+
 // ---- libraries for home screen ----
 final librariesProvider =
     FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {

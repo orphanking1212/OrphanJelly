@@ -2,7 +2,7 @@ name: xbox
 # Builds the native Xbox app and tries it on Windows, which runs the same kind of app; publishes nothing.
 on:
   push:
-    branches: ['native-apps']
+    branches: ['native-apps', 'release-*']
     paths: ['xbox/**', 'lib/**', 'packages/**', 'web/**', 'browser/**', '.github/workflows/xbox.yml']
 jobs:
   page:

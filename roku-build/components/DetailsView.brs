@@ -1,10 +1,7 @@
 sub init()
-  m.title = m.top.findNode("title")
-  m.meta = m.top.findNode("meta")
-  m.overview = m.top.findNode("overview")
-  m.status = m.top.findNode("status")
-  m.list = m.top.findNode("list")
-  m.hint = m.top.findNode("hint")
+  for each id in ["title", "series", "meta", "overview", "status", "acts", "rows", "panel", "keys", "cast", "hint"]
+    m[id] = m.top.findNode(id)
+  end for
   m.sess = invalid
   m.itemId = ""
   m.item = invalid
@@ -13,12 +10,16 @@ sub init()
   m.episodes = []
   m.more = []
   m.actions = []
+  m.actId = "play"
+  m.onRows = false
+  m.firstTile = ""
   m.tasks = []
   m.reqSeq = 0
   m.trail = []
   m.found = []
-  m.focusAt = 0
   m.pickKind = ""
+  m.pickAt = 0
+  m.pickChoices = []
   m.subLanguage = ""
   m.subTries = 0
   m.subFor = ""
@@ -26,8 +27,14 @@ sub init()
   m.subTimer.duration = 3
   m.subTimer.repeat = true
   m.subTimer.observeField("fire", "onSubTimer")
+  m.rows.drawFocusFeedback = false
+  m.rows.rowLabelFont = "font:SmallBoldSystemFont"
+  m.rows.variableWidthItems = [true, true]
+  m.rows.vertFocusAnimationStyle = "fixedFocus"
+  m.rows.rowFocusAnimationStyle = "floatingFocus"
   clearPicks()
-  m.list.observeField("itemSelected", "onItemSelected")
+  m.rows.observeField("rowItemSelected", "onTileSelected")
+  m.rows.observeField("rowItemFocused", "onTileFocused")
   m.top.observeField("activate", "onActivate")
 end sub
 
@@ -42,14 +49,13 @@ sub clearPicks()
 end sub
 
 sub onActivate()
-  m.list.focusBitmapBlendColor = ojThemesUi()[ojThemeIndex()].c[1]
   payload = m.top.activate
   if payload = invalid then payload = {}
   if ojField(payload, "returning", false) = true and m.itemId <> "" then
     ' Back from the player: same page, with fresh watched state.
     if ojIsLoggedIn(m.sess) then
-      m.pickKind = ""
-      m.list.setFocus(true)
+      closePanel()
+      takeFocus()
       fetchItem()
       return
     end if
@@ -76,19 +82,21 @@ sub clearPage()
   m.episodes = []
   m.more = []
   m.actions = []
-  m.focusAt = 0
-  m.pickKind = ""
-  m.title.text = ""
-  m.meta.text = ""
-  m.top.findNode("art").uri = ""
-  m.top.findNode("cast").text = ""
-  chips = m.top.findNode("chips")
-  chips.removeChildrenIndex(chips.getChildCount(), 0)
-  m.top.findNode("backdrop").uri = ""
-  m.overview.text = ""
+  m.actId = "play"
+  m.onRows = false
+  m.firstTile = ""
+  closePanel()
+  for each id in ["title", "series", "meta", "overview", "cast", "hint"]
+    m[id].text = ""
+  end for
+  for each id in ["still", "poster", "backdrop"]
+    m.top.findNode(id).uri = ""
+  end for
   m.status.text = "Loading details..."
-  m.list.content = invalid
-  m.list.visible = false
+  ojEmpty(m.acts)
+  m.rows.content = invalid
+  m.rows.visible = false
+  takeFocus()
 end sub
 
 ' Opens another item on this page. Back returns to the one before it.
@@ -133,6 +141,7 @@ sub startTask(req, tag)
   task.headers = h
   task.body = ojStr(ojField(req, "body", ""))
   task.timeout = ojInt(ojField(req, "timeout", 15000), 15000)
+  task.afterSave = true
   task.observeField("done", "onTaskDone")
   m.tasks.Push(task)
   task.control = "RUN"
@@ -201,32 +210,28 @@ sub handleItem(task)
   end if
   m.item = data
   m.itemId = ojStr(ojField(data, "Id", m.itemId))
-  renderHeader(data)
   if m.tracksFor <> m.itemId then
     clearPicks()
     m.tracksFor = m.itemId
     m.tracks = ojTracks(data, "")
   end if
   m.status.text = ""
-  m.seasons = []
-  m.episodes = []
   t = ojItemType(data)
   if (t = "Movie" or t = "Series") and m.more.Count() = 0 then
     params = { "userId": ojStr(m.sess.userId), "limit": 12, "fields": "Overview" }
     startTask(ojApiRequest(m.sess, "GET", "/Items/" + m.itemId + "/Similar", params, invalid), "more " + m.itemId)
   end if
+  backdrop = m.itemId
+  if t = "Episode" and ojStr(data.SeriesId) <> "" then backdrop = data.SeriesId
+  m.top.findNode("backdrop").uri = ojMakeUrl(m.sess.server, "/Items/" + backdrop + "/Images/Backdrop", { "maxWidth": "1280" })
+  m.top.findNode("shade").color = ojThemesUi()[ojThemeIndex()].c[0] - &h30
+  drawPage()
   if t = "Series" then
-    buildActionList(data)
-    fetchSeasons(ojStr(ojField(data, "Id", "")))
+    fetchSeasons(m.itemId)
   else if t = "Season" then
-    buildActionList(data)
-    fetchEpisodes("", ojStr(ojField(data, "Id", "")))
+    fetchEpisodes("", m.itemId)
   else if t = "BoxSet" then
-    buildActionList(data)
-    fetchChildren(ojStr(ojField(data, "Id", "")))
-  else
-    buildActionList(data)
-    rebuildList()
+    fetchChildren(m.itemId)
   end if
 end sub
 
@@ -237,124 +242,106 @@ function ojLength(ticks) as string
   return Int(mins / 60).ToStr() + "h " + (mins mod 60).ToStr() + "m"
 end function
 
-sub renderHeader(data)
-  name = ojStr(ojField(data, "Name", "Untitled"))
+' The text belongs to the title of the page, or to the tile under the cursor.
+sub renderHeader()
+  data = chosenTile()
+  if data = invalid then data = m.item
+  if data = invalid then return
   kind = ojItemType(data)
   parts = []
-  if kind = "Episode" then
-    name = ojStr(data.SeriesName) + "  ·  " + name
+  episode = (kind = "Episode")
+  m.series.text = ""
+  if episode then
+    m.series.text = ojStr(data.SeriesName)
     parts.Push("Season " + ojStr(data.ParentIndexNumber) + ", Episode " + ojStr(data.IndexNumber))
   end if
-  m.title.text = name
+  m.title.text = ojStr(ojField(data, "Name", "Untitled"))
   if data.ProductionYear <> invalid then parts.Push(data.ProductionYear.ToStr())
   if data.OfficialRating <> invalid then parts.Push(data.OfficialRating)
   if ojLength(data.RunTimeTicks) <> "" then parts.Push(ojLength(data.RunTimeTicks))
   if data.CommunityRating <> invalid then parts.Push("★ " + Left(data.CommunityRating.ToStr(), 3))
+  if ojItemPlayed(data) then parts.Push("✓ Watched")
+  if data.Genres <> invalid then parts.Append(ojFirst(data.Genres, 3))
   m.meta.text = parts.Join("  ·  ")
   overview = ojTrim(ojStr(ojField(data, "Overview", "")))
   if overview = "" then overview = "No description available."
   m.overview.text = overview
 
-  theme = ojThemesUi()[ojThemeIndex()].c
-  chips = m.top.findNode("chips")
-  chips.removeChildrenIndex(chips.getChildCount(), 0)
-  x = 0
-  if data.Genres <> invalid then
-    for each g in data.Genres
-      w = Len(g) * 11 + 30
-      if x + w > 780 then exit for
-      shape = chips.createChild("Rectangle")
-      shape.translation = [x, 0]
-      shape.width = w
-      shape.height = 30
-      shape.color = theme[4]
-      text = chips.createChild("Label")
-      text.translation = [x, 0]
-      text.width = w
-      text.height = 30
-      text.horizAlign = "center"
-      text.vertAlign = "center"
-      text.font = "font:SmallestSystemFont"
-      text.color = theme[2]
-      text.text = g
-      x = x + w + 10
-    end for
-  end if
+  drop = 0
+  if episode then drop = 24
+  m.title.translation = [44, 36 + drop]
+  m.meta.translation = [44, 84 + drop]
+  m.overview.translation = [44, 118 + drop]
 
   cast = []
   directors = []
-  if data.People <> invalid then
-    for each p in data.People
-      if p.Type = "Actor" and cast.Count() < 6 then
-        who = p.Name
-        if ojStr(p.Role) <> "" then who = who + " (" + p.Role + ")"
-        cast.Push(who)
-      else if p.Type = "Director" and directors.Count() < 2 then
-        directors.Push(p.Name)
-      end if
+  if m.item.People <> invalid then
+    for each p in m.item.People
+      if p.Type = "Actor" and cast.Count() < 5 then cast.Push(p.Name)
+      if p.Type = "Director" and directors.Count() < 2 then directors.Push(p.Name)
     end for
   end if
-  extra = []
-  if cast.Count() > 0 then extra.Push("Cast: " + cast.Join(", "))
-  info = []
-  if directors.Count() > 0 then info.Push("Director: " + directors.Join(", "))
-  if data.Studios <> invalid then
-    if data.Studios.Count() > 0 then info.Push("Studio: " + data.Studios[0].Name)
+  names = []
+  if cast.Count() > 0 then names.Push("With " + cast.Join(", "))
+  if directors.Count() > 0 then names.Push("Directed by " + directors.Join(", "))
+  m.cast.text = names.Join("    ")
+  if m.onRows then
+    m.cast.text = ""
+    if episode then m.cast.text = "OK: play    *: about this episode, audio and subtitles"
   end if
-  if info.Count() > 0 then extra.Push(info.Join("    "))
-  m.top.findNode("cast").text = extra.Join(Chr(10))
 
-  art = m.top.findNode("art")
-  if kind = "Episode" then
-    art.width = 350
-    art.height = 197
-    art.uri = ojImageUrl(m.sess, data.Id, 500)
+  still = m.top.findNode("still")
+  poster = m.top.findNode("poster")
+  still.visible = episode
+  poster.visible = not episode
+  if episode then
+    still.uri = ojImageUrl(m.sess, data.Id, 500)
   else
-    art.width = 350
-    art.height = 340
-    art.uri = ojItemPoster(m.sess, data)
+    poster.uri = ojItemPoster(m.sess, data)
   end if
-  m.top.findNode("backdrop").uri = ojMakeUrl(m.sess.server, "/Items/" + data.Id + "/Images/Backdrop", { "maxWidth": "1280" })
-  m.top.findNode("shade").color = theme[0] - &h22
-end sub
-
-sub addSeriesAction(data)
-  if ojStr(ojField(data, "SeriesId", "")) <> "" then addAction("Go to series", "series")
 end sub
 
 sub buildActionList(data)
   m.actions = []
   t = ojItemType(data)
-  posTicks = ojItemPositionTicks(data)
-  posSec = Int(ojNum(posTicks, 0) / 10000000.0)
+  posSec = Int(ojNum(ojItemPositionTicks(data), 0) / 10000000.0)
   if t = "Series" then
-    addAction("Play Next Up", "nextup")
-  else if t <> "Season" and t <> "BoxSet" then
+    addAction("nextup", "play_arrow", "Play next up", true)
+  else if t = "Season" then
+    if m.episodes.Count() > 0 then addAction("playseason", "play_arrow", "Play", true)
+  else if t <> "BoxSet" then
     if posSec > 5 then
-      addAction("Resume from " + ojFormatTime(posSec), "play")
-      addAction("Play from beginning", "play0")
+      addAction("play", "play_arrow", "Resume " + ojFormatTime(posSec), true)
+      addAction("play0", "replay", "Play from the beginning", false)
     else
-      addAction("Play", "play0")
+      addAction("play0", "play_arrow", "Play", true)
     end if
-    if t = "Episode" then addSeriesAction(data)
     if m.tracks <> invalid and m.tracks.source <> invalid then
-      addAction("Video:  " + videoPickLabel(), "pick_video")
-      if m.tracks.audio.Count() > 0 then addAction("Audio:  " + ojChoiceLabel(m.tracks.audio, chosenAudio()), "pick_audio")
-      addAction("Subtitles:  " + ojChoiceLabel(m.tracks.subs, chosenSubtitle()), "pick_subs")
+      if m.tracks.audio.Count() > 0 then addAction("pick_audio", "audiotrack", "Audio: " + ojChoiceLabel(m.tracks.audio, chosenAudio()), false)
+      addAction("pick_subs", "subtitles", "Subtitles: " + ojChoiceLabel(m.tracks.subs, chosenSubtitle()), false)
+      addAction("pick_video", "high_quality", "Quality: " + videoPickLabel(), false)
     end if
   end if
-  if t = "Season" then addSeriesAction(data)
+  if t = "Series" and m.seasons.Count() > 1 then
+    name = "Season"
+    for each s in m.seasons
+      if ojStr(ojField(s, "Id", "")) = m.currentSeasonId then name = ojStr(ojField(s, "Name", "Season"))
+    end for
+    addAction("pick_season", "format_list_bulleted", name, true)
+  end if
+  e = lastEpisode()
+  if e <> invalid then addAction("episode", "info", "About episode " + ojStr(e.IndexNumber) + ", audio and subtitles", false)
+  if (t = "Episode" or t = "Season") and ojStr(ojField(data, "SeriesId", "")) <> "" then addAction("series", "video_library", "Go to series", false)
   if ojItemFavorite(data) then
-    addAction("Remove from favorites", "fav")
+    addAction("fav", "favorite", "Remove from favorites", false)
   else
-    addAction("Add to favorites", "fav")
+    addAction("fav", "favorite_border", "Add to favorites", false)
   end if
   if ojItemPlayed(data) then
-    addAction("Mark as unplayed", "played")
+    addAction("played", "check_circle", "Mark as unplayed", false)
   else
-    addAction("Mark as played", "played")
+    addAction("played", "check_circle_outline", "Mark as played", false)
   end if
-  addAction("Back", "back")
 end sub
 
 function chosenAudio()
@@ -377,52 +364,37 @@ end function
 
 ' ---- choosing tracks before playback
 sub openPicker(kind)
-  if m.pickKind = "" then m.focusAt = m.list.itemFocused
   m.pickKind = kind
   m.pickChoices = []
-  at = 0
   if kind = "season" then
     for each s in m.seasons
       label = ojStr(ojField(s, "Name", "Season"))
       if ojItemPlayed(s) then label = label + "  ·  ✓ Watched"
       m.pickChoices.Push({ id: ojStr(ojField(s, "Id", "")), label: label })
-      if isPicked(m.pickChoices.Peek()) then at = m.pickChoices.Count() - 1
     end for
   else if kind = "found" then
     m.pickChoices = m.found
   else if kind = "language" then
     m.pickChoices = ojSubtitleLanguages()
-    for i = 0 to m.pickChoices.Count() - 1
-      if isPicked(m.pickChoices[i]) then at = i
-    end for
   else if kind = "video" then
     m.pickChoices = ojVideoChoices(m.tracks)
-    for i = 0 to m.pickChoices.Count() - 1
-      if isPicked(m.pickChoices[i]) then at = i
-    end for
+  else if kind = "subs" then
+    m.pickChoices.Append(m.tracks.subs)
+    m.pickChoices.Push({ index: -2, label: "Find more online..." })
   else
-    m.pickChoices = []
-    if kind = "subs" then
-      m.pickChoices.Append(m.tracks.subs)
-      m.pickChoices.Push({ index: -2, label: "Find more online..." })
-    else
-      m.pickChoices.Append(m.tracks.audio)
-    end if
-    for i = 0 to m.pickChoices.Count() - 1
-      if isPicked(m.pickChoices[i]) then at = i
-    end for
+    m.pickChoices.Append(m.tracks.audio)
   end if
-  root = CreateObject("roSGNode", "ContentNode")
-  for each choice in m.pickChoices
-    c = root.createChild("ContentNode")
-    ensureDetailFields(c)
-    c.ojKind = "choice"
-    c.title = "    " + choice.label
-    if isPicked(choice) then c.title = "●  " + choice.label
+  m.pickAt = 0
+  m.pickMark = -1
+  for i = 0 to m.pickChoices.Count() - 1
+    if isPicked(m.pickChoices[i]) then
+      m.pickAt = i
+      m.pickMark = i
+    end if
   end for
-  m.list.content = root
-  m.list.jumpToItem = at
-  m.status.text = "Choose, or press Back to keep the current one."
+  m.status.text = ""
+  drawPicker()
+  takeFocus()
 end sub
 
 function isPicked(choice)
@@ -479,10 +451,11 @@ sub choosePick(idx)
 end sub
 
 sub closePicker()
-  m.pickKind = ""
+  closePanel()
   m.status.text = ""
   buildActionList(m.item)
-  rebuildList()
+  drawActions()
+  takeFocus()
 end sub
 
 ' ---- subtitles from the internet
@@ -561,11 +534,8 @@ sub handleSubtitleCheck(task)
   end if
 end sub
 
-sub addAction(label, action)
-  a = {}
-  a.label = label
-  a.action = action
-  m.actions.Push(a)
+sub addAction(id, icon, label, wide)
+  m.actions.Push({ "id": id, "icon": icon, "label": label, "wide": wide })
 end sub
 
 sub fetchSeasons(seriesId)
@@ -576,6 +546,7 @@ sub fetchSeasons(seriesId)
   m.status.text = "Loading seasons..."
   params = {}
   params.AddReplace("userId", ojStr(ojField(m.sess, "userId", "")))
+  params.AddReplace("isMissing", "false")
   params.AddReplace("fields", "Overview")
   req = ojApiRequest(m.sess, "GET", "/Shows/" + seriesId + "/Seasons", params, invalid)
   startTask(req, "seasons")
@@ -637,7 +608,8 @@ sub fetchEpisodes(seriesId, seasonId)
   params = {}
   params.AddReplace("userId", ojStr(ojField(m.sess, "userId", "")))
   if seasonId <> "" then params.AddReplace("seasonId", seasonId)
-  params.AddReplace("fields", "Overview,PrimaryImageAspectRatio,MediaSources,MediaStreams")
+  params.AddReplace("isMissing", "false")
+  params.AddReplace("fields", "Overview,PrimaryImageAspectRatio")
   req = ojApiRequest(m.sess, "GET", "/Shows/" + seriesId + "/Episodes", params, invalid)
   startTask(req, "episodes")
 end sub
@@ -713,152 +685,39 @@ sub handleNextUp(task)
   emitPlay(ojStr(ojField(ep, "Id", "")), ojStr(ojField(ep, "Name", "")), startTicks)
 end sub
 
-' On a show's page the episodes come before marking and the like.
+' On a show's page the episodes come under the buttons.
 sub rebuildList()
-  root = CreateObject("roSGNode", "ContentNode")
-  t = ""
-  if m.item <> invalid then t = ojItemType(m.item)
-  show = (t = "Series" or t = "Season")
-  if show then
-    for each a in m.actions
-      if a.action = "nextup" or a.action = "series" then addLine(root, a.label, a.action)
-    end for
-    if t = "Series" and m.seasons.Count() > 1 then
-      name = ""
-      for each s in m.seasons
-        if ojStr(ojField(s, "Id", "")) = m.currentSeasonId then name = ojStr(ojField(s, "Name", "Season"))
-      end for
-      addLine(root, "Season:  " + name, "pick_season")
-    end if
-    addEpisodes(root, t)
-  end if
-  for each a in m.actions
-    if not show or (a.action <> "nextup" and a.action <> "series") then addLine(root, a.label, a.action)
-  end for
-  if not show then addEpisodes(root, t)
-  addMore(root)
-  if root.getChildCount() = 0 then
-    m.status.text = "Nothing to show here."
-    m.list.content = invalid
-    m.list.visible = false
-    return
-  end if
-  m.list.content = root
-  m.list.visible = true
-  if m.focusAt < 0 or m.focusAt >= root.getChildCount() then m.focusAt = 0
-  m.list.jumpToItem = m.focusAt
-  m.hint.text = "OK: select    Back: return"
-  m.hint.visible = (t = "Series" or t = "Season")
-  if m.hint.visible then m.hint.text = "OK: play    *: episode details, audio and subtitles    Back: return"
-  if m.top.visible then m.list.setFocus(true)
+  drawPage()
 end sub
 
-sub addLine(root, label, action)
-  c = root.createChild("ContentNode")
-  ensureDetailFields(c)
-  c.title = ojStr(label)
-  c.ojKind = "action"
-  c.ojAction = ojStr(action)
-end sub
-
-sub addEpisodes(root, t)
-  for each ep in m.episodes
-    c = root.createChild("ContentNode")
-    ensureDetailFields(c)
-    label = ojItemSubtitle(ep)
-    name = ojStr(ojField(ep, "Name", "Untitled"))
-    label = name
-    if ep.IndexNumber <> invalid then label = ep.IndexNumber.ToStr() + ". " + name
-    posTicks = ojItemPositionTicks(ep)
-    posSec = Int(ojNum(posTicks, 0) / 10000000.0)
-    if posSec > 5 then label = label + "  (resume " + ojFormatTime(posSec) + ")"
-    c.title = label
-    c.ojKind = "episode"
-    if t = "BoxSet" then c.ojKind = "open"
-    length = ojLength(ep.RunTimeTicks)
-    if ep.UserData <> invalid then
-      if ep.UserData.Played = true then length = length + "  ·  ✓ Watched"
-    end if
-    c.addFields({ "thumb": ojImageUrl(m.sess, ep.Id, 300), "sub": length, "desc": ojStr(ep.Overview) })
-    c.ojId = ojStr(ojField(ep, "Id", ""))
-    c.ojTitle = name
-    c.ojStartSec = posSec
-  end for
-end sub
-
-' "More like this" goes under what is there already, without moving the cursor.
 sub handleMore(task)
   m.more = ojParseItems(ojParseJson(task.response))
-  if m.pickKind <> "" or m.list.content = invalid or m.list.visible = false then return
-  addMore(m.list.content)
-end sub
-
-sub addMore(root)
-  for each it in m.more
-    c = root.createChild("ContentNode")
-    ensureDetailFields(c)
-    parts = ["More like this"]
-    if it.ProductionYear <> invalid then parts.Push(it.ProductionYear.ToStr())
-    length = ojLength(it.RunTimeTicks)
-    if length <> "" then parts.Push(length)
-    c.title = ojStr(ojField(it, "Name", "Untitled"))
-    c.addFields({ "thumb": ojImageUrl(m.sess, it.Id, 300), "sub": parts.Join("  ·  "), "desc": ojStr(it.Overview) })
-    c.ojKind = "open"
-    c.ojId = ojStr(ojField(it, "Id", ""))
-  end for
-end sub
-
-sub ensureDetailFields(c)
-  if not ojHasField(c, "ojKind") then c.addField("ojKind", "string", false)
-  if not ojHasField(c, "ojAction") then c.addField("ojAction", "string", false)
-  if not ojHasField(c, "ojId") then c.addField("ojId", "string", false)
-  if not ojHasField(c, "ojTitle") then c.addField("ojTitle", "string", false)
-  if not ojHasField(c, "ojStartSec") then c.addField("ojStartSec", "integer", false)
-end sub
-
-sub onItemSelected()
-  root = m.list.content
-  if root = invalid then return
-  idx = ojInt(m.list.itemSelected, -1)
-  node = root.getChild(idx)
-  if node = invalid then return
-  kind = ojStr(node.ojKind)
-  if kind = "choice" then
-    choosePick(idx)
-  else if kind = "open" then
-    openItem(ojStr(node.ojId))
-  else if kind = "action" then
-    m.focusAt = idx
-    handleAction(ojStr(node.ojAction))
-  else if kind = "episode" then
-    m.focusAt = idx
-    emitPlay(ojStr(node.ojId), ojStr(node.ojTitle), ojSecondsToTicks(ojInt(node.ojStartSec, 0)))
-  end if
+  drawPage()
 end sub
 
 sub handleAction(action)
+  if m.item = invalid then return
   if action = "play" then
-    if m.item = invalid then return
     emitPlay(m.itemId, ojStr(ojField(m.item, "Name", "")), ojItemPositionTicks(m.item))
   else if action = "play0" then
-    if m.item = invalid then return
     emitPlay(m.itemId, ojStr(ojField(m.item, "Name", "")), 0&)
+  else if action = "playseason" then
+    ep = m.episodes[0]
+    for i = m.episodes.Count() - 1 to 0 step -1
+      if not ojItemPlayed(m.episodes[i]) then ep = m.episodes[i]
+    end for
+    emitPlay(ojStr(ep.Id), ojStr(ep.Name), ojItemPositionTicks(ep))
   else if action = "series" then
     openItem(ojStr(ojField(m.item, "SeriesId", "")))
-  else if action = "pick_season" then
-    openPicker("season")
-  else if action = "pick_video" then
-    openPicker("video")
-  else if action = "pick_audio" then
-    openPicker("audio")
-  else if action = "pick_subs" then
-    openPicker("subs")
+  else if action = "episode" then
+    openItem(ojStr(lastEpisode().Id))
+  else if Left(action, 5) = "pick_" then
+    openPicker(Mid(action, 6))
   else if action = "fav" then
     toggleFavorite()
   else if action = "played" then
     togglePlayed()
   else if action = "nextup" then
-    if m.item = invalid then return
     m.status.text = "Finding next up episode..."
     params = {}
     params.AddReplace("userId", ojStr(ojField(m.sess, "userId", "")))
@@ -867,8 +726,6 @@ sub handleAction(action)
     params.AddReplace("fields", "Overview")
     req = ojApiRequest(m.sess, "GET", "/Shows/NextUp", params, invalid)
     startTask(req, "nextup")
-  else if action = "back" then
-    if not goBackInTrail() then emitBack()
   end if
 end sub
 
@@ -919,21 +776,270 @@ sub emitBack()
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
+  if not press then return false
   k = LCase(ojStr(key))
-  if press and k = "back" then
-    if m.pickKind <> "" then
+  if m.pickKind <> "" then
+    if k = "up" and m.pickAt > 0 then
+      m.pickAt = m.pickAt - 1
+      drawPicker()
+    else if k = "down" and m.pickAt < m.pickChoices.Count() - 1 then
+      m.pickAt = m.pickAt + 1
+      drawPicker()
+    else if k = "ok" then
+      choosePick(m.pickAt)
+    else if k = "back" or k = "left" then
       closePicker()
-    else if not goBackInTrail() then
-      emitBack()
     end if
     return true
   end if
-  if press and k = "options" and m.pickKind = "" and m.list.content <> invalid then
-    node = m.list.content.getChild(m.list.itemFocused)
-    if node <> invalid and ojStr(node.ojKind) = "episode" then
-      openItem(ojStr(node.ojId))
+  if m.onRows then
+    if k = "up" or k = "back" then
+      ' The row of buttons says which episode the cursor was on.
+      m.onRows = false
+      buildActionList(m.item)
+      drawActions()
+      renderHeader()
+      takeFocus()
       return true
     end if
+    it = chosenTile()
+    if it = invalid then return false
+    if k = "options" then
+      openItem(ojStr(it.Id))
+      return true
+    else if k = "play" and ojItemType(it) = "Episode" then
+      emitPlay(ojStr(it.Id), ojStr(it.Name), ojItemPositionTicks(it))
+      return true
+    end if
+    return false
   end if
-  return false
+  if k = "back" then
+    if not goBackInTrail() then emitBack()
+    return true
+  end if
+  if m.actions.Count() = 0 then return false
+  at = actionAt()
+  if k = "left" and at > 0 then
+    m.actId = m.actions[at - 1].id
+    drawActions()
+  else if k = "right" and at < m.actions.Count() - 1 then
+    m.actId = m.actions[at + 1].id
+    drawActions()
+  else if k = "down" and m.rows.visible then
+    m.onRows = true
+    drawActions()
+    takeFocus()
+    renderHeader()
+  else if k = "ok" then
+    handleAction(m.actions[at].id)
+  else if k = "play" then
+    handleAction(m.actions[0].id)
+  else
+    return false
+  end if
+  return true
 end function
+
+' The remote belongs to the tiles, or to the buttons and the panel.
+sub takeFocus()
+  if not m.top.visible then return
+  if m.onRows and m.pickKind = "" then m.rows.setFocus(true) else m.keys.setFocus(true)
+end sub
+
+' The episode or title under the cursor, while the cursor is on the tiles.
+function chosenTile()
+  if not m.onRows then return invalid
+  at = m.rows.rowItemFocused
+  if at = invalid or type(at) <> "roArray" then return invalid
+  if at.Count() < 2 then return invalid
+  return tileAt(at[0], at[1])
+end function
+
+function tileAt(row, col)
+  lists = []
+  if m.episodes.Count() > 0 then lists.Push(m.episodes)
+  if m.more.Count() > 0 then lists.Push(m.more)
+  if row < 0 or row >= lists.Count() then return invalid
+  if col < 0 or col >= lists[row].Count() then return invalid
+  return lists[row][col]
+end function
+
+function isShow() as boolean
+  t = ojItemType(m.item)
+  return t = "Series" or t = "Season"
+end function
+
+' The episode the cursor was on last, for the button that opens its own page.
+function lastEpisode()
+  if not isShow() or m.episodes.Count() = 0 then return invalid
+  at = 0
+  was = m.rows.rowItemFocused
+  if was <> invalid and type(was) = "roArray" then
+    if was.Count() > 1 and was[0] = 0 then m.lastCol = was[1]
+  end if
+  if m.lastCol <> invalid then at = m.lastCol
+  if at < 0 or at >= m.episodes.Count() then at = 0
+  return m.episodes[at]
+end function
+
+function actionAt() as integer
+  for i = 0 to m.actions.Count() - 1
+    if m.actions[i].id = m.actId then return i
+  end for
+  return 0
+end function
+
+sub drawActions()
+  c = ojThemesUi()[ojThemeIndex()].c
+  look = { "back": c[4], "ink": c[2], "onBack": c[1], "onInk": ojInkOn(c) }
+  ojEmpty(m.acts)
+  x = 44
+  at = actionAt()
+  for i = 0 to m.actions.Count() - 1
+    a = m.actions[i]
+    on = (i = at and not m.onRows and m.pickKind = "")
+    x = x + ojButton(m.acts, x, 0, a.icon, a.label, on, a.wide, look) + 14
+  end for
+end sub
+
+' Buttons, tiles and text from what is known now.
+sub drawPage()
+  if m.item = invalid then return
+  buildTiles()
+  buildActionList(m.item)
+  drawActions()
+  renderHeader()
+  if m.pickKind = "" then takeFocus()
+end sub
+
+' Episodes or the films of a collection, and under them titles like this one.
+sub buildTiles()
+  if m.episodes.Count() = 0 and (m.more.Count() = 0 or ojItemType(m.item) = "Series") then
+    if m.rows.content <> invalid then m.rows.content = invalid
+    m.rows.visible = false
+    m.onRows = false
+    m.firstTile = ""
+    return
+  end if
+  c = ojThemesUi()[ojThemeIndex()].c
+  root = CreateObject("roSGNode", "ContentNode")
+  heights = []
+  if m.episodes.Count() > 0 then
+    row = root.createChild("ContentNode")
+    if isShow() then
+      row.title = "Episodes"
+      for each s in m.seasons
+        if ojStr(ojField(s, "Id", "")) = m.currentSeasonId then row.title = ojStr(ojField(s, "Name", "Episodes"))
+      end for
+      for each ep in m.episodes
+        episodeTile(row, ep)
+      end for
+      heights.Push(247)
+    else
+      row.title = "In this collection"
+      for each it in m.episodes
+        posterTile(row, it)
+      end for
+      heights.Push(322)
+    end if
+  end if
+  if m.more.Count() > 0 then
+    row = root.createChild("ContentNode")
+    row.title = "More Like This"
+    for each it in m.more
+      posterTile(row, it)
+    end for
+    heights.Push(322)
+  end if
+  labels = []
+  sizes = []
+  spaces = []
+  offsets = []
+  for each h in heights
+    labels.Push(true)
+    sizes.Push([220, 370])
+    spaces.Push([14, 0])
+    offsets.Push([4, 10])
+  end for
+  was = m.rows.rowItemFocused
+  same = (m.firstTile <> "" and m.firstTile = ojStr(root.getChild(0).getChild(0).ojId))
+  m.firstTile = ojStr(root.getChild(0).getChild(0).ojId)
+  m.rows.rowLabelColor = c[2]
+  m.rows.rowHeights = heights
+  m.rows.showRowLabel = labels
+  m.rows.rowItemSize = sizes
+  m.rows.rowItemSpacing = spaces
+  m.rows.rowLabelOffset = offsets
+  m.rows.content = root
+  m.rows.visible = true
+  spot = [0, 0]
+  if same and was <> invalid and type(was) = "roArray" then
+    ' The same tiles with fresh watched marks: the cursor stays.
+    if was.Count() > 1 then
+      if tileAt(was[0], was[1]) <> invalid then spot = [was[0], was[1]]
+    end if
+  else if isShow() then
+    ' Start at the episode to watch.
+    for i = 0 to m.episodes.Count() - 1
+      if not ojItemPlayed(m.episodes[i]) then
+        spot = [0, i]
+        exit for
+      end if
+    end for
+    m.lastCol = spot[1]
+  end if
+  m.rows.jumpToRowItem = spot
+end sub
+
+sub episodeTile(row, ep)
+  name = ojStr(ojField(ep, "Name", "Untitled"))
+  if ep.IndexNumber <> invalid then name = ep.IndexNumber.ToStr() + ". " + name
+  info = ojLength(ep.RunTimeTicks)
+  posSec = Int(ojNum(ojItemPositionTicks(ep), 0) / 10000000.0)
+  if posSec > 5 then info = info + "  ·  resume " + ojFormatTime(posSec)
+  c = row.createChild("ContentNode")
+  c.title = name
+  c.description = info
+  shape = { "posterUrl": ojImageUrl(m.sess, ep.Id, 300), "ojId": ojStr(ep.Id), "HDItemWidth": 248.0, "cardW": 240, "cardH": 135, "progress": 0.0 }
+  if ep.UserData <> invalid and ep.UserData.PlayedPercentage <> invalid then shape.progress = ep.UserData.PlayedPercentage
+  if ojItemPlayed(ep) then shape.badge = 5
+  c.addFields(shape)
+end sub
+
+sub posterTile(row, it)
+  c = row.createChild("ContentNode")
+  c.title = ojStr(ojField(it, "Name", "Untitled"))
+  c.description = ojItemSubtitle(it)
+  c.addFields({ "posterUrl": ojItemPoster(m.sess, it), "ojId": ojStr(it.Id), "HDItemWidth": 148.0, "cardW": 140, "cardH": 210 })
+end sub
+
+sub onTileFocused()
+  if m.onRows then renderHeader()
+end sub
+
+sub onTileSelected()
+  at = m.rows.rowItemSelected
+  if at = invalid or type(at) <> "roArray" then return
+  if at.Count() < 2 then return
+  it = tileAt(at[0], at[1])
+  if it = invalid then return
+  if ojItemType(it) = "Episode" and isShow() then
+    emitPlay(ojStr(it.Id), ojStr(it.Name), ojItemPositionTicks(it))
+  else
+    openItem(ojStr(it.Id))
+  end if
+end sub
+
+sub drawPicker()
+  names = { "season": "Season", "audio": "Audio", "subs": "Subtitles", "video": "Quality", "found": "Found: " + ojLanguageName(m.subLanguage), "language": "Language" }
+  labels = []
+  for each choice in m.pickChoices
+    labels.Push(choice.label)
+  end for
+  ojPanel(m.panel, names[m.pickKind], labels, m.pickAt, m.pickMark)
+end sub
+
+sub closePanel()
+  m.pickKind = ""
+  m.panel.visible = false
+end sub

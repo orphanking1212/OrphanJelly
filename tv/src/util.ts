@@ -39,6 +39,16 @@ export function itemSubtitle(it: Item) {
   return it.ProductionYear ? String(it.ProductionYear) : it.Type ?? '';
 }
 
+/** The episodes before and after one, in the server's order. Specials lead to specials, regular episodes to regular ones. */
+export function neighbours(all: Item[], id: string): { prev?: Item; next?: Item } {
+  const me = all.find((e) => e.Id === id), special = (e?: Item) => e?.ParentIndexNumber === 0;
+  if (!me) return {};
+  const list = all.filter((e, i) => special(e) === special(me) && all.findIndex((x) => x.Id === e.Id) === i), at = list.findIndex((e) => e.Id === id);
+  return { prev: list[at - 1], next: list[at + 1] };
+}
+/** A video also "finishes" when the connection breaks. Only its last bit is the end. Same as lib/core/playback/ending.dart. */
+export const reallyEnded = (at: number, length: number) => (length <= 0 ? at > 30 : at >= Math.max(length - Math.max(20, length * 0.02), length * 0.5));
+
 export const resumeSeconds = (it: Item) => Math.floor((it.UserData?.PlaybackPositionTicks ?? 0) / TICKS);
 
 export function normalizeServer(url: string) {

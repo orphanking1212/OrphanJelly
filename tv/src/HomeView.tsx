@@ -2,6 +2,8 @@ import { useRef } from 'react';
 import { forKids, get, imageUrl, items, loadSeerr, loadSession, posterUrl, seerrConnected, type Reply } from './api';
 import { kids, kidsAges } from './kids';
 import { recommendations } from './recommend';
+import { shuffled, visit } from './shuffle';
+import { flush, placeSaved } from './watch';
 import { look, rainIndex, themeIndex } from './theme';
 import { Backdrop, Box, Chips, Grid, GridState, Letter, Rows, RowsState, Tabs, Txt, useModel, type CardData } from './ui';
 import { itemSubtitle, type Item } from './util';
@@ -76,11 +78,15 @@ export function HomeView(p: ViewProps) {
     if (!m.haveViews && !loadingViews.current) loadViews();
     const fail = (r: Reply) => { m.status = r.error; redraw(); };
     if (e.kind === 'home') {
+      visit();
+      // What was watched a moment ago belongs in Continue Watching.
+      await placeSaved(); await flush();
+      if (stale()) return;
       const fields = 'PrimaryImageAspectRatio,Overview';
       const got = await Promise.all([
         get('/Items', { recursive: true, filters: 'IsResumable', mediaTypes: 'Video', includeItemTypes: 'Movie,Episode', sortBy: 'DatePlayed', sortOrder: 'Descending', limit: 12, fields }),
         get('/Shows/NextUp', { limit: 12, fields }),
-        get('/Items/Latest', { limit: 16, fields }),
+        get('/Items/Latest', { limit: 48, fields }).then((r) => (r.ok ? { ...r, data: shuffled(items(r), 'latest').slice(0, 16) } : r)),
       ]);
       if (stale()) return;
       const rows = ['Continue Watching', 'Next Up', 'Recently Added'].map((title, i) => ({ title, cards: items(got[i]).map(homeCard) })).filter((r) => r.cards.length);
@@ -97,7 +103,7 @@ export function HomeView(p: ViewProps) {
       const list = items({ ...r, data: await forKids(r.data) });
       if (stale()) return;
       if (!list.length) { m.status = `Nothing here for ${ageLabel()}. Change the age in Settings > Kids profile.`; if (m.level === 'content') m.level = 'top'; redraw(); return; }
-      m.rows = new RowsState([['Movies', 'Movie'], ['TV Shows', 'Series']].map(([title, type]) => ({ title, cards: list.filter((it) => it.Type === type).map((it) => cardOf(it, 140, 210)) })).filter((x) => x.cards.length), 14);
+      m.rows = new RowsState([['Movies', 'Movie'], ['TV Shows', 'Series']].map(([title, type]) => ({ title, cards: shuffled(list, title).filter((it) => it.Type === type).map((it) => cardOf(it, 140, 210)) })).filter((x) => x.cards.length), 14);
     } else if (e.kind === 'favorites') {
       const r = await get('/Items', { recursive: true, filters: 'IsFavorite', includeItemTypes: 'Movie,Series,Episode,BoxSet', sortBy: 'SortName', sortOrder: 'Ascending', limit: 120, fields: 'PrimaryImageAspectRatio,Overview' });
       if (stale()) return;
@@ -143,8 +149,8 @@ export function HomeView(p: ViewProps) {
     const title = m.libType === 'movies' ? 'All Movies' : m.libType === 'tvshows' ? 'All Shows' : 'All Collections';
     const names: string[] = []; groups.forEach((_, g) => names.push(g));
     return new RowsState([
-      { title, cards: [{ id: '', type: 'All', title: 'All titles', sub: `${m.lib.length} titles`, poster: '', w: 140, h: 210 }, ...m.lib.slice(0, 20).map((it) => cardOf(it, 140, 210))] },
-      ...names.sort().map((g) => ({ title: g, cards: groups.get(g)!.map((it) => cardOf(it, 140, 210)) })),
+      { title, cards: [{ id: '', type: 'All', title: 'All titles', sub: `${m.lib.length} titles`, poster: '', w: 140, h: 210 }, ...shuffled(m.lib, 'all').slice(0, 20).map((it) => cardOf(it, 140, 210))] },
+      ...names.sort().map((g) => ({ title: g, cards: shuffled(groups.get(g)!, g).map((it) => cardOf(it, 140, 210)) })),
     ], 6);
   }
 

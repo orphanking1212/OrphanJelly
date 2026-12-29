@@ -23,7 +23,8 @@ class PlaybackSettingsView extends ConsumerWidget {
       children: [
         SettingsSection(
           title: 'Streaming quality',
-          subtitle: 'Choose the highest bitrate the player may use.',
+          subtitle: 'Automatic follows your connection while you watch. '
+              'Any other choice is kept to exactly.',
           children: [
             SettingsDropdownTile<int>(
               key: const Key('setting-local-bitrate'),

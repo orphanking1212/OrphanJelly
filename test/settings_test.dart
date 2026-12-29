@@ -35,8 +35,8 @@ void main() {
   group('AppSettings', () {
     test('has sensible defaults', () {
       const s = AppSettings();
-      expect(s.localBitrate, 0);
-      expect(s.remoteBitrate, 0);
+      expect(s.localBitrate, kAutoBitrate);
+      expect(s.remoteBitrate, kAutoBitrate);
       expect(s.videoEnhance, 2);
       expect(s.voiceMode, 0);
       expect(s.hardwareDecode, HardwareDecodeMode.vaapiCopy);

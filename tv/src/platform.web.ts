@@ -10,7 +10,7 @@ const known: [RegExp, string][] = [[/vidaa|hisense/i, 'Hisense TV'], [/vizio|sma
 export const deviceName = maker ? { titan: 'Titan OS TV', vidaa: 'Hisense TV', vizio: 'Vizio TV' }[maker]! : !inBrowser ? (isSamsung ? 'Samsung TV' : 'LG TV') : (known.find(([k]) => k.test(navigator.userAgent))?.[1] ?? 'Browser');
 /** Titan OS only accepts apps that ask before closing. */
 export const asksBeforeClosing = maker === 'titan';
-export const moreKey = 'Right';
+export const moreKey = '';
 /** Opened from Jellyfin's own web folder, the server's address is already known. */
 const at = location.pathname.lastIndexOf('/web/');
 export let homeServer = inBrowser && at >= 0 ? location.origin + location.pathname.slice(0, at) : '';

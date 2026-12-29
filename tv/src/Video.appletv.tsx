@@ -7,6 +7,7 @@ import type { VideoProps } from './videoTypes';
 export const canPlayFile = (container: string, video: string, tenBit: boolean, audio: string) =>
   (container === 'mp4' || container === 'mov') && ((video === 'h264' && !tenBit) || video === 'hevc') && ['aac', 'mp3', 'ac3', 'eac3'].includes(audio);
 export const segmentContainer = 'ts';
+export const canStreamHevc = () => true;
 
 export function Video({ url, kind, start, onState, handle }: VideoProps) {
   const ref = useRef<VideoRef>(null), at = useRef(start), length = useRef(0), ready = useRef(false), over = useRef(false), moving = useRef(false);
@@ -23,7 +24,7 @@ export function Video({ url, kind, start, onState, handle }: VideoProps) {
     return () => { handle.current = null; };
   }, [url]);
   return (
-    <Player ref={ref} source={{ uri: url, type: kind === 'hls' ? 'm3u8' : undefined, startPosition: start > 0 ? start * 1000 : undefined }} style={StyleSheet.absoluteFill}
+    <Player ref={ref} preferredForwardBufferDuration={60} source={{ uri: url, type: kind === 'hls' ? 'm3u8' : undefined, startPosition: start > 0 ? start * 1000 : undefined }} style={StyleSheet.absoluteFill}
       paused={paused} controls={false} resizeMode="contain" progressUpdateInterval={250} ignoreSilentSwitch="ignore"
       onLoad={(e) => { length.current = isFinite(e.duration) ? e.duration : 0; ready.current = true; if (Math.abs(at.current - start) > 1) ref.current?.seek(at.current); }}
       onProgress={(e) => { if (ready.current && !over.current) at.current = e.currentTime; }}

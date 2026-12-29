@@ -1,4 +1,5 @@
 sub init()
+  m.global.addFields({ "ojSaving": 0 })
   m.bg = m.top.findNode("bg")
   m.loginView = m.top.findNode("loginView")
   m.homeView = m.top.findNode("homeView")

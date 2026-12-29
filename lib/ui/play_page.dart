@@ -29,6 +29,25 @@ import '../core/api/device_identity.dart';
 import '../core/downloads.dart';
 import '../core/api/remote_control.dart';
 import '../core/api/sync_play.dart';
+import '../core/playback/auto_quality.dart';
+import '../core/playback/ending.dart';
+import '../core/playback/watch_state.dart';
+
+/// Something picked in the player. It holds for everything played after it,
+/// until the setting behind it is changed or the app is closed.
+class _Choice<T> {
+  T? _picked, _setting;
+  T from(T setting) =>
+      _setting == setting ? _picked ?? setting : setting;
+  void pick(T value, T setting) {
+    _picked = value;
+    _setting = setting;
+  }
+}
+
+final _bitrateChoice = _Choice<int>();
+final _videoChoice = _Choice<int>();
+final _voiceChoice = _Choice<int>();
 
 class PlayPage extends ConsumerStatefulWidget {
   final PlayArgs args;
@@ -41,7 +60,8 @@ class PlayPage extends ConsumerStatefulWidget {
   ConsumerState<PlayPage> createState() => _PlayPageState();
 }
 
-class _PlayPageState extends ConsumerState<PlayPage> {
+class _PlayPageState extends ConsumerState<PlayPage>
+    with WidgetsBindingObserver {
   late final Player _player;
   late final VideoController _video;
   final List<StreamSubscription<dynamic>> _subs = [];
@@ -59,7 +79,22 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   MediaItem? _item;
   PlaybackDecision? _decision;
 
-  int _bitrate = 0; // 0 = original
+  int _bitrate = kAutoBitrate; // 0 = original
+  int _bitrateSetting = kAutoBitrate;
+  AutoQuality? _auto;
+  Timer? _sampler;
+  bool _sampling = false;
+  final _clock = Stopwatch()..start();
+
+  /// What to go back and on to.
+  PlayArgs? _previous, _following;
+
+  /// The place the stream was opened at, until the picture has arrived there.
+  /// Positions before it are not where the viewer is.
+  Duration? _landing;
+  Future<void>? _reporting;
+  int _losses = 0;
+  Duration _lostAt = Duration.zero;
   int? _audioIndex; // server audio stream (while transcoding)
   int _subIndex = -1; // server subtitle stream, -1 = off (while transcoding)
   String? _mpvAudio; // last chosen mpv audio track id (direct play)
@@ -76,8 +111,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   bool _errorHandled = false;
   bool _controlsVisible = true;
   bool _fullscreen = false;
-  bool _muted = false;
-  double _volume = 100;
+  static bool _muted = false;
+  static double _volume = 100;
   double? _dragMs;
 
   /// Quick skips add up on screen and become one jump.
@@ -91,6 +126,11 @@ class _PlayPageState extends ConsumerState<PlayPage> {
 
   /// On a TV, Up selects the time bar: Left and Right then move along it.
   bool _onBar = false;
+
+  /// On a TV, the button under the cursor; null while none is.
+  int? _tvAt;
+  final Map<int, BuildContext> _tvSpots = {};
+  bool _touching = false;
   Duration _lastPos = Duration.zero;
   DateTime _openedAt = DateTime.now();
   String? _error;
@@ -103,7 +143,13 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     Gamepad.handlers.add(_onPad);
     RemoteControl.player = _onRemote;
     SyncPlay.player = _onGroup;
-    _player = Player();
+    WidgetsBinding.instance.addObserver(this);
+    // Room to load well ahead; sticks and TV boxes have little memory.
+    _player = Player(
+        configuration: PlayerConfiguration(
+            bufferSize: (DeviceIdentity.isTv ? 64 : (isMobile ? 96 : 192)) *
+                1024 *
+                1024));
     _video = VideoController(_player);
     PlayerHost.onBack = _back;
     _fullscreen = PlayerHost.keepFullscreen;
@@ -123,11 +169,23 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       _progress();
     }));
     _subs.add(_player.stream.position.listen((p) {
+      final landing = _landing;
+      if (landing != null) {
+        if (p < landing - const Duration(seconds: 8)) return;
+        _landing = null;
+      }
       if (p > Duration.zero) _lastPos = p;
     }));
     _subs.add(_player.stream.completed.listen((done) {
       if (!done || _closing || _switching) return;
       if (DateTime.now().difference(_openedAt) < const Duration(seconds: 3)) {
+        return;
+      }
+      final length = _player.state.duration;
+      // The end may also only be the end of the connection.
+      if (!reallyEnded(_lastPos, length) && _again()) {
+        debugPrint('[JL] stopped at $_lastPos of $length: loading again');
+        _reload();
         return;
       }
       _onCompleted();
@@ -296,17 +354,32 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       final profile = ref.read(selectedProfileProvider);
       final isLocal =
           profile != null && normalizeUrl(profile.localUrl) == s.baseUrl;
-      _bitrate = isLocal ? settings.localBitrate : settings.remoteBitrate;
-      _videoLevel = settings.videoEnhance;
-      _voiceMode = settings.voiceMode;
+      _bitrateSetting =
+          isLocal ? settings.localBitrate : settings.remoteBitrate;
+      _bitrate = _bitrateChoice.from(_bitrateSetting);
+      _videoLevel = _videoChoice.from(settings.videoEnhance);
+      _voiceMode = _voiceChoice.from(settings.voiceMode);
       if (kIsWeb) {
         browserPrepare(await _player.handle);
       } else {
         await _setProp('hwdec', settings.hardwareDecode.platformValue);
+        // A server that starts converting needs longer than five seconds for
+        // the first piece.
+        await _setProp('network-timeout', '25');
+        // Loaded ahead matters more than what was already seen.
+        await _setProp('demuxer-max-back-bytes', '${24 * 1024 * 1024}');
+        // After running dry, collect a little before going on.
+        await _setProp('cache-pause-wait', '2');
       }
       await _applyEnhancement();
 
-      _item = await ref.read(mediaApiProvider).item(s, widget.args.itemId);
+      final speed = _bitrate == kAutoBitrate ? _lineSpeed(s) : null;
+      final item = _item = await _api.item(s, widget.args.itemId);
+      if (speed != null) {
+        _auto = AutoQuality(fileBitrate: item.bitrate, speed: await speed);
+      }
+      if (!mounted || _closing) return;
+      unawaited(_findNeighbours(s, item));
       if (settings.audioLanguage.isNotEmpty) {
         final match = _preferredAudioStream(_item!, settings.audioLanguage);
         if (match != null) _audioIndex = match.index;
@@ -323,8 +396,152 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       }
       _progressTimer =
           Timer.periodic(const Duration(seconds: 10), (_) => _progress());
+      _sampler = Timer.periodic(const Duration(seconds: 2), (_) => _sample());
     } catch (e) {
       if (mounted) setState(() => _error = 'Could not start playback: $e');
+    }
+  }
+
+  /// A line that takes longer than this for the first small piece is slow.
+  Future<int?> _lineSpeed(Session s) => _api
+      .speed(s)
+      .timeout(const Duration(seconds: 3), onTimeout: () => 1500000);
+
+  /// Two attempts to go on from the same place, then it is not the line.
+  bool _again() {
+    if ((_lastPos - _lostAt).abs() > const Duration(seconds: 15)) _losses = 0;
+    _lostAt = _lastPos;
+    return ++_losses <= 2;
+  }
+
+  Future<void> _findNeighbours(Session s, MediaItem item) async {
+    final args = widget.args;
+    if (args.queue.isNotEmpty) {
+      _previous = _queued(args.queueIndex - 1);
+      _following = _queued(args.queueIndex + 1);
+    } else {
+      try {
+        final n = await _api.neighbours(s, item);
+        PlayArgs? to(MediaItem? e) => e == null
+            ? null
+            : PlayArgs(
+                itemId: e.id,
+                title: '${e.seriesName ?? ''} · S${e.parentIndexNumber ?? 0}'
+                    'E${e.indexNumber ?? 0} · ${e.name}',
+                startTicks: e.positionTicks);
+        _previous = to(n.previous);
+        _following = to(n.next);
+      } catch (e) {
+        debugPrint('[JL] no neighbours: $e');
+      }
+    }
+    if (mounted) setState(() {});
+  }
+
+  bool get _hasNeighbours =>
+      widget.args.queue.length > 1 || _item?.type == 'Episode';
+
+  /// The buttons for the episode before and after.
+  Future<void> _goTo(PlayArgs? to, {bool forward = false}) async {
+    if (_closing || !mounted) return;
+    if (SyncPlay.active) {
+      if (forward && SyncPlay.hasNext) await SyncPlay.next();
+      return;
+    }
+    if (to != null) await _leaveFor(to);
+  }
+
+  /// Saves the place, then plays [to] in the same window.
+  Future<void> _leaveFor(PlayArgs to) async {
+    if (_closing || !mounted) return;
+    _closing = true;
+    _progressTimer?.cancel();
+    _sampler?.cancel();
+    _hideTimer?.cancel();
+    final app = ProviderScope.containerOf(context, listen: false);
+    _player.pause().ignore();
+    final told = _reportStopQuiet();
+    // Usually at once, but a server that is converting may take seconds.
+    await told.timeout(const Duration(seconds: 2), onTimeout: () {});
+    if (!mounted) return;
+    _handOver();
+    PlayerHost.replace(to);
+    await told;
+    refreshWatched(app.invalidate);
+  }
+
+  // ---------------------------------------------------- automatic quality
+  Future<void> _sample() async {
+    final auto = _auto, s = _session;
+    if (_bitrate != kAutoBitrate ||
+        auto == null ||
+        s == null ||
+        _sampling ||
+        _switching ||
+        _closing ||
+        !_started ||
+        Pip.away.value ||
+        !_player.state.playing) {
+      return;
+    }
+    _sampling = true;
+    try {
+      double? ahead;
+      int? speed, drops;
+      if (!kIsWeb) {
+        ahead = double.tryParse(await _getProp('demuxer-cache-duration'));
+        final raw = double.tryParse(await _getProp('cache-speed'));
+        if (raw != null) speed = (raw * 8).round();
+        final a = int.tryParse(await _getProp('frame-drop-count'));
+        final b = int.tryParse(await _getProp('decoder-frame-drop-count'));
+        if (a != null || b != null) drops = (a ?? 0) + (b ?? 0);
+      }
+      final move = auto.sample(
+          clock: _clock.elapsed,
+          waiting: _player.state.buffering,
+          ahead: ahead,
+          speed: speed,
+          drops: drops);
+      if (!mounted || _closing || _switching) return;
+      switch (move) {
+        case QualityMove.none:
+          break;
+        case QualityMove.lower:
+          debugPrint('[JL] automatic quality down to ${auto.bitrate}');
+          await _reload();
+        case QualityMove.polishOff:
+          debugPrint('[JL] this device drops frames: polish off');
+          _videoLevel = 0;
+          await _applyEnhancement();
+          if (mounted) setState(() {});
+        case QualityMove.tryHigher:
+          // Everybody would have to wait for it.
+          if (SyncPlay.active) break;
+          final now = await _api.speed(s, fresh: true);
+          if (now != null &&
+              mounted &&
+              !_closing &&
+              _bitrate == kAutoBitrate &&
+              auto.raise(_clock.elapsed, now)) {
+            debugPrint('[JL] automatic quality up to ${auto.bitrate}');
+            await _reload();
+          }
+      }
+    } finally {
+      _sampling = false;
+    }
+  }
+
+  /// What the server may send, 0 for the file as it is.
+  int get _limit => _bitrate == kAutoBitrate ? _auto?.bitrate ?? 0 : _bitrate;
+
+  /// Leaving the app may be the last chance to say where one was.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      _progress();
     }
   }
 
@@ -337,11 +554,9 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     if (mounted) setState(() {});
   }
 
-  PlayArgs? _nextQueueArgs() {
+  PlayArgs? _queued(int nextIndex) {
     final args = widget.args;
-    if (args.queue.isEmpty) return null;
-    final nextIndex = args.queueIndex + 1;
-    if (nextIndex >= args.queue.length) return null;
+    if (nextIndex < 0 || nextIndex >= args.queue.length) return null;
     final next = args.queue[nextIndex];
     return PlayArgs(
       itemId: next.id,
@@ -366,33 +581,12 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     if (duration > Duration.zero) _lastPos = duration;
     final item = _item;
 
-    Future<bool> leavePlayer() async {
-      if (!mounted || _closing) return false;
-      _closing = true;
-      _progressTimer?.cancel();
-      _hideTimer?.cancel();
-      await _reportStopQuiet();
-      if (!mounted) return false;
-      _handOver();
-      ref.invalidate(resumeProvider);
-      ref.invalidate(nextUpProvider);
-      ref.invalidate(itemProvider);
-      ref.invalidate(episodesProvider);
-      return true;
-    }
-
     // An explicit queue (Universe Map in-universe playback) fully owns what
     // plays next; when it is exhausted the player closes rather than falling
     // back to series autoplay.
     if (widget.args.queue.isNotEmpty && _session != null) {
-      final queued = _nextQueueArgs();
-      if (queued == null) {
-        if (mounted) await _close();
-        return;
-      }
-      if (await leavePlayer()) {
-        PlayerHost.replace(queued);
-      }
+      final queued = _queued(widget.args.queueIndex + 1);
+      queued == null ? await _close() : await _leaveFor(queued);
       return;
     }
 
@@ -401,18 +595,12 @@ class _PlayPageState extends ConsumerState<PlayPage> {
         item.type == 'Episode' &&
         _session != null) {
       try {
-        final next =
-            await ref.read(mediaApiProvider).nextEpisode(_session!, item);
-        if (next != null && await leavePlayer()) {
-          final series = next.seriesName ?? '';
-          final title = series.isNotEmpty
-              ? '$series · S${next.parentIndexNumber ?? 0}'
-                  'E${next.indexNumber ?? 0} · ${next.name}'
-              : next.name;
-          PlayerHost.replace(
-            PlayArgs(itemId: next.id, title: title, startTicks: 0),
-          );
-          return;
+        if (_following == null) await _findNeighbours(_session!, item);
+        final next = _following;
+        if (_closing || !mounted) return;
+        if (next != null) {
+          return await _leaveFor(
+              PlayArgs(itemId: next.itemId, title: next.title, startTicks: 0));
         }
       } catch (e) {
         debugPrint('[JL] autoplay next episode failed: $e');
@@ -421,22 +609,32 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     if (mounted) await _close();
   }
 
-  Future<void> _seekWhenReady(Duration to) async {
+  /// The stream opens at [to] by itself; browsers, and files that cannot do
+  /// that, are sent there.
+  Future<void> _land(Duration to) async {
     try {
       if (_player.state.duration == Duration.zero) {
         await _player.stream.duration
             .firstWhere((d) => d > Duration.zero)
-            .timeout(const Duration(seconds: 15));
+            .timeout(const Duration(seconds: 25));
       }
-      await _player.seek(to);
+      var at = _player.state.position;
+      if (!kIsWeb && at == Duration.zero) {
+        at = await _player.stream.position
+            .firstWhere((p) => p > Duration.zero)
+            .timeout(const Duration(seconds: 25));
+      }
+      if (_landing == null && !kIsWeb) return;
+      if ((at - to).abs() > const Duration(seconds: 8)) await _player.seek(to);
     } catch (_) {}
   }
 
   /// Asks the server how to play, loads the stream, resumes at [resumeAt].
   Future<void> _open(Duration resumeAt) async {
-    final s = _session!;
+    // The server may have been found at its other address meanwhile.
+    final s = _session = ref.read(sessionProvider) ?? _session!;
     final item = _item!;
-    final api = ref.read(mediaApiProvider);
+    final api = _api;
     _switching = true;
     if (mounted) {
       setState(() {
@@ -448,8 +646,9 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       final d = await api.playbackInfo(
         s,
         item.id,
-        maxBitrate: _bitrate == 0 ? 200000000 : _bitrate,
+        maxBitrate: _limit > 0 ? _limit : (_forceTranscode ? 40000000 : 200000000),
         allowDirect: !_forceTranscode,
+        exact: _bitrate > 0,
         mediaSourceId: item.mediaSourceId,
         audioIndex: _audioIndex,
         subtitleIndex: _subIndex,
@@ -457,17 +656,23 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       _decision = d;
       _errorHandled = false;
       _lastPos = resumeAt;
+      _landing = resumeAt > const Duration(seconds: 8) ? resumeAt : null;
+      _auto?.jumped(_clock.elapsed);
       _mpvAudio = null;
       _mpvSub = null;
       _initialTrackApplied = false;
       _openedAt = DateTime.now();
 
-      await _player.open(Media(d.url), play: true);
+      final resumes = resumeAt > Duration.zero;
+      await _player.open(
+          Media(d.url, start: resumes && !kIsWeb ? resumeAt : null),
+          play: true);
       try {
         await _player.setVolume(_muted ? 0 : _volume);
       } catch (_) {}
       await _applyPreferredAudio(_player.state.tracks.audio);
-      if (resumeAt > Duration.zero) await _seekWhenReady(resumeAt);
+      if (resumes) await _land(resumeAt);
+      _auto?.jumped(_clock.elapsed);
       if (SyncPlay.active) {
         // Wait paused until the server starts everyone together.
         await _player.pause();
@@ -491,16 +696,32 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     final d = _decision;
     final item = _item;
     if (s == null || d == null || item == null || !_started) return;
+    final ticks = _ticks();
     try {
-      await ref.read(mediaApiProvider).reportStop(s, item.id, d, _ticks());
+      await WatchState.keep(s, item.id, ticks);
+      // A report still on its way would arrive last and undo this one.
+      await _reporting?.timeout(const Duration(seconds: 2), onTimeout: () {});
     } catch (_) {}
+    for (var i = 0; i < 3; i++) {
+      try {
+        if (i > 0) await Future<void>.delayed(Duration(seconds: i));
+        await _api.reportStop(s, item.id, d, ticks);
+        await _api.keepEarlyPlace(s, item.id, ticks, item.runTimeTicks);
+        await WatchState.saved(item.id);
+        return;
+      } catch (_) {}
+    }
   }
 
   /// Re-requests the stream (new quality / audio / subtitle), keeps position.
   Future<void> _reload() async {
     if (_closing || _switching) return;
     final pos = _lastPos;
-    await _reportStopQuiet();
+    _switching = true;
+    if (mounted) setState(() => _loadingStream = true);
+    await _reportStopQuiet()
+        .timeout(const Duration(seconds: 2), onTimeout: () {});
+    _switching = false;
     if (!mounted || _closing) return;
     try {
       await _open(pos);
@@ -527,31 +748,55 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     if (_closing || !mounted) return;
     debugPrint('[JL] player error: $e');
     final d = _decision;
-    if (d != null && !d.transcoding && !_forceTranscode) {
+    // It played before, so the file is fine and the line was not.
+    final played = _started &&
+        DateTime.now().difference(_openedAt) > const Duration(seconds: 20);
+    if (d != null && !d.transcoding && !_forceTranscode && !played) {
       // Direct play failed: let the server transcode instead.
       _forceTranscode = true;
-      if (_bitrate == 0) _bitrate = 40000000;
       _reload();
       return;
     }
-    _failUnlessPlaying(e);
+    _recover(e);
   }
 
-  Future<void> _progress() async {
+  /// Loads again from the same place when the picture really stands still.
+  Future<void> _recover(String message) async {
+    final before = _player.state.position;
+    final opened = _openedAt;
+    await Future<void>.delayed(const Duration(seconds: 3));
+    if (!mounted || _closing || opened != _openedAt) return;
+    if (_player.state.position > before || !_again()) {
+      return _failUnlessPlaying(message);
+    }
+    await _reload();
+  }
+
+  Future<void> _progress() {
+    final now = _report();
+    _reporting = now;
+    return now;
+  }
+
+  Future<void> _report() async {
     final s = _session;
     final d = _decision;
     final item = _item;
     if (s == null || d == null || item == null || !_started || _closing) return;
     if (_switching) return;
+    final ticks = _ticks();
     try {
-      await ref.read(mediaApiProvider).reportProgress(
-            s,
-            item.id,
-            d,
-            _ticks(),
-            Pip.away.value ? Pip.awayPaused : !_player.state.playing,
-          );
-    } catch (_) {}
+      await _api.reportProgress(
+        s,
+        item.id,
+        d,
+        ticks,
+        Pip.away.value ? Pip.awayPaused : !_player.state.playing,
+      );
+    } catch (_) {
+      // Not lost: handed over once the server answers again.
+      if (!_closing) await WatchState.keep(s, item.id, ticks);
+    }
   }
 
   Future<void> _close() async {
@@ -572,10 +817,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     final told = _reportStopQuiet();
     PlayerHost.close();
     await told;
-    app.invalidate(resumeProvider);
-    app.invalidate(nextUpProvider);
-    app.invalidate(itemProvider);
-    app.invalidate(episodesProvider);
+    refreshWatched(app.invalidate);
   }
 
   /// Leaves the window as it is for whatever plays next.
@@ -604,7 +846,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     if (s == null || item == null) return;
     try {
       final d = await _api.playbackInfo(s, item.id,
-          maxBitrate: _bitrate == 0 ? 40000000 : _bitrate,
+          maxBitrate: _limit > 0 ? _limit : 40000000,
           allowDirect: false,
           mediaSourceId: item.mediaSourceId,
           audioIndex: _audioIndex,
@@ -653,6 +895,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       _skips.clear();
       return;
     }
+    if (_tvAt != null && _controlsVisible) return _hideControls();
     final navigator = Navigator.of(context);
     if (navigator.canPop()) {
       navigator.pop();
@@ -697,11 +940,13 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       Pip.exit();
       Pip.update(playing: false, auto: false);
     }
+    WidgetsBinding.instance.removeObserver(this);
+    _sampler?.cancel();
     // Closed from outside, e.g. by logging out: still tell the server.
     final s = _session, d = _decision, item = _item;
     if (!_closing && _started && s != null && d != null && item != null) {
       _closing = true;
-      _api.reportStop(s, item.id, d, _ticks()).catchError((_) {});
+      _reportStopQuiet();
     }
     _focus.dispose();
     _stall?.cancel();
@@ -743,8 +988,16 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     if (ModalRoute.of(context)?.isCurrent == false) return false;
     switch (b) {
       case PadButton.a:
+        if (_error != null) {
+          _tryAgain();
+          return true;
+        }
         if (_skips.pending) {
           _skips.commit();
+          return true;
+        }
+        if (_controlsVisible && _tvAt != null) {
+          _tvPress();
           return true;
         }
         final skip = _trackSkip(_player.state.position);
@@ -761,9 +1014,9 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       case PadButton.start:
         _toggleFullscreen();
       case PadButton.left:
-        _seekBy(-_settings.seekStep);
+        _sideways(-1);
       case PadButton.right:
-        _seekBy(_settings.seekStep);
+        _sideways(1);
       case PadButton.up:
         _upDown(1);
       case PadButton.down:
@@ -794,17 +1047,23 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       case 'Replace': // another cast is about to take over this page
         _closing = true;
         _progressTimer?.cancel();
-        await _reportStopQuiet();
+        _sampler?.cancel();
+        await _reportStopQuiet()
+            .timeout(const Duration(seconds: 2), onTimeout: () {});
         _handOver();
     }
   }
 
   Future<void> _userSeek(Duration to) async {
     if (_skips.pending) _skips.clear();
+    _landing = null;
+    _auto?.jumped(_clock.elapsed);
     if (SyncPlay.active) {
       await SyncPlay.seek(to.inMicroseconds * 10);
     } else {
       await _player.seek(to);
+      _lastPos = to;
+      _progress();
     }
   }
 
@@ -948,6 +1207,11 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     if (controls) _showControls();
   }
 
+  void _tryAgain() {
+    _losses = 0;
+    _item == null ? PlayerHost.replace(widget.args) : _reload();
+  }
+
   /// Up and Down on a TV remote: the time bar and back. The TV has its own
   /// volume buttons.
   void _upDown(int direction) {
@@ -956,8 +1220,31 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       return;
     }
     if (direction < 0 && _skips.pending) _skips.clear();
-    setState(() => _onBar = direction > 0);
+    setState(() {
+      _onBar = direction > 0;
+      _tvAt = _onBar
+          ? null
+          : _tvAt ?? _tvButtons().indexWhere((b) => b.main);
+    });
     _showControls();
+  }
+
+  /// Left and Right: along the buttons when the cursor is there, else a skip.
+  void _sideways(int direction) {
+    final at = _tvAt;
+    if (at == null || !_controlsVisible) {
+      return _seekBy(direction * _settings.seekStep);
+    }
+    setState(() =>
+        _tvAt = (at + direction).clamp(0, _tvButtons().length - 1).toInt());
+    _showControls();
+  }
+
+  void _tvPress() {
+    final at = _tvAt, all = _tvButtons();
+    if (at == null || at >= all.length) return;
+    _showControls();
+    all[at].run(_tvSpots[at] ?? context);
   }
 
   Future<void> _setVolume(double v) async {
@@ -997,13 +1284,30 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   void _showControls() {
     if (!_controlsVisible && mounted) setState(() => _controlsVisible = true);
     _hideTimer?.cancel();
-    _hideTimer = Timer(Duration(seconds: isMobile ? 5 : 3), () {
-      if (mounted && _player.state.playing) {
-        setState(() {
-          _controlsVisible = false;
-          _onBar = false;
-        });
-      }
+    _hideTimer =
+        Timer(Duration(seconds: isMobile || DeviceIdentity.isTv ? 5 : 3), () {
+      if (!mounted) return;
+      _keepControls ? _showControls() : _hideControls();
+    });
+  }
+
+  /// Buttons never go while somebody is using them or waits for the picture.
+  bool get _keepControls =>
+      !_player.state.playing ||
+      _player.state.buffering ||
+      _loadingStream ||
+      _touching ||
+      _dragMs != null ||
+      _skips.value != null ||
+      ModalRoute.of(context)?.isCurrent == false;
+
+  void _hideControls() {
+    _hideTimer?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _controlsVisible = false;
+      _onBar = false;
+      _tvAt = null;
     });
   }
 
@@ -1029,8 +1333,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     final d = _decision;
     if (d == null) return '';
     if (!d.transcoding) return 'Direct play';
-    return _bitrate > 0
-        ? 'Transcoding · ${_bitrate ~/ 1000000} Mbps'
+    return _limit > 0
+        ? 'Transcoding · ${_limit ~/ 1000000} Mbps'
         : 'Transcoding';
   }
 
@@ -1044,6 +1348,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
 
   Future<T?> _menuAt<T>(
       BuildContext btnContext, List<PopupMenuEntry<T>> items) {
+    if (DeviceIdentity.isTv) return _sidePanel(items);
     final box = btnContext.findRenderObject() as RenderBox;
     final overlay =
         Overlay.of(btnContext).context.findRenderObject() as RenderBox;
@@ -1055,6 +1360,47 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       0,
     );
     return showMenu<T>(context: btnContext, position: position, items: items);
+  }
+
+  /// On a TV, choices open as a list at the side, on the current one.
+  Future<T?> _sidePanel<T>(List<PopupMenuEntry<T>> items) {
+    final choices = items.whereType<PopupMenuItem<T>>().toList();
+    bool on(PopupMenuItem<T> i) => i is CheckedPopupMenuItem<T> && i.checked;
+    var start = choices.indexWhere(on);
+    if (start < 0) start = choices.indexWhere((i) => i.enabled);
+    return showDialog<T>(
+      context: context,
+      barrierColor: Colors.black38,
+      builder: (c) => Align(
+        alignment: Alignment.centerRight,
+        child: Material(
+          color: const Color(0xF0141418),
+          child: SizedBox(
+            width: 330,
+            height: double.infinity,
+            child: Theme(
+              data: ThemeData.dark(),
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 28),
+                children: [
+                  for (final (n, i) in choices.indexed)
+                    ListTile(
+                      dense: true,
+                      autofocus: n == start,
+                      enabled: i.enabled,
+                      leading: i.enabled
+                          ? Icon(on(i) ? Icons.check : null, size: 20)
+                          : null,
+                      title: i.child,
+                      onTap: () => Navigator.pop(c, i.value),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   bool _realTrack(String id) => id != 'auto' && id != 'no';
@@ -1208,68 +1554,78 @@ class _PlayPageState extends ConsumerState<PlayPage> {
     return parts.isEmpty ? '' : '  ·  ${parts.join(' · ')}';
   }
 
-  Widget _enhanceButton() {
-    return PopupMenuButton<String>(
-      icon: const Icon(Icons.auto_fix_high),
-      tooltip: 'Video polish & voice mode',
-      onSelected: (v) {
-        final level = int.parse(v.substring(1));
-        if (v.startsWith('v')) {
-          if (level == _videoLevel) return;
-          _videoLevel = level;
-        } else {
-          if (level == _voiceMode) return;
-          _voiceMode = level;
-        }
-        setState(() {});
-        _applyEnhancement();
-      },
-      itemBuilder: (context) => <PopupMenuEntry<String>>[
-        const PopupMenuItem<String>(
-            enabled: false, child: Text('Video denoise & polish')),
-        for (var i = 0; i < kVideoLevelLabels.length; i++)
-          CheckedPopupMenuItem<String>(
-            value: 'v$i',
-            checked: _videoLevel == i,
-            child: Text(kVideoLevelLabels[i]),
-          ),
-        const PopupMenuDivider(),
-        const PopupMenuItem<String>(
-            enabled: false, child: Text('Voice mode (clearer dialogue)')),
-        for (var i = 0; i < kVoiceLabels.length; i++)
-          CheckedPopupMenuItem<String>(
-            value: 'a$i',
-            checked: _voiceMode == i,
-            child: Text(kVoiceLabels[i]),
-          ),
-      ],
-    );
+  Future<void> _pickEnhance(BuildContext ctx) async {
+    final v = await _menuAt<String>(ctx, [
+      const PopupMenuItem<String>(
+          enabled: false, child: Text('Video denoise & polish')),
+      for (var i = 0; i < kVideoLevelLabels.length; i++)
+        CheckedPopupMenuItem<String>(
+          value: 'v$i',
+          checked: _videoLevel == i,
+          child: Text(kVideoLevelLabels[i]),
+        ),
+      const PopupMenuDivider(),
+      const PopupMenuItem<String>(
+          enabled: false, child: Text('Voice mode (clearer dialogue)')),
+      for (var i = 0; i < kVoiceLabels.length; i++)
+        CheckedPopupMenuItem<String>(
+          value: 'a$i',
+          checked: _voiceMode == i,
+          child: Text(kVoiceLabels[i]),
+        ),
+    ]);
+    if (v == null || !mounted) return;
+    final level = int.parse(v.substring(1));
+    if (v.startsWith('v')) {
+      if (level == _videoLevel) return;
+      _videoLevel = level;
+      _videoChoice.pick(level, _settings.videoEnhance);
+    } else {
+      if (level == _voiceMode) return;
+      _voiceMode = level;
+      _voiceChoice.pick(level, _settings.voiceMode);
+    }
+    setState(() {});
+    _applyEnhancement();
   }
+
+  Widget _enhanceButton() => Builder(
+        builder: (c) => IconButton(
+          icon: const Icon(Icons.auto_fix_high),
+          tooltip: 'Video polish & voice mode',
+          onPressed: () => _pickEnhance(c),
+        ),
+      );
 
   Widget _castButton() => IconButton(
         icon: const Icon(Icons.cast),
         tooltip: 'Cast to another device',
-        onPressed: () async {
-          final s = _session;
-          if (s == null) return;
-          final ticks = _player.state.position.inMicroseconds * 10;
-          try {
-            await _player.pause();
-          } catch (_) {}
-          if (!mounted) return;
-          final started = await showCastSheet(context,
-              session: s,
-              itemId: widget.args.itemId,
-              title: widget.args.title,
-              startTicks: ticks,
-              audioIndex: _audioIndex,
-              subtitleIndex: _subIndex >= 0 ? _subIndex : null);
-          if (started && mounted) _close();
-        },
+        onPressed: _cast,
       );
 
+  Future<void> _cast() async {
+    final s = _session;
+    if (s == null) return;
+    final ticks = _player.state.position.inMicroseconds * 10;
+    try {
+      await _player.pause();
+    } catch (_) {}
+    if (!mounted) return;
+    final started = await showCastSheet(context,
+        session: s,
+        itemId: widget.args.itemId,
+        title: widget.args.title,
+        startTicks: ticks,
+        audioIndex: _audioIndex,
+        subtitleIndex: _subIndex >= 0 ? _subIndex : null);
+    if (started && mounted) _close();
+  }
+
   /// Moves what plays here onto a frame in Minecraft, at the same place.
-  Widget _waterFramesButton() => WaterFramesButton(
+  Widget _waterFramesButton(
+          [WaterFramesButtonStyle style = WaterFramesButtonStyle.icon]) =>
+      WaterFramesButton(
+        style: style,
         itemId: widget.args.itemId,
         startTicks: () async {
           final ticks = _player.state.position.inMicroseconds * 10;
@@ -1281,26 +1637,40 @@ class _PlayPageState extends ConsumerState<PlayPage> {
         onStarted: _close,
       );
 
-  Widget _qualityButton() {
-    return PopupMenuButton<int>(
-      icon: Text(_decision == null ? '…' : (_transcoding ? 'TC' : 'DP'),
-          style: const TextStyle(fontWeight: FontWeight.bold)),
-      tooltip: 'Quality (DP = direct play, TC = transcoding)',
-      onSelected: (v) {
-        _bitrate = v;
-        _forceTranscode = false;
-        _reload();
-      },
-      itemBuilder: (context) => [
-        for (final o in kBitrateOptions)
-          CheckedPopupMenuItem<int>(
-            value: o.$1,
-            checked: o.$1 == _bitrate,
-            child: Text(o.$2),
-          ),
-      ],
-    );
+  Future<void> _pickQuality(BuildContext ctx) async {
+    final v = await _menuAt<int>(ctx, [
+      for (final o in kBitrateOptions)
+        CheckedPopupMenuItem<int>(
+          value: o.$1,
+          checked: o.$1 == _bitrate,
+          child: Text(o.$2),
+        ),
+    ]);
+    final s = _session, item = _item;
+    if (v == null || s == null || item == null || !mounted || _closing) return;
+    _bitrate = v;
+    _bitrateChoice.pick(v, _bitrateSetting);
+    _forceTranscode = false;
+    _losses = 0;
+    if (v == kAutoBitrate) {
+      final speed = await _lineSpeed(s);
+      _auto = AutoQuality(fileBitrate: item.bitrate, speed: speed);
+      if (!mounted) return;
+    }
+    await _reload();
   }
+
+  String get _qualityMark =>
+      _decision == null ? '…' : (_transcoding ? 'TC' : 'DP');
+
+  Widget _qualityButton() => Builder(
+        builder: (c) => IconButton(
+          icon: Text(_qualityMark,
+              style: const TextStyle(fontWeight: FontWeight.bold)),
+          tooltip: 'Quality (DP = direct play, TC = transcoding)',
+          onPressed: () => _pickQuality(c),
+        ),
+      );
 
   // ------------------------------------------------------------------ UI
   Future<void> _download() async {
@@ -1354,27 +1724,72 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   }
 
   void _showInfo() {
+    final item = _item;
+    final about = item?.overview ?? '';
     showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Playback info'),
-        content: StreamBuilder<List<(String, String)>>(
-          stream: Stream.periodic(const Duration(seconds: 1))
-              .asyncMap((_) => _infoRows()),
-          builder: (context, snap) => SingleChildScrollView(
+        title: Text(widget.args.title),
+        content: SizedBox(
+          width: 520,
+          child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (final r in snap.data ?? const <(String, String)>[])
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Text('${r.$1}: ${r.$2}'),
+                if (about.isNotEmpty) ...[
+                  Text(about),
+                  const SizedBox(height: 12),
+                ],
+                // What has no button of its own on the small screen.
+                if (isMobile) ...[
+                  Wrap(spacing: 8, runSpacing: 4, children: [
+                    if (!kIsWeb)
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          _download();
+                        },
+                        icon: const Icon(Icons.download),
+                        label: const Text('Download'),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        _minimize();
+                      },
+                      icon: const Icon(Icons.picture_in_picture_alt),
+                      label: const Text('Mini player'),
+                    ),
+                    _waterFramesButton(WaterFramesButtonStyle.labelled),
+                  ]),
+                  const SizedBox(height: 12),
+                ],
+                StreamBuilder<List<(String, String)>>(
+                  stream: Stream.periodic(const Duration(seconds: 1))
+                      .asyncMap((_) => _infoRows()),
+                  builder: (context, snap) => Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final r in snap.data ?? const <(String, String)>[])
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 3),
+                          child: Text('${r.$1}: ${r.$2}'),
+                        ),
+                    ],
                   ),
+                ),
               ],
             ),
           ),
         ),
+        actions: [
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+        ],
       ),
     );
   }
@@ -1396,6 +1811,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
             tooltip: 'Back',
             onPressed: _back,
           ),
+          if (isMobile) _infoButton(),
           Expanded(
             child: Text(
               widget.args.title,
@@ -1404,34 +1820,55 @@ class _PlayPageState extends ConsumerState<PlayPage> {
               style: Theme.of(context).textTheme.titleMedium,
             ),
           ),
-          IconButton(
-            icon: const Icon(Icons.info_outline),
-            tooltip: 'Playback info',
-            onPressed: _showInfo,
-          ),
-          if (!kIsWeb) IconButton(
-            icon: const Icon(Icons.download),
-            tooltip: 'Download',
-            onPressed: _download,
-          ),
-          IconButton(
-            icon: const Icon(Icons.picture_in_picture_alt),
-            tooltip: 'Mini player',
-            onPressed: _minimize,
-          ),
-          if (Pip.supported)
-            IconButton(
-              icon: const Icon(Icons.open_in_new),
-              tooltip: 'Picture in picture over other apps',
-              onPressed: _enterPip,
-            ),
           if (isMobile) ...[
-            _qualityButton(),
-            _enhanceButton(),
             _audioButton(),
-          ] else ..._menuButtons(),
+            _enhanceButton(),
+            _groupButton(),
+            _castButton(),
+          ] else ...[
+            _infoButton(),
+            if (!kIsWeb)
+              IconButton(
+                icon: const Icon(Icons.download),
+                tooltip: 'Download',
+                onPressed: _download,
+              ),
+            IconButton(
+              icon: const Icon(Icons.picture_in_picture_alt),
+              tooltip: 'Mini player',
+              onPressed: _minimize,
+            ),
+            if (Pip.supported) _pipButton(),
+            ..._menuButtons(),
+          ],
         ],
       ),
+    );
+  }
+
+  Widget _infoButton() => IconButton(
+        icon: const Icon(Icons.info_outline),
+        tooltip: 'Playback info',
+        onPressed: _showInfo,
+      );
+
+  /// Without the system's window the app's own small player takes its place.
+  Widget _pipButton() => IconButton(
+        icon: Icon(isMobile ? Icons.picture_in_picture_alt : Icons.open_in_new),
+        tooltip: Pip.supported
+            ? 'Picture in picture over other apps'
+            : 'Mini player',
+        onPressed: Pip.supported ? _enterPip : _minimize,
+      );
+
+  Widget _episodeButton(bool forward, {VisualDensity? density}) {
+    final to = forward ? _following : _previous;
+    final can = SyncPlay.active ? forward && SyncPlay.hasNext : to != null;
+    return IconButton(
+      visualDensity: density,
+      icon: Icon(forward ? Icons.skip_next_rounded : Icons.skip_previous_rounded),
+      tooltip: forward ? 'Next episode' : 'Previous episode',
+      onPressed: can ? () => _goTo(to, forward: forward) : null,
     );
   }
 
@@ -1455,15 +1892,15 @@ class _PlayPageState extends ConsumerState<PlayPage> {
   Widget _groupButton() => IconButton(
         icon: const Icon(Icons.groups),
         tooltip: 'Watch together',
-        onPressed: () {
-          final s = _session;
-          if (s == null) return;
-          showSyncSheet(context,
-              itemId: _item?.id ?? '',
-              userName: s.userName,
-              startTicks: _ticks());
-        },
+        onPressed: _openGroup,
       );
+
+  void _openGroup() {
+    final s = _session;
+    if (s == null) return;
+    showSyncSheet(context,
+        itemId: _item?.id ?? '', userName: s.userName, startTicks: _ticks());
+  }
 
   Widget _subtitleButton() => Builder(
         builder: (c) => IconButton(
@@ -1518,6 +1955,8 @@ class _PlayPageState extends ConsumerState<PlayPage> {
       color: Colors.black54,
       child: SafeArea(
         top: false,
+        left: false,
+        right: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1535,7 +1974,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                     .toDouble();
                 return Row(
                   children: [
-                    const SizedBox(width: 16),
+                    SizedBox(width: 16 + MediaQuery.paddingOf(context).left),
                     Text(_fmt(Duration(milliseconds: posMs.round()))),
                     Expanded(
                       child: Slider(
@@ -1554,14 +1993,60 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                       ),
                     ),
                     Text(_fmt(dur)),
-                    const SizedBox(width: 16),
+                    SizedBox(width: 16 + MediaQuery.paddingOf(context).right),
                   ],
                 );
               },
             ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [_castButton(), _waterFramesButton(), _subtitleButton(), _groupButton(), const SizedBox(width: 8)],
+            // Playing on the left, the picture on the right, in one line on
+            // the narrowest phone too.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: ConstrainedBox(
+                constraints:
+                    BoxConstraints(minWidth: MediaQuery.sizeOf(context).width),
+                child: Padding(
+                  padding: EdgeInsets.only(
+                      left: 8 + MediaQuery.paddingOf(context).left,
+                      right: 8 + MediaQuery.paddingOf(context).right),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(children: [
+                        if (_hasNeighbours) _episodeButton(false),
+                        IconButton(
+                          icon: const Icon(Icons.fast_rewind_rounded),
+                          tooltip: 'Back ${_settings.seekStep}s',
+                          onPressed: () => _seekBy(-_settings.seekStep),
+                        ),
+                        StreamBuilder<bool>(
+                          stream: _player.stream.playing,
+                          initialData: _player.state.playing,
+                          builder: (context, playing) => IconButton(
+                            iconSize: 30,
+                            icon: Icon(playing.data!
+                                ? Icons.pause
+                                : Icons.play_arrow),
+                            tooltip: playing.data! ? 'Pause' : 'Play',
+                            onPressed: _togglePlay,
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.fast_forward_rounded),
+                          tooltip: 'Forward ${_settings.seekStep}s',
+                          onPressed: () => _seekBy(_settings.seekStep),
+                        ),
+                        if (_hasNeighbours) _episodeButton(true),
+                      ]),
+                      Row(children: [
+                        _qualityButton(),
+                        _subtitleButton(),
+                        _pipButton(),
+                      ]),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -1572,11 +2057,156 @@ class _PlayPageState extends ConsumerState<PlayPage> {
 
   void _toggleControls() {
     if (_controlsVisible) {
-      _hideTimer?.cancel();
-      setState(() => _controlsVisible = false);
+      _hideControls();
     } else {
       _showControls();
     }
+  }
+
+  // ---- TV: the title, a thin time bar and small round buttons
+  List<_TvButton> _tvButtons() => [
+        if (_hasNeighbours && _previous != null && !SyncPlay.active)
+          _TvButton(Icons.skip_previous_rounded, 'Previous episode',
+              (_) => _goTo(_previous)),
+        _TvButton(Icons.replay_rounded, 'From the beginning',
+            (_) => _userSeek(Duration.zero)),
+        _TvButton(_player.state.playing ? Icons.pause : Icons.play_arrow,
+            _player.state.playing ? 'Pause' : 'Play', (_) => _togglePlay(),
+            main: true),
+        if (SyncPlay.active ? SyncPlay.hasNext : _following != null)
+          _TvButton(Icons.skip_next_rounded, 'Next episode',
+              (_) => _goTo(_following, forward: true)),
+        _TvButton(Icons.subtitles, 'Subtitles', _pickSubtitle),
+        _TvButton(Icons.audiotrack, 'Audio', _pickAudio),
+        _TvButton(Icons.high_quality_outlined, 'Quality', _pickQuality),
+        _TvButton(
+            Icons.auto_fix_high, 'Video polish & voice mode', _pickEnhance),
+        _TvButton(Icons.groups, 'Watch together', (_) => _openGroup()),
+        _TvButton(
+            Icons.cast, 'Cast to another device', (_) => _cast()),
+        if (Pip.supported)
+          _TvButton(Icons.picture_in_picture_alt,
+              'Picture in picture over other apps', (_) => _enterPip()),
+        _TvButton(Icons.info_outline, 'Playback info', (_) => _showInfo()),
+      ];
+
+  Widget _tvControls() {
+    final item = _item;
+    final episode = item?.type == 'Episode';
+    final small = [
+      if (episode)
+        'S${item!.parentIndexNumber ?? 0} E${item.indexNumber ?? 0}  ·  ${item.name}'
+      else if (item?.year != null)
+        '${item!.year}',
+      if (item?.officialRating != null) item!.officialRating!,
+    ].join('  ·  ');
+    final accent = Theme.of(context).colorScheme.primary;
+    const shade = TextStyle(color: Colors.white70, fontSize: 14);
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(48, 70, 48, 26),
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            colors: [Color(0xE6000000), Color(0x99000000), Colors.transparent],
+            stops: [0, .55, 1],
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+                episode
+                    ? item!.seriesName ?? item.name
+                    : item?.name ?? widget.args.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 24,
+                    fontWeight: FontWeight.w700)),
+            if (small.isNotEmpty)
+              Text(small,
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: shade),
+            const SizedBox(height: 10),
+            StreamBuilder<Duration>(
+              stream: _player.stream.position,
+              initialData: _player.state.position,
+              builder: (context, pos) {
+                final dur = _player.state.duration;
+                final at = _skips.value?.to ?? pos.data ?? Duration.zero;
+                final part = dur > Duration.zero
+                    ? (at.inMilliseconds / dur.inMilliseconds).clamp(0.0, 1.0)
+                    : 0.0;
+                return Row(children: [
+                  Text(_fmt(at), style: shade),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SizedBox(
+                      height: 16,
+                      child: CustomPaint(
+                          painter: _TvBar(part.toDouble(), _onBar, accent)),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(dur > at ? '-${_fmt(dur - at)}' : _fmt(dur),
+                      style: shade),
+                ]);
+              },
+            ),
+            const SizedBox(height: 8),
+            StreamBuilder<bool>(
+              stream: _player.stream.playing,
+              builder: (context, _) => Row(children: [
+                for (final (i, b) in _tvButtons().indexed)
+                  Builder(builder: (c) {
+                    _tvSpots[i] = c;
+                    final on = i == _tvAt;
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Tooltip(
+                        message: b.label,
+                        child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        // Some boxes come with a mouse-like remote.
+                        onTap: () {
+                          setState(() => _tvAt = i);
+                          _tvPress();
+                        },
+                        child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 120),
+                        height: 38,
+                        constraints: const BoxConstraints(minWidth: 38),
+                        padding: EdgeInsets.symmetric(horizontal: on ? 14 : 8),
+                        decoration: BoxDecoration(
+                          color: on ? Colors.white : Colors.white12,
+                          borderRadius: BorderRadius.circular(19),
+                        ),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(b.icon,
+                              size: 22, color: on ? Colors.black : Colors.white),
+                          if (on) ...[
+                            const SizedBox(width: 6),
+                            Text(b.label,
+                                style: const TextStyle(
+                                    color: Colors.black,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600)),
+                          ],
+                        ]),
+                      ))),
+                    );
+                  }),
+              ]),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _bottomBar() {
@@ -1610,6 +2240,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
               final compact = narrow ? VisualDensity.compact : null;
               return Row(
                 children: [
+                  if (_hasNeighbours) _episodeButton(false, density: compact),
                   IconButton(
                     visualDensity: compact,
                     icon: const Icon(Icons.fast_rewind_rounded),
@@ -1628,6 +2259,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                     tooltip: 'Forward ${_settings.seekStep}s',
                     onPressed: () => _seekBy(_settings.seekStep),
                   ),
+                  if (_hasNeighbours) _episodeButton(true, density: compact),
                   Text(_fmt(Duration(milliseconds: posMs.round()))),
                   Expanded(
                     child: Slider(
@@ -1727,9 +2359,13 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                 _seekBy(_settings.seekStep),
           },
           const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
-              _seekBy(-_settings.seekStep),
+              _sideways(-1),
           const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
-              _seekBy(_settings.seekStep),
+              _sideways(1),
+          const SingleActivator(LogicalKeyboardKey.mediaTrackNext): () =>
+              _goTo(_following, forward: true),
+          const SingleActivator(LogicalKeyboardKey.mediaTrackPrevious): () =>
+              _goTo(_previous),
           const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
               _upDown(1),
           const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
@@ -1811,7 +2447,11 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                       child: IgnorePointer(
                         ignoring: !_controlsVisible,
                         child: ExcludeFocus(
-                          child: Column(
+                          child: Listener(
+                          onPointerDown: (_) => _touching = true,
+                          onPointerUp: (_) => _touching = false,
+                          onPointerCancel: (_) => _touching = false,
+                          child: DeviceIdentity.isTv ? _tvControls() : Column(
                             children: [
                               SafeArea(
                                   bottom: false,
@@ -1826,7 +2466,7 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                                 const Spacer(),
                               isMobile ? _touchBar() : _bottomBar(),
                             ],
-                          ),
+                          )),
                         ),
                       ),
                     ),
@@ -1835,7 +2475,9 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                     duration: const Duration(milliseconds: 200),
                     right: 16,
                     bottom: MediaQuery.paddingOf(context).bottom +
-                        (_controlsVisible ? (isMobile ? 108 : 88) : 16),
+                        (_controlsVisible
+                            ? (DeviceIdentity.isTv ? 176 : (isMobile ? 112 : 88))
+                            : 16),
                     child: StreamBuilder<Duration>(
                       stream: _player.stream.position,
                       builder: (context, pos) {
@@ -1875,10 +2517,17 @@ class _PlayPageState extends ConsumerState<PlayPage> {
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(color: Colors.white)),
                             const SizedBox(height: 16),
-                            FilledButton(
-                              onPressed: _close,
-                              child: const Text('Back'),
-                            ),
+                            Wrap(spacing: 12, children: [
+                              FilledButton(
+                                autofocus: true,
+                                onPressed: _tryAgain,
+                                child: const Text('Try again'),
+                              ),
+                              OutlinedButton(
+                                onPressed: _close,
+                                child: const Text('Back'),
+                              ),
+                            ]),
                           ],
                         ),
                       ),
@@ -1890,4 +2539,38 @@ class _PlayPageState extends ConsumerState<PlayPage> {
         ),
     );
   }
+}
+
+class _TvButton {
+  final IconData icon;
+  final String label;
+  final void Function(BuildContext) run;
+
+  /// Where the cursor starts.
+  final bool main;
+  const _TvButton(this.icon, this.label, this.run, {this.main = false});
+}
+
+class _TvBar extends CustomPainter {
+  final double part;
+  final bool chosen;
+  final Color color;
+  const _TvBar(this.part, this.chosen, this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = chosen ? 6.0 : 4.0, y = size.height / 2;
+    void bar(double w, Color c) => canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(0, y - h / 2, w, h), Radius.circular(h / 2)),
+        Paint()..color = c);
+    bar(size.width, Colors.white30);
+    bar(size.width * part, color);
+    canvas.drawCircle(Offset(size.width * part, y), chosen ? 8 : 5,
+        Paint()..color = chosen ? Colors.white : color);
+  }
+
+  @override
+  bool shouldRepaint(_TvBar old) =>
+      old.part != part || old.chosen != chosen || old.color != color;
 }

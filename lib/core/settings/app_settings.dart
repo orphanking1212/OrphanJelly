@@ -5,8 +5,13 @@ import 'home_layout.dart';
 
 export 'home_layout.dart';
 
-/// (max bitrate in bits per second, label). 0 = original quality / direct play.
+/// The app picks the bitrate and changes it while playing.
+const int kAutoBitrate = -1;
+
+/// (bitrate in bits per second, label). 0 = original quality / direct play.
+/// Everything but automatic is kept to exactly.
 const List<(int, String)> kBitrateOptions = [
+  (kAutoBitrate, 'Automatic (recommended)'),
   (0, 'Original quality (direct play)'),
   (20000000, '20 Mbps (1080p high)'),
   (10000000, '10 Mbps (1080p)'),
@@ -428,8 +433,8 @@ class AppSettings {
   final String kidsPin;
 
   const AppSettings({
-    this.localBitrate = 0,
-    this.remoteBitrate = 0,
+    this.localBitrate = kAutoBitrate,
+    this.remoteBitrate = kAutoBitrate,
     this.videoEnhance = 2,
     this.voiceMode = 0,
     this.hardwareDecode = HardwareDecodeMode.vaapiCopy,

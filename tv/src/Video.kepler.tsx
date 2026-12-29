@@ -8,6 +8,7 @@ import type { VideoProps } from './videoTypes';
 export const canPlayFile = (container: string, video: string, tenBit: boolean, audio: string) =>
   container === 'mp4' && video === 'h264' && !tenBit && (audio === 'aac' || audio === 'mp3');
 export const segmentContainer = 'mp4';
+export const canStreamHevc = () => false;
 
 export function Video({ url, kind, start, onState, handle }: VideoProps) {
   const [player, setPlayer] = useState<VideoPlayer>();

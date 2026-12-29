@@ -3,6 +3,8 @@
   <script type="text/brightscript" uri="DetailsView.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_util.brs" />
   <script type="text/brightscript" uri="pkg:/source/oj_api.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_watch.brs" />
+  <script type="text/brightscript" uri="pkg:/source/oj_ui.brs" />
   <interface>
     <field id="activate" type="assocarray" alwaysNotify="true" />
     <field id="viewEvent" type="assocarray" alwaysNotify="true" />
@@ -12,14 +14,18 @@
     <Poster id="themeBg" width="1280" height="720" />
     <Poster id="backdrop" width="1280" height="720" loadDisplayMode="scaleToZoom" />
     <Rectangle id="shade" width="1280" height="720" color="0x111014CC" />
-    <Poster id="art" translation="[60,40]" width="260" height="390" loadDisplayMode="scaleToFit" />
-    <Label id="title" translation="[440,40]" width="780" height="56" font="font:LargeBoldSystemFont" color="0xE9D5FFFF" />
-    <Label id="meta" translation="[440,100]" width="780" height="30" font="font:SmallBoldSystemFont" color="0xB5B0C4FF" />
-    <Label id="overview" translation="[440,176]" width="780" height="104" font="font:SmallSystemFont" color="0xF2EFF8FF" wrap="true" />
-    <Label id="status" translation="[440,356]" width="780" height="28" font="font:SmallSystemFont" color="0xB9A7FFFF" />
-    <Group id="chips" translation="[440,136]" />
-    <Label id="cast" translation="[440,286]" width="780" height="64" wrap="true" maxLines="2" font="font:SmallestSystemFont" color="0xB5B0C4FF" />
-    <MarkupList id="list" itemComponentName="OjRow" focusBitmapUri="pkg:/images/row.9.png" translation="[60,394]" numRows="3" font="font:MediumSystemFont" focusedFont="font:MediumBoldSystemFont" color="0xFFFFFFFF" focusedColor="0xB9A7FFFF" itemSize="[1160,90]" itemSpacing="[0,6]" />
-    <Label id="hint" visible="false" translation="[60,684]" width="1160" height="28" font="font:SmallSystemFont" color="0x918CA3FF" text="OK: select    Back: home" />
+    <Poster id="poster" translation="[1036,40]" width="200" height="300" loadDisplayMode="scaleToFit" />
+    <Poster id="still" translation="[876,40]" width="360" height="203" loadDisplayMode="scaleToFit" visible="false" />
+    <Label id="series" translation="[44,32]" width="780" height="28" font="font:SmallBoldSystemFont" color="0xB9A7FFFF" />
+    <Label id="title" translation="[44,36]" width="780" height="48" font="font:LargeBoldSystemFont" color="0xE9D5FFFF" />
+    <Label id="meta" translation="[44,84]" width="780" height="28" font="font:SmallSystemFont" color="0xB5B0C4FF" />
+    <Label id="overview" translation="[44,118]" width="780" height="130" font="font:SmallSystemFont" color="0xF2EFF8FF" wrap="true" maxLines="5" />
+    <Label id="cast" translation="[44,268]" width="960" height="24" font="font:SmallestSystemFont" color="0xB5B0C4FF" />
+    <Group id="acts" translation="[0,298]" />
+    <Label id="status" translation="[44,380]" width="1190" height="28" font="font:SmallSystemFont" color="0xB9A7FFFF" />
+    <RowList id="rows" translation="[40,404]" width="1240" height="316" itemComponentName="OjPosterItem" itemSize="[1240,304]" numRows="2" visible="false" />
+    <Label id="hint" visible="false" />
+    <Rectangle id="keys" width="1280" height="720" color="0x00000000" focusable="true" />
+    <Group id="panel" translation="[840,0]" visible="false" />
   </children>
 </component>

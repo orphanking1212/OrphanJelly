@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import '../core/skip_stack.dart';
 import '../core/api/device_identity.dart';
+import 'fullscreen.dart' show isMobile;
 
 /// Shows how far the skips add up and where they land: "+40 s  12:40".
 class SkipBadge extends StatelessWidget {
@@ -24,7 +25,7 @@ class SkipBadge extends StatelessWidget {
             return Align(
               alignment: s.bar
                   ? const Alignment(0, .35)
-                  : Alignment(forward ? .72 : -.72, -.1),
+                  : Alignment(forward ? .72 : -.72, isMobile ? -.5 : -.1),
               child: Container(
                 key: const Key('skip-badge'),
                 padding:

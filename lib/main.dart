@@ -5,15 +5,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:media_kit/media_kit.dart';
 import 'core/api/device_identity.dart';
+import 'core/api/jellyfin_api.dart' show Session;
 import 'core/api/media_api.dart';
 import 'core/api/remote_control.dart';
 import 'core/browser.dart';
 import 'core/browser_setup.dart';
+import 'core/api/retry.dart';
+import 'core/playback/watch_state.dart';
 import 'core/providers/app_providers.dart';
+import 'core/providers/media_providers.dart';
 import 'core/providers/settings_provider.dart';
 import 'core/theme/app_backdrop.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/server_theme.dart';
+import 'core/shuffle.dart';
 import 'core/update_checker.dart';
 import 'ui/remote_text_fields.dart';
 import 'ui/boot_page.dart';
@@ -61,6 +66,8 @@ Future<void> main() async {
   PlayerHost.router = _router;
   final app = ProviderContainer();
   await browserSetup(app);
+  RetryReads.otherAddress = (failed) => findServerAgain(app, failed);
+  _watchBreaks(app);
   // A browser's Back (B on an Xbox controller) goes back inside the app.
   guardBack(() {
     if (!Gamepad.justWentBack) Gamepad.onBack?.call();
@@ -68,6 +75,38 @@ Future<void> main() async {
   runApp(UncontrolledProviderScope(
       container: app, child: const OrphanJellyApp()));
   UpdateChecker.start(_router);
+}
+
+/// Coming back after a longer break is like a new start: other titles, and
+/// what was watched elsewhere meanwhile.
+void _watchBreaks(ProviderContainer app) {
+  DateTime? left;
+  AppLifecycleListener(
+    onHide: () => left = DateTime.now(),
+    onShow: () {
+      final since = left;
+      left = null;
+      if (since == null) return;
+      final s = app.read(sessionProvider);
+      if (s != null) _handOver(app, s);
+      if (DateTime.now().difference(since) < const Duration(minutes: 30)) {
+        return;
+      }
+      Shuffle.again();
+      app.invalidate(latestProvider);
+      app.invalidate(recommendationsProvider);
+      app.invalidate(similarProvider);
+      app.invalidate(kidsTitlesProvider);
+      refreshWatched(app.invalidate);
+    },
+  );
+}
+
+/// Places the server never heard of, from when there was no connection.
+Future<void> _handOver(ProviderContainer app, Session s) async {
+  if (await WatchState.flush(s, app.read(mediaApiProvider))) {
+    refreshWatched(app.invalidate);
+  }
 }
 
 final _router = GoRouter(
@@ -116,7 +155,8 @@ final _router = GoRouter(
         final args = state.extra;
         return NoTransitionPage(
           key: state.pageKey,
-          child: PlayerRoute(args: args is PlayArgs ? args : null),
+          child: PlayerRoute(
+              args: args is PlayArgs ? args : null, visit: state.pageKey),
         );
       },
     ),
@@ -139,6 +179,7 @@ class OrphanJellyApp extends ConsumerWidget {
     final settings = ref.watch(settingsProvider).value ?? const AppSettings();
     ref.listen(sessionProvider, (_, s) {
       RemoteControl.attach(s);
+      if (s != null) _handOver(ProviderScope.containerOf(context), s);
       if (s == null) {
         PlayerHost.close();
         ActiveCast.current.value?.release();
