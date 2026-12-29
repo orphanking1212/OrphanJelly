@@ -510,7 +510,7 @@ class _PlayPageState extends ConsumerState<PlayPage>
           break;
         case QualityMove.lower:
           debugPrint('[JL] automatic quality down to ${auto.bitrate}');
-          await _reload();
+          await _reload(keepPause: true);
         case QualityMove.polishOff:
           debugPrint('[JL] this device drops frames: polish off');
           _videoLevel = 0;
@@ -526,7 +526,7 @@ class _PlayPageState extends ConsumerState<PlayPage>
               _bitrate == kAutoBitrate &&
               auto.raise(_clock.elapsed, now)) {
             debugPrint('[JL] automatic quality up to ${auto.bitrate}');
-            await _reload();
+            await _reload(keepPause: true);
           }
       }
     } finally {
@@ -632,7 +632,8 @@ class _PlayPageState extends ConsumerState<PlayPage>
   }
 
   /// Asks the server how to play, loads the stream, resumes at [resumeAt].
-  Future<void> _open(Duration resumeAt) async {
+  /// With [keepPause] a video paused in the meantime stays paused.
+  Future<void> _open(Duration resumeAt, {bool keepPause = false}) async {
     // The server may have been found at its other address meanwhile.
     final s = _session = ref.read(sessionProvider) ?? _session!;
     final item = _item!;
@@ -666,9 +667,11 @@ class _PlayPageState extends ConsumerState<PlayPage>
       _openedAt = DateTime.now();
 
       final resumes = resumeAt > Duration.zero;
+      final now = _player.state;
+      final paused = keepPause && !now.playing && !now.completed;
       await _player.open(
           Media(d.url, start: resumes && !kIsWeb ? resumeAt : null),
-          play: true);
+          play: !paused);
       try {
         await _player.setVolume(_muted ? 0 : _volume);
       } catch (_) {}
@@ -691,6 +694,8 @@ class _PlayPageState extends ConsumerState<PlayPage>
       _switching = false;
       if (mounted) setState(() => _loadingStream = false);
     }
+    // A pause during the switch was not reported yet.
+    if (!_player.state.playing) unawaited(_progress());
   }
 
   Future<void> _reportStopQuiet() async {
@@ -716,7 +721,7 @@ class _PlayPageState extends ConsumerState<PlayPage>
   }
 
   /// Re-requests the stream (new quality / audio / subtitle), keeps position.
-  Future<void> _reload() async {
+  Future<void> _reload({bool keepPause = false}) async {
     if (_closing || _switching) return;
     final pos = _lastPos;
     _switching = true;
@@ -726,7 +731,7 @@ class _PlayPageState extends ConsumerState<PlayPage>
     _switching = false;
     if (!mounted || _closing) return;
     try {
-      await _open(pos);
+      await _open(pos, keepPause: keepPause);
     } catch (e) {
       await _failUnlessPlaying('Playback failed: $e');
     }
@@ -1434,7 +1439,7 @@ class _PlayPageState extends ConsumerState<PlayPage>
         _audioIndex = choice;
         _userPickedAudio = true;
         _initialTrackApplied = true;
-        _reload();
+        _reload(keepPause: true);
       }
       return;
     }
@@ -1492,7 +1497,7 @@ class _PlayPageState extends ConsumerState<PlayPage>
       }
       if (choice != null) {
         _subIndex = choice;
-        _reload();
+        _reload(keepPause: true);
       }
       return;
     }
@@ -1659,7 +1664,7 @@ class _PlayPageState extends ConsumerState<PlayPage>
       _auto = AutoQuality(fileBitrate: item.bitrate, speed: speed);
       if (!mounted) return;
     }
-    await _reload();
+    await _reload(keepPause: true);
   }
 
   String get _qualityMark =>

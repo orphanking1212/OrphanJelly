@@ -12,6 +12,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:orphanjelly/core/api/device_identity.dart';
 import 'package:orphanjelly/core/shuffle.dart';
+import 'package:orphanjelly/core/settings/app_settings.dart' show kAutoBitrate;
 import 'package:orphanjelly/core/storage/session_storage.dart';
 import 'package:orphanjelly/main.dart' as app;
 import 'package:orphanjelly/ui/fullscreen.dart' show isMobile;
@@ -270,6 +271,35 @@ void main() {
         await controls();
         check('player has: $what', await until(() => seen(f), 4));
       }
+      // A pause has to survive a change of quality, whenever it comes.
+      final quality = find.byWidgetPredicate((w) => w is Tooltip && '${w.message}'.startsWith('Quality'));
+      Future<bool> choose(int bitrate) async {
+        final choice = find.byWidgetPredicate((w) => w is CheckedPopupMenuItem<int> && w.value == bitrate);
+        for (var i = 0; i < 4 && !seen(choice); i++) {
+          await controls();
+          await tap(quality, 2);
+          await until(() => seen(choice), 3);
+        }
+        if (!seen(choice)) return false;
+        await t.ensureVisible(choice);
+        await t.pump(const Duration(milliseconds: 300));
+        await t.tapAt(t.getCenter(choice));
+        await t.pump(const Duration(milliseconds: 30));
+        return true;
+      }
+      final pausedAt = shown();
+      final chosen = await choose(4000000);
+      await video()?.controller.player.pause();
+      await until(() => false, patience == 1 ? 7 : 3);
+      check('a pause survives a new quality', chosen && video()?.controller.player.state.playing == false && (shown() - pausedAt).inSeconds.abs() < 12);
+      check('the server knows of that pause', await until(() async => await session() && me?['PlayState']?['IsPaused'] == true, 12));
+      await tell('/Unpause');
+      final from = shown();
+      check('plays on in the new quality', await until(() => shown() > from + const Duration(seconds: 1), 25));
+      await choose(kAutoBitrate);
+      await until(() => false, 3);
+      await tell('/Seek?seekPositionTicks=300000000');
+      check('automatic quality again', await until(() => shown().inSeconds >= 31 && shown().inSeconds < 60 && video()?.controller.player.state.playing == true, 25));
       if (isMobile && !DeviceIdentity.isTv) {
         await controls();
         double x(Finder f) => seen(f) ? t.getCenter(f.first).dx : -1;
